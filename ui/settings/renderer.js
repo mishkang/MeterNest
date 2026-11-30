@@ -1,8 +1,15 @@
 const $ = id => document.getElementById(id)
 const errorMessage = error => i18n.message(typeof error === 'string' ? error : error?.message || '操作未完成，请重试')
+const windows = window.meterNestWindows === true
 let requestedPage
 function render(value) {
   i18n.set(value.locale)
+  if (windows) {
+    const systemOption = document.querySelector('#language-options [data-value="system"] span')
+    systemOption.textContent = i18n.t('跟随 Windows')
+    $('refresh-workbuddy-hint').textContent = i18n.t('读取本机可用的积分缓存')
+    $('workbuddy-history-hint').textContent = i18n.t('关闭后隐藏积分与模型，并停止读取模型缓存')
+  }
   languageSelect.set(value.language)
   $('show-reset-feed').checked = value.showResetFeed !== false
   $('show-workbuddy-history').checked = value.showWorkBuddyHistory !== false
@@ -19,7 +26,7 @@ function render(value) {
   for (const key of ['codex', 'workbuddy', 'feed', 'models']) $(`refresh-${key}`).value = value.refreshMinutes[key]
   $('version').textContent = `MeterNest ${value.version}`
   $('about-version').textContent = i18n.t("版本 {0}", value.version)
-  renderAutomation(value)
+  if (!windows) renderAutomation(value)
   $('save').disabled = false
   selectTab(settingPages[requestedPage || value.initialPage] ? requestedPage || value.initialPage : 'general')
   fitToAutomationPage()
@@ -130,12 +137,12 @@ $('settings').addEventListener('submit', async event => {
     refreshMinutes[key] = Number(value)
   }
   let automation
-  try { automation = automationDraft() } catch (error) { $('status').textContent = errorMessage(error); selectTab('automation'); return }
+  try { if (!windows) automation = automationDraft() } catch (error) { $('status').textContent = errorMessage(error); selectTab('automation'); return }
   $('save').disabled = true
   $('status').textContent = i18n.t('正在保存…')
   try {
     let notificationDenied = false
-    if (automation.codex.notify || automation.workbuddy.notify) {
+    if (automation?.codex.notify || automation?.workbuddy.notify) {
       notificationDenied = !await window.meterNestSettings.authorizeNotifications()
     }
     render(await window.meterNestSettings.save({ language: $('language').value, automation, showWorkBuddyHistory: $('show-workbuddy-history').checked, showResetFeed: $('show-reset-feed').checked, enabledProviders: sourceChoices(), refreshMinutes, openAtLogin: $('startup').checked, networkMode: $('mode').value, proxyUrl: $('proxy').value, showTrayValue: $('tray-value').checked, trayValueSource: document.querySelector('input[name="tray-source"]:checked').value }))
@@ -147,6 +154,11 @@ window.meterNestSettings.read().then(value => {
 }).catch(() => { $('status').textContent = i18n.t('读取设置失败，请关闭后重试') })
 
 const settingPages = { general: ['显示与启动', '选择你关心的内容，让菜单栏保持简洁。'], network: ['刷新与网络', '按你的使用习惯，安排更新频率与连接方式。'], automation: ['自动任务', '预热与签到，交给 MeterNest 按时处理。'], about: ['关于', 'Codex 与 WorkBuddy 的菜单栏额度助手。'] }
+if (windows) {
+  delete settingPages.automation
+  $('tab-automation').hidden = true
+  document.querySelectorAll('[data-mac-automation]').forEach(element => { element.hidden = true })
+}
 const pageKeys = Object.keys(settingPages)
 let savedSources = { codex: true, workbuddy: true }, actionState = {}
 function selectTab(name) {
@@ -297,29 +309,35 @@ for (const p of ['codex', 'workbuddy']) $(`run-${p}`).addEventListener('click', 
 })
 const unsubscribeNavigate = window.meterNestSettings.onNavigate(selectTab)
 window.addEventListener('beforeunload', unsubscribeNavigate, { once: true })
-const unsubscribeAutomation = window.meterNestSettings.onAutomationUpdated(renderActionState)
-window.addEventListener('beforeunload', unsubscribeAutomation, { once: true })
+if (!windows) {
+  const unsubscribeAutomation = window.meterNestSettings.onAutomationUpdated(renderActionState)
+  window.addEventListener('beforeunload', unsubscribeAutomation, { once: true })
+}
 
 function fitToAutomationPage() {
-  const page = $('automation-settings')
+  const pages = windows ? [$('general-settings'), $('network-settings')] : [$('automation-settings')]
   const actions = document.querySelector('.actions')
-  const pageWasHidden = page.hidden
   const actionsWereHidden = actions.hidden
-  const previousZoom = page.style.zoom
-  page.hidden = false
-  page.style.zoom = '1'
   actions.hidden = false
   const numberStyle = (element, property) => parseFloat(getComputedStyle(element)[property]) || 0
   const outerHeight = element => element.getBoundingClientRect().height
     + numberStyle(element, 'marginTop') + numberStyle(element, 'marginBottom')
   const main = document.querySelector('.settings-main')
   const sections = document.querySelector('.settings-sections')
+  const pageHeight = Math.max(...pages.map(page => {
+    const wasHidden = page.hidden
+    const previousZoom = page.style.zoom
+    page.hidden = false
+    page.style.zoom = '1'
+    const height = outerHeight(page)
+    page.hidden = wasHidden
+    page.style.zoom = previousZoom
+    return height
+  }))
   const height = [main, sections].reduce((total, element) =>
     total + numberStyle(element, 'paddingTop') + numberStyle(element, 'paddingBottom'), 0)
-    + [document.querySelector('header'), page, actions, document.querySelector('footer')]
+    + pageHeight + [document.querySelector('header'), actions, document.querySelector('footer')]
       .reduce((total, element) => total + outerHeight(element), 0)
-  page.hidden = pageWasHidden
-  page.style.zoom = previousZoom
   actions.hidden = actionsWereHidden
   window.meterNestSettings.fit(Math.ceil(height) + 2).catch(() => {})
 }

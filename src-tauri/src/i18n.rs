@@ -40,6 +40,10 @@ pub fn resolve(preference: &Value) -> &'static str {
     if choice != "system" {
         return supported(choice).unwrap_or("zh-Hans");
     }
+    #[cfg(target_os = "windows")]
+    return crate::win::preferred_language().as_deref().and_then(supported).unwrap_or("en");
+
+    #[cfg(target_os = "macos")]
     objc2_foundation::NSLocale::preferredLanguages()
         .iter()
         .find_map(|tag| supported(&tag.to_string()))
@@ -76,7 +80,7 @@ pub fn payload(language: &str) -> Value {
 }
 
 pub fn initialization_script(core: &crate::core::Core) -> String {
-    format!("window.meterNestLocale = {};", payload(resolve(&core.prefs())))
+    format!("window.meterNestLocale = {}; window.meterNestWindows = {};", payload(resolve(&core.prefs())), cfg!(target_os = "windows"))
 }
 
 pub fn apply(core: &crate::core::Core) {

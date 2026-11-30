@@ -1,14 +1,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod i18n;
+#[cfg(target_os = "macos")]
 mod automations;
 mod bridge;
 mod constants;
 mod core;
 mod error;
+#[cfg_attr(target_os = "windows", path = "win/startup.rs")]
 mod login_startup;
+#[cfg(target_os = "windows")]
+mod win;
+#[cfg(target_os = "macos")]
 mod macos;
 mod monitor;
+#[cfg(target_os = "macos")]
 mod paths;
 mod prefs;
 mod store;
@@ -17,7 +23,9 @@ mod windows;
 mod workbuddy;
 
 use crate::core::{Core, CoreHandle, SettingsState};
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+#[cfg(target_os = "macos")]
+use tauri::menu::Submenu;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::Manager;
 
@@ -44,18 +52,29 @@ fn main() {
             bridge::codex_monitor_fit,
             bridge::codex_monitor_hide,
             bridge::codex_monitor_open,
+            #[cfg(target_os = "macos")]
             bridge::meternest_hover_ready,
+            #[cfg(target_os = "macos")]
             bridge::meternest_hover_fit,
             bridge::meternest_settings_read,
             bridge::meternest_settings_save,
             bridge::meternest_settings_fit,
+            #[cfg(target_os = "macos")]
             bridge::meternest_notification_authorize,
+            #[cfg(target_os = "macos")]
             bridge::meternest_wake_manage,
+            #[cfg(target_os = "macos")]
             bridge::meternest_automation_state,
-            bridge::meternest_automation_run
+            #[cfg(target_os = "macos")]
+            bridge::meternest_automation_run,
+            #[cfg(target_os = "windows")]
+            bridge::meternest_tray_toggle,
+            #[cfg(target_os = "windows")]
+            bridge::meternest_tray_menu
         ])
         .setup(move |app| {
             // LSUIElement: menu-bar only, no Dock icon.
+            #[cfg(target_os = "macos")]
             let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let store = match store::Store::open() {
                 Ok(store) => store,
@@ -65,6 +84,7 @@ fn main() {
                     return Ok(());
                 }
             };
+            #[cfg(target_os = "macos")]
             build_application_menu(app)?;
             let (core, receiver) = build_core(app.handle().clone(), util::is_packaged(), store);
             let handle = core.handle.clone();
@@ -73,12 +93,15 @@ fn main() {
             app.manage(handle);
             build_tray(app, i18n::resolve(&core.prefs()))?;
             // Power & event monitors run on the main thread.
-            let monitor_handle = app.state::<CoreHandle>().inner().clone();
-            let _ = app.run_on_main_thread(move || {
-                if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
-                    macos::power::install_workspace_monitors(monitor_handle, mtm);
-                }
-            });
+            #[cfg(target_os = "macos")]
+            {
+                let monitor_handle = app.state::<CoreHandle>().inner().clone();
+                let _ = app.run_on_main_thread(move || {
+                    if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+                        macos::power::install_workspace_monitors(monitor_handle, mtm);
+                    }
+                });
+            }
             std::thread::spawn(move || core::run_loop(core, receiver));
             // Notification click opens the Codex quick panel (reset-notifications.js).
             {
@@ -98,8 +121,11 @@ fn main() {
                 let ready = monitor::start(core, at_login);
                 core.ready = ready;
                 if ready {
-                    automations::scheduler::start(core);
-                    automations::system_wake::sync(core);
+                    #[cfg(target_os = "macos")]
+                    {
+                        automations::scheduler::start(core);
+                        automations::system_wake::sync(core);
+                    }
                     if core.prefs().get("openAtLogin").and_then(serde_json::Value::as_bool).unwrap_or(false) {
                         let handle = core.handle.clone();
                         handle.spawn_task(async move {
@@ -126,11 +152,21 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("MeterNest 启动失败")
         .run(|app, event| {
+            #[cfg(target_os = "windows")]
+            if let tauri::RunEvent::ExitRequested { code: None, ref api, .. } = event {
+                // Tao requests an exit when the last settings window closes.
+                if app.tray_by_id("main").is_some() {
+                    api.prevent_exit();
+                }
+            }
             if matches!(event, tauri::RunEvent::Exit) {
                 if let Some(state) = app.try_state::<CoreHandle>() {
                     state.post_job(Box::new(|core: &mut Core| {
-                        automations::system_wake::dispose(core);
-                        automations::scheduler::dispose(core);
+                        #[cfg(target_os = "macos")]
+                        {
+                            automations::system_wake::dispose(core);
+                            automations::scheduler::dispose(core);
+                        }
                         monitor::dispose(core);
                     }));
                     // Give the core loop a moment to flush dispose jobs.
@@ -145,14 +181,18 @@ fn build_core(app: tauri::AppHandle, packaged: bool, store: store::Store) -> (Co
     let handle = CoreHandle { tx };
     let preferences = store.get("preferences");
     let monitor = monitor::Monitor::new(&preferences, store.get("resetNotificationHistory"), store.get("resetFeedCache"));
+    #[cfg(target_os = "macos")]
     let scheduler = automations::scheduler::Scheduler::new(preferences, store.get("automationHistory"));
+    #[cfg(target_os = "macos")]
     let wake = automations::system_wake::SystemWake::new(packaged);
     let core = Core {
         app,
         handle,
         store,
         monitor,
+        #[cfg(target_os = "macos")]
         scheduler,
+        #[cfg(target_os = "macos")]
         wake,
         settings: SettingsState {
             selected_page: "general".into(),
@@ -166,6 +206,7 @@ fn build_core(app: tauri::AppHandle, packaged: bool, store: store::Store) -> (Co
     (core, rx)
 }
 
+#[cfg(target_os = "macos")]
 fn config_failure_dialog(error: &error::AppError) {
     let script = r#"on run argv
         display dialog (item 1 of argv) with title "MeterNest" buttons {"退出 MeterNest"} default button 1 with icon stop
@@ -174,6 +215,7 @@ fn config_failure_dialog(error: &error::AppError) {
     let _ = std::process::Command::new("/usr/bin/osascript").args(["-e", script, "--", &message]).output();
 }
 
+#[cfg(target_os = "macos")]
 fn build_application_menu(app: &tauri::App) -> tauri::Result<()> {
     let about = MenuItem::with_id(app, "about", "关于 MeterNest", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings-menu", "设置…", true, Some("CmdOrCtrl+,"))?;
@@ -215,13 +257,19 @@ fn build_application_menu(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
-fn set_tray_menu(app: &tauri::AppHandle, language: &str) -> tauri::Result<()> {
+#[cfg(target_os = "windows")]
+use crate::win::{config_failure_dialog, failure_dialog};
+
+fn tray_menu(app: &tauri::AppHandle, language: &str) -> tauri::Result<Menu<tauri::Wry>> {
     let view = MenuItem::with_id(app, "tray-view", i18n::text(language, "额度速览"), true, None::<&str>)?;
     let refresh = MenuItem::with_id(app, "tray-refresh", i18n::text(language, "刷新数据"), true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "tray-settings", i18n::text(language, "设置"), true, None::<&str>)?;
     let about = MenuItem::with_id(app, "tray-about", i18n::text(language, "关于"), true, None::<&str>)?;
+    #[cfg(target_os = "macos")]
     let quit = PredefinedMenuItem::quit(app, Some(i18n::text(language, "退出")))?;
-    let menu = Menu::with_items(
+    #[cfg(target_os = "windows")]
+    let quit = MenuItem::with_id(app, "tray-quit", i18n::text(language, "退出"), true, None::<&str>)?;
+    Menu::with_items(
         app,
         &[
             &view,
@@ -231,11 +279,14 @@ fn set_tray_menu(app: &tauri::AppHandle, language: &str) -> tauri::Result<()> {
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
-    )?;
+    )
+}
+
+fn set_tray_menu(app: &tauri::AppHandle, language: &str) -> tauri::Result<()> {
     let Some(tray) = app.tray_by_id("main") else {
         return Ok(());
     };
-    tray.set_menu(Some(menu))
+    tray.set_menu(Some(tray_menu(app, language)?))
 }
 
 fn build_tray(app: &tauri::App, language: &str) -> tauri::Result<()> {
@@ -247,6 +298,8 @@ fn build_tray(app: &tauri::App, language: &str) -> tauri::Result<()> {
     tray.on_menu_event(|app, event| {
         let state = app.state::<CoreHandle>();
         match event.id().as_ref() {
+            #[cfg(target_os = "windows")]
+            "tray-quit" => app.exit(0),
             "tray-view" => state.post_job(Box::new(|core: &mut Core| {
                 monitor::show_panel(core);
             })),
@@ -283,13 +336,16 @@ fn build_tray(app: &tauri::App, language: &str) -> tauri::Result<()> {
                 }
                 (MouseButton::Right, MouseButtonState::Down) => {
                     state.post_job(Box::new(|core: &mut Core| {
+                        #[cfg(target_os = "macos")]
                         monitor::hover::hide(core);
                         monitor::hide_panel(core);
                     }));
                 }
                 _ => {}
             }
-        } else if matches!(event, TrayIconEvent::Enter { .. }) {
+        }
+        #[cfg(target_os = "macos")]
+        if matches!(event, TrayIconEvent::Enter { .. }) {
             let state = app_handle.state::<CoreHandle>();
             state.post_job(Box::new(|core: &mut Core| {
                 monitor::hover::enter(core);
@@ -302,6 +358,7 @@ fn build_tray(app: &tauri::App, language: &str) -> tauri::Result<()> {
         }
     });
     // Upgrade the tray icon to a multi-representation template NSImage.
+    #[cfg(target_os = "macos")]
     let _ = app.run_on_main_thread(move || {
         if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
             let reps: Vec<(u32, Vec<u8>)> = [1u32, 2, 3]
@@ -315,6 +372,7 @@ fn build_tray(app: &tauri::App, language: &str) -> tauri::Result<()> {
 }
 
 /// The Electron failure dialog: open settings or quit.
+#[cfg(target_os = "macos")]
 fn failure_dialog() -> i32 {
     let script = r#"display dialog "无法创建菜单栏图标。请检查菜单栏是否可用，然后重新启动 MeterNest。也可以先打开设置检查配置。" with title "MeterNest" buttons {"打开设置", "退出 MeterNest"} default button 1 cancel button 2 with icon stop"#;
     let output = std::process::Command::new("/usr/bin/osascript")

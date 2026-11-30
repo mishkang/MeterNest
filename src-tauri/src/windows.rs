@@ -1,4 +1,5 @@
 use crate::core::Core;
+#[cfg(target_os = "macos")]
 use crate::macos;
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -8,6 +9,7 @@ pub const PANEL_HEIGHT: f64 = 530.0;
 const PANEL_SHADOW_SIDE: f64 = 24.0;
 const PANEL_SHADOW_BOTTOM: f64 = 32.0;
 
+#[cfg(target_os = "macos")]
 pub fn position_panel(anchor: (f64, f64, f64, f64), area: macos::ScreenFrame, max_height: f64) -> (f64, f64, f64, f64) {
     // Fit the visible panel in the work area and its shadow on the display.
     let left = area.x.max(area.frame_x + PANEL_SHADOW_SIDE);
@@ -25,6 +27,7 @@ pub fn position_panel(anchor: (f64, f64, f64, f64), area: macos::ScreenFrame, ma
 }
 
 /// hover.js positioning: tooltip kept in the work area near the anchor.
+#[cfg(target_os = "macos")]
 pub fn position_hover(anchor: (f64, f64, f64, f64), area: macos::ScreenFrame, width: f64, height: f64) -> (f64, f64) {
     let width = width.min(area.width - 12.0);
     let x = (area.x + 6.0).max(((anchor.0 + anchor.2 / 2.0 - width / 2.0).round()).min(area.x + area.width - width - 6.0));
@@ -70,9 +73,27 @@ pub fn ensure_panel_window(core: &mut Core) -> bool {
         .build();
     match window {
         Ok(window) => {
+            #[cfg(target_os = "macos")]
             if !macos::panel::attach(&window) {
                 let _ = window.destroy();
                 return false;
+            }
+            #[cfg(target_os = "windows")]
+            {
+                let _ = window.set_always_on_top(true);
+                let handle = core.handle.clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        handle.post_job(Box::new(crate::monitor::hide_panel));
+                    } else if matches!(event, tauri::WindowEvent::Focused(false)) {
+                        handle.post_after(75, Box::new(|core| {
+                            if core.app.get_webview_window("panel").is_some_and(|window| !window.is_focused().unwrap_or(false)) {
+                                crate::monitor::hide_panel(core);
+                            }
+                        }));
+                    }
+                });
             }
             core.monitor.panel_created = true;
             core.monitor.panel_loaded = false;
@@ -160,6 +181,7 @@ pub fn ensure_settings_window(core: &mut Core) {
 }
 
 /// Create the transparent hover tooltip window (once).
+#[cfg(target_os = "macos")]
 pub fn ensure_hover_window(core: &mut Core) -> bool {
     if core.monitor.hover.created {
         return true;
@@ -193,12 +215,13 @@ pub fn ensure_hover_window(core: &mut Core) -> bool {
     }
 }
 
+#[cfg(target_os = "macos")]
 pub fn set_hover_bounds(window: &tauri::WebviewWindow, x: f64, y: f64, width: f64, height: f64) {
     let _ = window.set_size(tauri::LogicalSize::new(width, height));
     let _ = window.set_position(tauri::LogicalPosition::new(x, y));
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
 

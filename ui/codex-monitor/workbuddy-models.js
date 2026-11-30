@@ -13,7 +13,7 @@ function modelIconUrl(value) {
 }
 function multiplier(value) {
   if (typeof value !== 'string') return null
-  const match = /^(?:x\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*x)$/i.exec(value.trim())
+  const match = /^(?:[x×]\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*[x×])$/i.exec(value.trim())
   const number = match && Number(match[1] || match[2])
   return match && Number.isFinite(number) && number >= 0 ? number : null
 }
@@ -33,32 +33,34 @@ function sanitizePromotion(item) {
 }
 function normalizeModels(config) {
   if (!Array.isArray(config?.models) || config.models.length > 1000) throw new Error(i18n.t('模型配置格式无效'))
-  const agents = Array.isArray(config.agents) ? config.agents : []
-  const cli = agents.find(agent => agent.tags?.includes('default')) || agents.find(agent => agent.name === 'cli') || agents.find(agent => agent.models?.length)
+  const agents = Array.isArray(config.agents) ? config.agents.filter(Boolean) : []
+  const cli = agents.find(agent => Array.isArray(agent.tags) && agent.tags.includes('default')) || agents.find(agent => agent.name === 'cli') || agents.find(agent => agent.models?.length)
   const order = Array.isArray(cli?.models) ? cli.models.flatMap(id => id === 'auto' && config.productFeatures?.EnableAutoModelTiers
     ? ['fast-model', 'balanced-model', 'deep-model'] : [id]) : []
   // Match the client's selectConversationModels: resolve each entry in order
   // by ID or name, then deduplicate. Never sort by rate, badge or API order.
   const candidates = cli ? order.map(key => config.models.find(model => model?.id === key || model?.name === key)).filter(Boolean) : config.models
   const allowed = Array.isArray(config.availableModels) && config.availableModels.length ? new Set(config.availableModels) : null
+  const promotionsByModel = Array.isArray(config.modelPromotions) ? config.modelPromotions : []
+  const tiersByModel = Array.isArray(config.modelTiers) ? config.modelTiers : []
   const seen = new Set()
   const paidLines = config.productFeaturesConfig?.ModelRateLimitCap?.lines
-  const hiddenPaid = new Set(Array.isArray(paidLines) ? paidLines.filter(line => config.models.some(model => model.id === line.freeId)).map(line => line.paidId) : [])
+  const hiddenPaid = new Set(Array.isArray(paidLines) ? paidLines.filter(line => line && config.models.some(model => model?.id === line.freeId)).map(line => line.paidId) : [])
   const models = candidates.filter(model => {
     const id = text(model?.id)
-    if (!id || seen.has(id) || hiddenPaid.has(id) || /^(custom|custom-local)[:/]/i.test(id) || model.custom || model.isCustom || model.hidden || model.disabled || model.tags?.includes('custom')) return false
+    if (!id || seen.has(id) || hiddenPaid.has(id) || /^(custom|custom-local)[:/]/i.test(id) || model.custom || model.isCustom || model.hidden || model.disabled || (Array.isArray(model.tags) && model.tags.includes('custom'))) return false
     if (allowed && !allowed.has(id)) return false
     seen.add(id)
     return true
   }).map(model => {
-    const promotions = [...(Array.isArray(model.promotions) ? model.promotions : []), ...(config.modelPromotions || []).filter(item => item.modelIds?.includes(model.id))]
-    const tiers = [...(Array.isArray(model.tiers) ? model.tiers : []), ...(config.modelTiers || []).filter(item => item.modelIds?.includes(model.id))]
+    const promotions = [...(Array.isArray(model.promotions) ? model.promotions : []), ...promotionsByModel.filter(item => Array.isArray(item?.modelIds) && item.modelIds.includes(model.id))]
+    const tiers = [...(Array.isArray(model.tiers) ? model.tiers : []), ...tiersByModel.filter(item => Array.isArray(item?.modelIds) && item.modelIds.includes(model.id))]
     return { id: text(model.id), name: text(model.name) || text(model.id), credits: text(model.credits, 30),
       iconTemplate: model.iconTemplate === true,
       iconUrl: modelIconUrl(model.iconUrl),
       description: text(model.descriptionZh || model.description || model.descriptionEn, 1200),
       promotions: promotions.slice(0, 30).map(sanitizePromotion).filter(Boolean),
-      tiers: tiers.filter(item => item?.enabled !== false).slice(0, 10).map(item => ({ label: text(item.badge?.label || item.label, 40), description: text(item.hover?.textZh || item.description, 600) })) }
+      tiers: tiers.filter(item => item && item.enabled !== false).slice(0, 10).map(item => ({ label: text(item.badge?.label || item.label, 40), description: text(item.hover?.textZh || item.description, 600) })) }
   })
   return models
 }
@@ -100,7 +102,7 @@ function modelDisplay(model, now = Date.now()) {
   const descriptions = [text(model.description, 1200)]
   if (active && promotion.description && !descriptions[0].includes(promotion.description)) descriptions.push(promotion.description)
   for (const badge of badges) if (badge.description && !descriptions.some(value => value.includes(badge.description))) descriptions.push(badge.description)
-  return { name: model.name, iconTemplate: model.iconTemplate === true, iconUrl: modelIconUrl(model.iconUrl), description: descriptions.filter(Boolean).join('\n').replace(/\r\n?/g, '\n').replace(/\n[\t ]*\n+/g, '\n'), credits: format(current), original: active && promotion.discount?.displayMode !== 'replace' && base !== current ? format(base) : '', badges }
+  return { name: model.name, iconTemplate: model.iconTemplate === true, iconUrl: modelIconUrl(model.iconUrl), description: descriptions.filter(Boolean).join('\n').replace(/\r\n?/g, '\n').replace(/\n[\t ]*\n+/g, '\n'), credits: current === null ? model.credits || '—' : format(current), original: active && promotion.discount?.displayMode !== 'replace' && base !== current ? format(base) : '', badges }
 }
 const modelRules = { normalizeModels, modelDisplay, activePromotion, multiplier }
 if (typeof module === 'object' && module.exports) module.exports = modelRules

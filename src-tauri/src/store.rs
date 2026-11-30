@@ -1,6 +1,7 @@
 use crate::error::AppError;
 use serde_json::{json, Value};
 use std::io::{ErrorKind, Write};
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 
@@ -52,8 +53,12 @@ mod tests {
 
 impl Store {
     pub fn open() -> Result<Store, AppError> {
-        let home = dirs::home_dir().ok_or_else(|| AppError::message("无法定位用户目录"))?;
-        Self::open_at(home.join("Library/Application Support/MeterNest/meternest.json"))
+        #[cfg(target_os = "macos")]
+        let directory = dirs::home_dir().map(|home| home.join("Library/Application Support"));
+        #[cfg(target_os = "windows")]
+        let directory = dirs::data_local_dir();
+        let directory = directory.ok_or_else(|| AppError::message("无法定位用户目录"))?;
+        Self::open_at(directory.join("MeterNest/meternest.json"))
     }
 
     fn open_at(path: PathBuf) -> Result<Store, AppError> {
@@ -93,8 +98,14 @@ impl Store {
         }
         let body = serde_json::to_vec_pretty(data).map_err(|error| AppError::message(error.to_string()))?;
         let temporary = self.path.with_extension(format!("json.tmp-{:016x}", rand::random::<u64>()));
-        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temporary)?;
-        let result = file.write_all(&body).and_then(|()| std::fs::rename(&temporary, &self.path));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+        let mut file = options.open(&temporary)?;
+        let write = file.write_all(&body);
+        drop(file);
+        let result = write.and_then(|()| std::fs::rename(&temporary, &self.path));
         if result.is_err() {
             let _ = std::fs::remove_file(&temporary);
         }

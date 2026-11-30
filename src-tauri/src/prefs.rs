@@ -177,12 +177,13 @@ pub fn validate_automation(value: Value) -> Result<Value, String> {
 
 // settings.js
 pub fn defaults() -> Value {
+    let default_network_mode = if cfg!(target_os = "windows") { "direct" } else { "proxy" };
     json!({
         "language": "system",
         "showResetFeed": true,
         "showWorkBuddyHistory": true,
         "openAtLogin": false,
-        "networkMode": "proxy",
+        "networkMode": default_network_mode,
         "proxyUrl": "http://127.0.0.1:7897",
         "showTrayValue": false,
         "trayValueSource": "codex",
@@ -325,7 +326,7 @@ pub fn read_preferences(saved: &Value) -> Value {
             }
         }
     }
-    let mode = merged.get("networkMode").and_then(Value::as_str).unwrap_or("proxy");
+    let mode = merged.get("networkMode").and_then(Value::as_str).unwrap_or("direct");
     let proxy = merged.get("proxyUrl").and_then(Value::as_str).unwrap_or("");
     if mode == "proxy" && validate_proxy_url(proxy).is_err() {
         merged["proxyUrl"] = defaults()["proxyUrl"].clone();

@@ -68,9 +68,8 @@ pub fn parse_feed(body: &str, source: &Source) -> Result<Vec<Value>, AppError> {
 
 fn parse_events(events: &Value, source: &Source) -> Result<Vec<Value>, AppError> {
     let list = events.as_array().ok_or_else(|| AppError::message("数据格式已变化"))?;
-    let limited: Vec<&Value> = list.iter().take(500).collect();
     let mut records = Vec::new();
-    for event in limited {
+    for event in list {
         let kind = event.get("tool").and_then(Value::as_str).unwrap_or("");
         let event_type = event.get("type").and_then(Value::as_str).unwrap_or("");
         if kind != "codex" || !matches!(event_type, "usage_reset" | "reset_card" | "credit_grant" | "policy") {
@@ -156,7 +155,7 @@ fn parse_events(events: &Value, source: &Source) -> Result<Vec<Value>, AppError>
     Ok(records)
 }
 
-pub fn merge_records(groups: Vec<Vec<Value>>, count: usize) -> Vec<Value> {
+pub fn merge_records(groups: Vec<Vec<Value>>) -> Vec<Value> {
     let mut records: Map<String, Value> = Map::new();
     for group in groups {
         for item in group {
@@ -195,14 +194,12 @@ pub fn merge_records(groups: Vec<Vec<Value>>, count: usize) -> Vec<Value> {
         let at = record.get("at").and_then(Value::as_str).and_then(|v| parse_time(v)).unwrap_or(0);
         std::cmp::Reverse(at)
     });
-    list.truncate(count);
     list
 }
 
 pub fn encode_feed_cache(records: &[Value], updated_at: &str) -> Value {
     let events: Vec<Value> = records
         .iter()
-        .take(5)
         .map(|record| {
             let posts = record.get("posts").and_then(Value::as_array).cloned().unwrap_or_default();
             let posts = if !posts.is_empty() {
@@ -241,17 +238,40 @@ pub fn decode_feed_cache(value: Value, now: i64) -> Option<(Vec<Value>, String)>
         return None;
     }
     let events = value.get("events")?.as_array()?;
-    if events.is_empty() || events.len() > 5 {
+    if events.is_empty() {
         return None;
     }
-    if serde_json::to_string(&value).map(|body| body.len()).unwrap_or(usize::MAX) > 262144 {
+    if serde_json::to_string(&value).map(|body| body.len()).unwrap_or(usize::MAX) > 4 * 1024 * 1024 {
         return None;
     }
-    let records = parse_events(&Value::Array(events.clone()), &SOURCES[0]).ok()?;
+    let records = parse_events(value.get("events")?, &SOURCES[0]).ok()?;
     if records.is_empty() {
         return None;
     }
-    Some((merge_records(vec![records], 5), updated_at.to_string()))
+    Some((merge_records(vec![records]), updated_at.to_string()))
+}
+
+#[cfg(test)]
+mod feed_cache_tests {
+    use super::*;
+
+    #[test]
+    fn keeps_every_public_record_after_refresh_and_cache_reload() {
+        let updated_at = "2026-11-26T08:00:00Z";
+        let events = (0..510).map(|index| json!({
+            "id": format!("record-{index}"),
+            "tool": "codex",
+            "type": "usage_reset",
+            "announcedAt": updated_at
+        })).collect();
+        let records = parse_events(&Value::Array(events), &SOURCES[0]).unwrap();
+        let records = merge_records(vec![records]);
+        assert_eq!(records.len(), 510);
+
+        let cache = encode_feed_cache(&records, updated_at);
+        let (cached, _) = decode_feed_cache(cache, parse_time(updated_at).unwrap()).unwrap();
+        assert_eq!(cached, records);
+    }
 }
 
 fn normalize_window(value: &Value) -> Option<Value> {

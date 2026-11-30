@@ -1,5 +1,6 @@
 use super::codex_binary::find_codex;
 use super::data::normalize_account;
+#[cfg(target_os = "macos")]
 use crate::automations::{action_error, codex_client};
 use crate::error::AppError;
 use crate::util::now_ms;
@@ -50,18 +51,25 @@ async fn write_message(stdin: &mut ChildStdin, message: &Value) -> std::io::Resu
 /// local-client.js read(): initialize → account/read → account/rateLimits/read
 /// over the discovered `codex app-server` stdio protocol. Read-only.
 pub async fn read_codex_with_account(proxy: &str) -> Result<(Value, Option<String>), AppError> {
+    #[cfg(target_os = "macos")]
     let before = codex_client::read_credentials().await.ok().map(|auth| (auth.account_key, auth.revision));
     let started_at = now_ms();
     let mut quota = read_codex(proxy).await?;
     let completed_at = now_ms();
+    #[cfg(target_os = "macos")]
     let after = codex_client::read_credentials().await.ok().map(|auth| (auth.account_key, auth.revision));
+    #[cfg(target_os = "macos")]
     if before != after {
         return Err(action_error("SESSION_CHANGED"));
     }
     quota["quotaSample"] = json!({ "startedAt": started_at, "completedAt": completed_at });
-    Ok((quota, after.map(|(key, _)| key)))
+    #[cfg(target_os = "macos")]
+    return Ok((quota, after.map(|(key, _)| key)));
+    #[cfg(target_os = "windows")]
+    Ok((quota, None))
 }
 
+#[cfg(target_os = "macos")]
 pub async fn read_codex_for_account(proxy: &str, expected: &str) -> Result<Value, AppError> {
     let (quota, key) = read_codex_with_account(proxy).await?;
     if key.as_deref() != Some(expected) {
@@ -89,7 +97,10 @@ async fn read_codex(proxy: &str) -> Result<Value, AppError> {
             env.insert(key.to_string(), proxy.to_string());
         }
     }
-    let mut child: Child = Command::new(&binary)
+    let mut command = Command::new(&binary);
+    #[cfg(target_os = "windows")]
+    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    let mut child: Child = command
         .arg("app-server")
         .current_dir(&home)
         .env_clear()

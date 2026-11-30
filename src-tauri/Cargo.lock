@@ -2148,7 +2148,7 @@ dependencies = [
 
 [[package]]
 name = "meternest"
-version = "0.8.9"
+version = "0.9.0"
 dependencies = [
  "base64 0.22.1",
  "block2",
@@ -2174,6 +2174,8 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tokio",
  "url",
+ "windows-sys 0.61.2",
+ "winreg",
 ]
 
 [[package]]

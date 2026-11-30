@@ -335,11 +335,21 @@
   "WorkBuddy 积分明细分页不完整": ["WorkBuddy returned incomplete credit details.", "WorkBuddy a renvoyé des détails incomplets.", "WorkBuddyのクレジット明細に不足があります。", "WorkBuddy 크레딧 상세 내역이 불완전합니다.", "WorkBuddy 積分明細分頁不完整"],
   "WorkBuddy 积分明细日期无效": ["A WorkBuddy credit detail date is invalid.", "Une date de détail WorkBuddy est invalide.", "WorkBuddyのクレジット明細の日付が無効です。", "WorkBuddy 크레딧 상세 내역의 날짜가 올바르지 않습니다.", "WorkBuddy 積分明細日期無效"],
   "查看全部 ↗": ["View all ↗", "Tout afficher ↗", "すべて表示 ↗", "모두 보기 ↗", "查看全部 ↗"],
-  "‹ 返回列表": ["‹ Back to list", "‹ Retour à la liste", "‹ 一覧に戻る", "‹ 목록으로", "‹ 返回列表"],
+  "返回列表": ["Back to list", "Retour à la liste", "一覧に戻る", "목록으로", "返回列表"],
   "动态消息": ["Update messages", "Messages de l’actualité", "動向のメッセージ", "소식 메시지", "動態訊息"],
   "{0} 条消息": ["{0} messages", "{0} messages", "{0}件のメッセージ", "메시지 {0}개", "{0} 則訊息"],
   "1 条消息": ["1 message", "1 message", "1件のメッセージ", "메시지 1개", "1 則訊息"],
   "进展": ["Progress", "Suivi", "進捗", "진행 상황", "進展"],
   "消息": ["Message", "Message", "メッセージ", "메시지", "訊息"],
-  "暂无消息正文。": ["No message text available.", "Aucun texte disponible.", "メッセージ本文はありません。", "메시지 본문이 없습니다.", "暫無訊息內文。"]
+  "暂无消息正文。": ["No message text available.", "Aucun texte disponible.", "メッセージ本文はありません。", "메시지 본문이 없습니다.", "暫無訊息內文。"],
+  "跟随 Windows": ["Follow Windows", "Suivre Windows", "Windows に合わせる", "Windows 설정 따르기", "跟隨 Windows"],
+  "积分缓存": ["Cached credits", "Crédits en cache", "クレジットのキャッシュ", "캐시된 크레딧", "積分快取"],
+  "读取本机可用的积分缓存": ["Read available local credit data", "Lire les crédits disponibles en local", "利用可能なローカルクレジットを読む", "사용 가능한 로컬 크레딧 읽기", "讀取本機可用的積分快取"],
+  "关闭后隐藏积分与模型，并停止读取模型缓存": ["Hide credits and models and stop reading the model cache", "Masquer les crédits et les modèles et suspendre la lecture du cache", "クレジットとモデルを非表示にし、モデルキャッシュの読み込みを停止", "크레딧과 모델을 숨기고 모델 캐시 읽기 중지", "關閉後隱藏積分與模型，並停止讀取模型快取"],
+  "总剩余积分 · Magpie 缓存": ["Total credits left · Magpie cache", "Crédits restants · cache Magpie", "残クレジット合計 · Magpie キャッシュ", "남은 총 크레딧 · Magpie 캐시", "總剩餘積分 · Magpie 快取"],
+  "本机 WorkBuddy 缓存未提供可读取的积分余额和明细。": ["The local WorkBuddy cache has no readable balance or credit history.", "Le cache local de WorkBuddy ne contient aucun solde ni historique de crédits lisible.", "WorkBuddy のローカルキャッシュから残高と明細を取得できません。", "WorkBuddy 로컬 캐시에서 잔액과 내역을 읽을 수 없습니다.", "本機 WorkBuddy 快取未提供可讀取的積分餘額與明細。"],
+  "未找到 WorkBuddy 模型缓存，请打开 WorkBuddy 后刷新。": ["WorkBuddy model cache not found. Open WorkBuddy, then refresh.", "Cache des modèles introuvable. Ouvrez WorkBuddy puis actualisez.", "モデルキャッシュが見つかりません。WorkBuddy を開いて更新してください。", "모델 캐시를 찾을 수 없습니다. WorkBuddy를 열고 새로 고치세요.", "找不到 WorkBuddy 模型快取，請開啟 WorkBuddy 後重新整理。"],
+  "未找到 WorkBuddy 模型缓存，请安装并打开 WorkBuddy 后刷新。": ["WorkBuddy model cache not found. Install and open WorkBuddy, then refresh.", "Cache des modèles introuvable. Installez et ouvrez WorkBuddy puis actualisez.", "モデルキャッシュが見つかりません。WorkBuddy をインストールして開いてから更新してください。", "모델 캐시를 찾을 수 없습니다. WorkBuddy를 설치하고 연 다음 새로 고치세요.", "找不到 WorkBuddy 模型快取，請安裝並開啟 WorkBuddy 後重新整理。"],
+  "无法读取 WorkBuddy 模型缓存。": ["Could not read the WorkBuddy model cache.", "Le cache des modèles WorkBuddy est illisible.", "WorkBuddy のモデルキャッシュを読み込めません。", "WorkBuddy 모델 캐시를 읽을 수 없습니다.", "無法讀取 WorkBuddy 模型快取。"],
+  "未能从本机 Magpie 读取单一 WorkBuddy 账号的积分缓存。": ["Could not read cached credits for a single WorkBuddy account in local Magpie.", "Impossible de lire les crédits en cache d’un seul compte WorkBuddy dans Magpie.", "ローカルの Magpie から単一の WorkBuddy アカウントのクレジットキャッシュを取得できません。", "로컬 Magpie에서 단일 WorkBuddy 계정의 캐시된 크레딧을 읽을 수 없습니다.", "無法從本機 Magpie 讀取單一 WorkBuddy 帳號的積分快取。"]
 }

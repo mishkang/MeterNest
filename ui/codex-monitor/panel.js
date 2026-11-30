@@ -3,9 +3,10 @@ const refresh = document.getElementById('refresh')
 let currentState
 let selectedProvider = 'codex'
 let creditPeriod = 'valid'
-const CREDIT_PAGE_SIZE = 3
+const HISTORY_PAGE_SIZE = 3
 const PANEL_HEIGHT = 530
 const creditPages = { valid: 1, expired: 1 }
+let recordPage = 1
 let selectionRevision = 0
 const formatDate = (value, compact) => value ? new Intl.DateTimeFormat(i18n.language, {
   timeZone: 'Asia/Shanghai', ...(compact ? {} : {year: 'numeric', second: '2-digit'}),
@@ -111,11 +112,21 @@ function recordInfo(record, posts) {
   return time ? `${compactDate(time)} · ${count}` : count
 }
 
+function renderPagination(prefix, list, requestedPage) {
+  const pageCount = Math.max(1, Math.ceil(list.length / HISTORY_PAGE_SIZE))
+  const page = Math.min(Math.max(1, requestedPage), pageCount)
+  document.getElementById(`${prefix}-prev`).disabled = page <= 1
+  document.getElementById(`${prefix}-next`).disabled = page >= pageCount
+  document.getElementById(`${prefix}-page`).textContent = i18n.t('第 {0} / {1} 页', page, pageCount)
+  return page
+}
+
 function renderRecords(state) {
   const container = document.getElementById('records')
   const focusedId = document.activeElement?.dataset.recordId
   container.replaceChildren()
-  for (const record of state.records.slice(0, 3)) {
+  recordPage = renderPagination('record', state.records, recordPage)
+  for (const record of state.records.slice((recordPage - 1) * HISTORY_PAGE_SIZE, recordPage * HISTORY_PAGE_SIZE)) {
     const posts = recordPosts(record)
     const row = element('button', 'record')
     row.type = 'button'
@@ -127,7 +138,7 @@ function renderRecords(state) {
     copy.append(heading, element('span', 'record-meta', recordInfo(record, posts)))
     const summary = posts.findLast(post => post.translation)?.translation || record.summary
     if (summary) copy.append(element('span', 'record-summary', summary))
-    const arrow = element('span', 'record-chevron', '›')
+    const arrow = element('span', 'record-chevron')
     arrow.setAttribute('aria-hidden', 'true')
     row.append(copy, arrow)
     row.addEventListener('click', () => {
@@ -143,9 +154,13 @@ function renderRecords(state) {
   }
   if (!state.records.length) container.append(element('p', 'empty', (state.feedLoading ?? state.loading) ? i18n.t('正在读取最新记录…') : i18n.t('记录暂不可用，可刷新或打开数据源查看。')))
   const failed = state.sources.filter(source => !source.ok)
-  document.getElementById('feed-status').textContent = failed.length
+  const status = document.getElementById('feed-status')
+  const message = failed.length
     ? `${failed.map(source => `${source.name}：${i18n.message(source.error) || i18n.t('暂不可用')}`).join('；')}${state.records.length ? i18n.t('。显示缓存（上次成功更新于 {0}）。', date(state.feedUpdatedAt)) : ''}`
     : ''
+  status.hidden = !message
+  status.title = message
+  status.setAttribute('aria-label', message)
 }
 
 function renderRecordDetail(record) {
@@ -193,6 +208,9 @@ recordBack.addEventListener('click', () => {
   const previousId = activeRecordId
   const scrollTop = overviewScrollTop
   activeRecordId = null
+  const index = currentState.records.findIndex(record => record.id === previousId)
+  if (index >= 0) recordPage = Math.floor(index / HISTORY_PAGE_SIZE) + 1
+  renderRecords(currentState)
   showRecordDetail(false)
   const trigger = Array.from(document.querySelectorAll('[data-record-id]')).find(row => row.dataset.recordId === previousId)
   overview.scrollTop = scrollTop
@@ -222,11 +240,21 @@ function showModelTip(name) {
 }
 document.addEventListener('scroll', hideModelTip, true)
 document.addEventListener('visibilitychange', hideModelTip)
-document.addEventListener('keydown', event => { if (event.key === 'Escape') hideModelTip() })
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return
+  hideModelTip()
+  if (window.meterNestWindows && !event.defaultPrevented) api.hide().catch(() => {})
+})
 window.addEventListener('blur', hideModelTip)
 let modelFingerprint = ''
+function modelItems(state) {
+  const { catalog, items = [] } = state.models || {}
+  if (!catalog) return items
+  try { return window.WorkBuddyModels.normalizeModels(catalog) }
+  catch { return [] }
+}
 function modelValues(state) {
-  return (state.models?.items || []).map(model => window.WorkBuddyModels.modelDisplay(model))
+  return modelItems(state).map(model => window.WorkBuddyModels.modelDisplay(model))
 }
 function createModelIcon(value, useClientImage = true) {
   const clientImage = useClientImage && value.iconUrl
@@ -255,7 +283,7 @@ function renderModels(state) {
   if (data.error) list.append(element('p', 'empty', i18n.message(data.error)))
   const values = modelValues(state)
   modelFingerprint = JSON.stringify(values)
-  for (const [index, model] of (data.items || []).entries()) {
+  for (const [index, model] of modelItems(state).entries()) {
     const value = values[index]
     const row = element('article', 'model-row')
     row.dataset.modelId = model.id
@@ -299,7 +327,7 @@ function renderWorkBuddy(state) {
   if (account?.status === 'ready') {
     if (data.error) usage.append(element('p', 'empty', i18n.message(data.error)))
     const balance = element('div', 'credit-balance')
-    balance.append(element('strong', '', account.balance.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 })), element('span', 'muted', i18n.t('总剩余积分')))
+    balance.append(element('strong', '', account.balance.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 })), element('span', 'muted', i18n.t(account.creditSource ? '总剩余积分 · Magpie 缓存' : '总剩余积分')))
     usage.append(balance)
     const categories = element('div', 'credit-categories')
     for (const [kind, label] of [['base', i18n.t('套餐基础积分')], ['reward', i18n.t('平台奖励积分')], ['purchased', i18n.t('购买积分')], ['bonus', i18n.t('套餐赠送积分')], ['other', i18n.t('其他积分')]]) {
@@ -338,10 +366,9 @@ function renderWorkBuddy(state) {
   const list = expired ? account?.expiredCreditDetails || [] : (account?.creditDetails || [])
     .filter(item => Date.parse(item.expiresAt) > now)
     .sort((a, b) => (b.remaining > 0) - (a.remaining > 0) || Date.parse(a.expiresAt) - Date.parse(b.expiresAt))
-  const pageCount = Math.max(1, Math.ceil(list.length / CREDIT_PAGE_SIZE))
-  const page = Math.min(Math.max(1, creditPages[creditPeriod]), pageCount)
+  const page = renderPagination('credit', list, creditPages[creditPeriod])
   creditPages[creditPeriod] = page
-  for (const item of list.slice((page - 1) * CREDIT_PAGE_SIZE, page * CREDIT_PAGE_SIZE)) {
+  for (const item of list.slice((page - 1) * HISTORY_PAGE_SIZE, page * HISTORY_PAGE_SIZE)) {
     const at = Date.parse(item.expiresAt)
     const row = element('article', 'credit-detail')
     const heading = element('div', 'credit-detail-title')
@@ -363,9 +390,6 @@ function renderWorkBuddy(state) {
   }
   if (!details.children.length) details.append(element('p', 'empty', i18n.message(expired ? account?.expiredDetailsError : account?.detailsError) || (data.loading ? i18n.t('正在读取明细…') : account?.status !== 'ready' ? i18n.t('查询成功后展示积分明细。') : !Array.isArray(expired ? account.expiredCreditDetails : account.creditDetails) ? i18n.t('积分明细暂不可用，请刷新后重试。') : i18n.t(expired ? '暂无已过期积分。' : '暂无有效期内积分。'))))
   document.getElementById('credit-pagination').hidden = false
-  document.getElementById('credit-prev').disabled = page <= 1
-  document.getElementById('credit-next').disabled = page >= pageCount
-  document.getElementById('credit-page').textContent = i18n.t("第 {0} / {1} 页", page, pageCount)
   details.scrollTop = detailScrollTop
   document.getElementById('workbuddy-time').title = date(data.updatedAt)
   document.getElementById('workbuddy-time').textContent = updateTime(data.updatedAt, data.loading, data.error)
@@ -383,25 +407,25 @@ function render(state) {
   const minutes = state.refreshMinutes || { codex: 1, workbuddy: 5, feed: 10 }
   const feedVisible = enabled.codex && state.showResetFeed !== false
   const isWorkBuddy = selectedProvider === 'workbuddy'
-  const refreshParts = []
-  if (isWorkBuddy) {
-    const detailsVisible = state.showWorkBuddyHistory !== false
-    refreshParts.push(i18n.t("{0}每 {1} 分钟", i18n.t(detailsVisible ? '积分余额与明细' : '积分余额'), minutes.workbuddy))
-    if (detailsVisible) refreshParts.push(i18n.t("模型倍率与优惠每 {0} 分钟", minutes.models || 10))
-  } else {
-    refreshParts.push(i18n.t("本机额度每 {0} 分钟", minutes.codex))
-    if (feedVisible) refreshParts.push(i18n.t("公开额度动态每 {0} 分钟", minutes.feed))
+  const detailsVisible = state.showWorkBuddyHistory !== false
+  const codexParts = [i18n.t('本机额度每 {0} 分钟', minutes.codex)]
+  if (feedVisible) codexParts.push(i18n.t('公开额度动态每 {0} 分钟', minutes.feed))
+  const workbuddyParts = [i18n.t('{0}每 {1} 分钟', i18n.t(window.meterNestWindows ? '积分缓存' : detailsVisible ? '积分余额与明细' : '积分余额'), minutes.workbuddy)]
+  if (detailsVisible) workbuddyParts.push(i18n.t('模型倍率与优惠每 {0} 分钟', minutes.models || 10))
+  const alignFooter = feedVisible && enabled.workbuddy && detailsVisible
+  for (const [provider, parts, active] of [['codex', codexParts, !isWorkBuddy], ['workbuddy', workbuddyParts, isWorkBuddy]]) {
+    const summary = document.getElementById(`${provider}-refresh-summary`)
+    summary.textContent = i18n.t('自动刷新：{0}', parts.join(' · '))
+    summary.hidden = !active && !alignFooter
+    summary.setAttribute('aria-hidden', String(!active))
   }
-  document.getElementById('refresh-summary').textContent = i18n.t("自动刷新：{0}", refreshParts.join(' · '))
   document.getElementById('reset-history').hidden = !feedVisible
   const scrollTop = overview.scrollTop
-  overview.classList.toggle('workbuddy-view', isWorkBuddy)
   const loading = isWorkBuddy ? creditPeriod === 'models' ? state.models?.loading : state.workbuddy?.loading : state.loading
   refresh.disabled = Boolean(loading)
   refresh.textContent = loading ? i18n.t('读取中…') : i18n.t('刷新')
   codexContent.hidden = isWorkBuddy
   workbuddyContent.hidden = !isWorkBuddy
-  workbuddyContent.classList.toggle('credit-list-view', creditPeriod !== 'models' || state.showWorkBuddyHistory === false)
   document.querySelectorAll('[data-provider]').forEach(tab => {
     tab.hidden = !enabled[tab.dataset.provider]
     const active = !tab.hidden && tab.dataset.provider === selectedProvider
@@ -410,7 +434,10 @@ function render(state) {
   })
   renderUsage(state)
   if (feedVisible) renderRecords(state)
-  else document.getElementById('records').replaceChildren()
+  else {
+    recordPage = 1
+    document.getElementById('records').replaceChildren()
+  }
   renderWorkBuddy(state)
   const detail = !isWorkBuddy && feedVisible && state.records.find(record => record.id === activeRecordId)
   if (!detail) activeRecordId = null
@@ -466,6 +493,11 @@ document.querySelectorAll('[data-credit-page]').forEach(button => button.addEven
     renderWorkBuddy(currentState)
   }
 }))
+document.querySelectorAll('[data-record-page]').forEach(button => button.addEventListener('click', () => {
+  if (!currentState) return
+  recordPage += Number(button.dataset.recordPage)
+  renderRecords(currentState)
+}))
 const unsubscribe = api.onUpdated(render)
 // Reopening the popup returns to the overview.
 const unsubscribeReset = api.onResetExpanded(() => {
@@ -474,6 +506,10 @@ const unsubscribeReset = api.onResetExpanded(() => {
 })
 api.read().then(state => { if (selectionRevision === 0) selectedProvider = state.provider || 'codex'; render(state) }).catch(() => { document.getElementById('usage').textContent = i18n.t('面板暂不可用，请关闭后重试。') })
 refresh.addEventListener('click', () => { const revision = selectionRevision; api.refresh(selectedProvider === 'workbuddy' && creditPeriod === 'models' ? 'models' : selectedProvider).then(state => { if (revision === selectionRevision) render(state) }).catch(() => { refresh.disabled = false; refresh.textContent = i18n.t('刷新') }) })
+recordOriginal.addEventListener('click', () => {
+  const url = recordOriginal.dataset.url
+  if (url) api.open(url).catch(() => {})
+})
 document.querySelectorAll('[data-url]').forEach(button => button.addEventListener('click', () => api.open(button.dataset.url).catch(() => {})))
 document.addEventListener('click', event => {
   if (event.target === document.documentElement) api.hide().catch(() => {})

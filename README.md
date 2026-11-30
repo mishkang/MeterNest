@@ -2,13 +2,21 @@
 
 # MeterNest
 
-MeterNest 是一款 macOS 菜单栏应用，用来查看本机 Codex 账号的剩余额度，以及 WorkBuddy 账号的积分和模型倍率。打开菜单栏里的 M 图标即可查看详情，也可以把常看的数值直接放在图标旁边。
+MeterNest 用来查看本机 Codex 账号的剩余额度，以及 WorkBuddy 的积分和模型倍率。macOS 版常驻菜单栏，Windows x64 测试版使用系统托盘。点击 M 图标可打开额度速览。
 
 ## 界面预览
 
-截图通过当前界面渲染。账号、额度、积分、公开动态和任务记录均为测试数据。
+预览中的账号、额度、积分、公开动态和任务记录均为测试数据。
 
-### 菜单栏速览
+### macOS 状态栏与 Windows 托盘
+
+| macOS 状态栏 | Windows 托盘 |
+| --- | --- |
+| <a href="docs/previews/macos-menu-bar.png"><img src="docs/previews/macos-menu-bar.png" width="360" alt="macOS 状态栏示意，M 图标分别显示 Codex 64% 和 WorkBuddy 3,399.58 积分"></a> | <a href="docs/previews/windows-tray.png"><img src="docs/previews/windows-tray.png" width="360" alt="Windows 托盘示意，任务栏上方的数值浮窗分别显示 Codex 64% 和 WorkBuddy 3,399.58 积分"></a> |
+
+在「显示与启动」里开启「在图标右侧显示数值」，可选择显示 Codex 额度或 WorkBuddy 积分。macOS 在原生状态栏图标旁显示数字。Windows 保留原生托盘图标，数值浮窗贴近任务栏。Windows 图中的积分用于展示有余额数据时的样式。
+
+### 额度速览
 
 | Codex 额度速览 | 动态详情 | WorkBuddy 积分速览 |
 | --- | --- | --- |
@@ -26,7 +34,9 @@ MeterNest 是一款 macOS 菜单栏应用，用来查看本机 Codex 账号的�
 
 ## 安装与使用
 
-MeterNest 支持 **macOS 13 及以上、Apple 芯片（arm64）**。可以按下文的打包步骤生成 DMG。
+### macOS
+
+当前 DMG 面向 **Apple 芯片（arm64）**，声明的最低系统版本为 **macOS 13.0（Ventura）**。安装包的 `Info.plist` 和主程序的部署目标均为 13.0。
 
 1. 打开本地 `release/` 目录中对应版本的 `MeterNest_<版本>_aarch64.dmg`。
 2. 将 `MeterNest.app` 拖入「应用程序」，再从「应用程序」启动。
@@ -34,17 +44,23 @@ MeterNest 支持 **macOS 13 及以上、Apple 芯片（arm64）**。可以按下
 
 MeterNest 启动后常驻菜单栏。点击 M 图标打开额度速览，再次点击或按 Esc 收起。右键图标可以刷新数据、进入设置或退出应用。关闭设置窗口后，MeterNest 继续在后台运行。
 
+### Windows x64 测试版
+
+运行 `MeterNest_<版本>_x64-setup.exe` 安装后，从系统托盘的 M 图标打开额度速览。左键打开或收起速览，右键打开菜单。
+
+Windows 版提供 Codex 本机额度、公开额度动态与详情，以及 WorkBuddy 本机模型倍率和优惠缓存。WorkBuddy 原生积分余额与逐笔明细仍待验证。设置包含「显示与启动」「刷新与网络」和「关于」，首次使用默认直连。
+
 ## 额度速览
 
 | 来源 | 可查看的信息 |
 | --- | --- |
 | Codex | 本机账号、套餐、各额度窗口的剩余比例与恢复时间，以及可用重置次数（若客户端提供）。 |
-| WorkBuddy | 本机账号、总剩余积分、套餐基础积分、平台奖励、购买积分，以及资源包明细和模型倍率。 |
+| WorkBuddy | macOS 显示本机账号、剩余积分、积分明细和模型倍率。Windows 测试版读取模型倍率和优惠缓存。 |
 | 公开额度动态 | 查询近期公开额度动态。已跟踪的重置动态从待确认变为完成时，可发送 macOS 通知。 |
 
 WorkBuddy 的「有效期内」明细优先展示还有余额的积分，同组内按到期时间从近到远排序。已用完但仍在有效期内的记录排在后面，也可另查看「已过期」明细。「模型」页展示积分倍率和限时优惠。
 
-Codex 查询需要本机已安装并登录 Codex 客户端或 CLI。WorkBuddy 沿用本机客户端的登录状态，优先通过已安装客户端的运行时查询。使用本机通信接口回退时，需要 WorkBuddy 正在运行。第三方公开动态仅供参考，不能用于判断个人账号是否已重置。
+Codex 查询需要本机已安装并登录 Codex 客户端或 CLI。macOS 上的 WorkBuddy 查询沿用本机客户端的登录状态，优先通过已安装客户端的运行时查询。使用本机通信接口回退时，需要 WorkBuddy 正在运行。第三方公开动态仅供参考，不能用于判断个人账号是否已重置。
 
 ## 设置
 
@@ -52,11 +68,11 @@ Codex 查询需要本机已安装并登录 Codex 客户端或 CLI。WorkBuddy �
 | --- | --- |
 | 显示与启动 | Codex 与 WorkBuddy 默认都显示，至少保留一个。可独立控制公开动态和 WorkBuddy 积分与模型明细。登录时启动和图标旁数值默认关闭。 |
 | 刷新与网络 | 默认每 1 分钟刷新 Codex 额度，每 5 分钟刷新 WorkBuddy 积分，每 10 分钟刷新公开动态和模型配置。四个周期可以分别调整。 |
-| 自动任务 | 管理 Codex 预热、WorkBuddy 签到和系统唤醒，也可以手动触发预热或签到。 |
+| 自动任务（macOS） | 管理 Codex 预热、WorkBuddy 签到和系统唤醒，也可以手动触发预热或签到。 |
 
-「刷新与网络」默认选择代理模式，预填地址为 `http://127.0.0.1:7897`。可按本机环境选择代理或直连。设置支持 HTTP、HTTPS、SOCKS4 和 SOCKS5 地址。WorkBuddy 使用独立的连接方式，Codex 预热访问本机回环地址时始终直连。
+macOS 的「刷新与网络」默认选择代理模式，预填地址为 `http://127.0.0.1:7897`。可按本机环境选择代理或直连。设置支持 HTTP、HTTPS、SOCKS4 和 SOCKS5 地址。WorkBuddy 使用独立的连接方式，Codex 预热访问本机回环地址时始终直连。
 
-### 自动任务
+### 自动任务（macOS）
 
 预热、签到和系统唤醒的自动开关默认关闭。
 
@@ -74,7 +90,7 @@ Codex 查询需要本机已安装并登录 Codex 客户端或 CLI。WorkBuddy �
 
 MeterNest 使用客户端已有的登录状态。额度、积分和模型查询为只读，预热和签到会联系相应服务执行操作。应用配置不保存登录凭据。
 
-偏好设置、公开动态缓存、通知记录和自动任务记录保存在 `~/Library/Application Support/MeterNest/meternest.json`。自动任务历史使用账号指纹区分记录。系统唤醒的计划文件是同一目录下的 `wake-plan.json`。
+macOS 的偏好设置、公开动态缓存、通知记录和自动任务记录保存在 `~/Library/Application Support/MeterNest/meternest.json`。自动任务历史使用账号指纹区分记录。系统唤醒的计划文件是同一目录下的 `wake-plan.json`。
 
 应用标识为 `com.meternest.desktop`，npm 包名为 `meternest`，应用名称为 `MeterNest`。修改设置通过设置界面保存。配置读取或备份失败时应保留原文件并提示错误，写盘成功后才更新内存状态；排查问题时避免在应用运行期间手动覆盖配置。
 
@@ -110,7 +126,8 @@ export https_proxy=http://127.0.0.1:7897
 | `npm run check` | 检查 Rust 代码能否编译。 |
 | `npm run dev` | 启动开发版应用。 |
 | `npm run build:mac` | 递增版本并打包 macOS DMG，在 Apple 芯片 Mac 上生成 arm64 安装包。 |
-| `npm run build` | 沿用当前版本重新打包。 |
+| `npm run build` | 沿用当前版本重新打包 macOS DMG。 |
+| `npm run build:win` | 在配置好 MSVC 和 Windows SDK 的 Windows 构建机上生成 x64 NSIS 安装包，沿用当前版本。 |
 
 ### 检查与回归
 

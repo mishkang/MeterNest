@@ -1,0 +1,17 @@
+{
+  "app": {
+    "trayIcon": { "iconAsTemplate": false }
+  },
+  "bundle": {
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "resources": [],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "windows-installer-hooks.nsh"
+      }
+    }
+  }
+}

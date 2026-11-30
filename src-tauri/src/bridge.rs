@@ -101,12 +101,16 @@ pub fn codex_monitor_open(url: String, window: tauri::WebviewWindow, state: Stat
             let _ = tx.send(Err(AppError::message("不允许打开此地址")));
             return;
         }
+        #[cfg(target_os = "macos")]
         let opened = crate::macos::open_url(&url);
+        #[cfg(target_os = "windows")]
+        let opened = crate::win::open_url(&url);
         let _ = tx.send(if opened { Ok(json!(true)) } else { Err(AppError::message("不允许打开此地址")) });
     })
     .map(|_| true)
 }
 
+#[cfg(target_os = "macos")]
 #[tauri::command(async)]
 pub fn meternest_hover_ready(window: tauri::WebviewWindow, state: State<CoreHandle>) -> Result<bool, AppError> {
     let window_label = window.label().to_string();
@@ -117,6 +121,7 @@ pub fn meternest_hover_ready(window: tauri::WebviewWindow, state: State<CoreHand
     .map(|_| true)
 }
 
+#[cfg(target_os = "macos")]
 #[tauri::command(async)]
 pub fn meternest_hover_fit(width: f64, height: f64, window: tauri::WebviewWindow, state: State<CoreHandle>) -> Result<bool, AppError> {
     let window_label = window.label().to_string();
@@ -134,8 +139,11 @@ fn settings_snapshot(core: &mut crate::core::Core) -> Value {
     value["version"] = json!(core.app.package_info().version.to_string());
     value["initialPage"] = json!(core.settings.selected_page);
     value["startupSupported"] = json!(core.packaged);
+    #[cfg(target_os = "macos")]
+    {
     value["wakeState"] = crate::automations::system_wake::snapshot(core);
     value["automationState"] = crate::automations::scheduler::snapshot(core);
+    }
     value
 }
 
@@ -158,10 +166,12 @@ pub fn meternest_settings_save(value: Value, window: tauri::WebviewWindow, state
                 return;
             }
         };
+        #[cfg(target_os = "macos")]
         if validated["automation"]["codex"]["wake"].as_bool().unwrap_or(false) && !crate::automations::system_wake::snapshot(core).get("installed").and_then(Value::as_bool).unwrap_or(false) {
             let _ = tx.send(Err(AppError::message("请先授权安装系统唤醒组件")));
             return;
         }
+        #[cfg(target_os = "macos")]
         if validated["automation"]["codex"]["onReset"].as_bool().unwrap_or(false)
             && !crate::automations::scheduler::codex_window_supported(core)
         {
@@ -194,12 +204,16 @@ pub fn meternest_settings_save(value: Value, window: tauri::WebviewWindow, state
         crate::monitor::update_provider_settings(core);
         crate::monitor::update_tray_title(core);
         crate::monitor::update_refresh_settings(core);
-        crate::automations::scheduler::update_settings(core);
-        crate::automations::system_wake::sync(core);
+        #[cfg(target_os = "macos")]
+        {
+            crate::automations::scheduler::update_settings(core);
+            crate::automations::system_wake::sync(core);
+        }
         let _ = tx.send(Ok(settings_snapshot(core)));
     })
 }
 
+#[cfg(target_os = "macos")]
 #[tauri::command(async)]
 pub async fn meternest_notification_authorize(window: tauri::WebviewWindow) -> Result<bool, AppError> {
     if window.label() != "settings" {
@@ -233,6 +247,10 @@ pub fn meternest_settings_fit(height: f64, window: tauri::WebviewWindow, state: 
             return;
         }
         if let Some(settings) = core.app.get_webview_window("settings") {
+            #[cfg(target_os = "windows")]
+            crate::win::fit_settings(&settings, height);
+            #[cfg(target_os = "macos")]
+            {
             let scale = settings.scale_factor().unwrap_or(1.0);
             let bounds = settings.outer_size().ok().and_then(|size| settings.outer_position().ok().map(|position| (position, size)));
             if let Some((position, size)) = bounds {
@@ -258,12 +276,14 @@ pub fn meternest_settings_fit(height: f64, window: tauri::WebviewWindow, state: 
                 let _ = settings.set_size(tauri::LogicalSize::new(700.0, height));
                 let _ = settings.set_position(tauri::LogicalPosition::new(position.x, y));
             }
+            }
         }
         let _ = tx.send(Ok(json!(true)));
     })
     .map(|_| true)
 }
 
+#[cfg(target_os = "macos")]
 #[tauri::command(async)]
 pub fn meternest_wake_manage(action: String, window: tauri::WebviewWindow, state: State<CoreHandle>) -> Result<Value, AppError> {
     let window_label = window.label().to_string();
@@ -304,6 +324,7 @@ pub fn meternest_wake_manage(action: String, window: tauri::WebviewWindow, state
     rx.recv().map_err(|_| AppError::message("应用已退出"))?
 }
 
+#[cfg(target_os = "macos")]
 #[tauri::command(async)]
 pub fn meternest_automation_state(window: tauri::WebviewWindow, state: State<CoreHandle>) -> Result<Value, AppError> {
     let window_label = window.label().to_string();
@@ -315,6 +336,7 @@ pub fn meternest_automation_state(window: tauri::WebviewWindow, state: State<Cor
     })
 }
 
+#[cfg(target_os = "macos")]
 #[tauri::command(async)]
 pub fn meternest_automation_run(source: String, window: tauri::WebviewWindow, state: State<CoreHandle>) -> Result<Value, AppError> {
     if source != "codex" && source != "workbuddy" {
@@ -324,5 +346,32 @@ pub fn meternest_automation_run(source: String, window: tauri::WebviewWindow, st
     call(state, &window_label, &["settings"], move |core, tx| {
         let value = crate::automations::scheduler::run(core, &source);
         let _ = tx.send(Ok(value));
+    })
+}
+
+
+#[cfg(target_os = "windows")]
+#[tauri::command(async)]
+pub fn meternest_tray_toggle(window: tauri::WebviewWindow, state: State<CoreHandle>) -> Result<Value, AppError> {
+    call(state, window.label(), &["tray-value"], |core, tx| {
+        crate::monitor::toggle(core);
+        let _ = tx.send(Ok(json!(true)));
+    })
+}
+
+
+#[cfg(target_os = "windows")]
+#[tauri::command(async)]
+pub fn meternest_tray_menu(window: tauri::WebviewWindow, state: State<CoreHandle>) -> Result<Value, AppError> {
+    call(state, window.label(), &["tray-value"], |core, tx| {
+        crate::monitor::hide_panel(core);
+        let result = (|| {
+            let window = core.app.get_webview_window("tray-value").ok_or_else(|| AppError::message("托盘窗口不可用"))?;
+            let menu = crate::tray_menu(&core.app, crate::i18n::resolve(&core.prefs()))
+                .map_err(|error| AppError::message(error.to_string()))?;
+            window.popup_menu(&menu).map_err(|error| AppError::message(error.to_string()))?;
+            Ok(json!(true))
+        })();
+        let _ = tx.send(result);
     })
 }
