@@ -114,11 +114,10 @@ fn parse_events(events: &Value, source: &Source) -> Result<Vec<Value>, AppError>
         }
         parsed_posts.sort_by_key(|(at, _)| *at);
         let parsed_posts: Vec<Value> = parsed_posts.into_iter().map(|(_, value)| value).collect();
-        let selected: Vec<&Value> = parsed_posts.iter().rev().take(16).collect();
-        let post = selected
-            .iter()
-            .find(|post| !post.get("translation").and_then(Value::as_str).unwrap_or("").is_empty() && post.get("url").is_some())
-            .or_else(|| selected.iter().find(|post| post.get("url").is_some()));
+        let linked_posts = parsed_posts.iter().rev().filter(|post| post["url"].is_string());
+        let post = linked_posts.clone()
+            .find(|post| post["translation"].as_str().is_some_and(|text| !text.is_empty()))
+            .or_else(|| linked_posts.into_iter().next());
         let id_source = match event.get("id").and_then(Value::as_str) {
             Some(id) if !id.is_empty() => id.to_string(),
             _ => format!("{}:{}:{}", event_type, at, text(event.get("title").unwrap_or(&Value::Null), 200)),
@@ -254,6 +253,23 @@ pub fn decode_feed_cache(value: Value, now: i64) -> Option<(Vec<Value>, String)>
 #[cfg(test)]
 mod feed_cache_tests {
     use super::*;
+
+    #[test]
+    fn original_link_skips_newer_posts_without_a_valid_url() {
+        let events = json!([{
+            "tool": "codex", "type": "reset_card", "announcedAt": "2026-11-25T08:00:00Z",
+            "posts": [
+                {"at": "2026-11-25T08:00:00Z", "translation": "公告", "url": "https://x.com/example/status/42"},
+                {"at": "2026-11-25T09:00:00Z", "translation": "进展", "url": null},
+                {"at": "2026-11-25T10:00:00Z", "translation": "完成", "url": "https://example.com/invalid"}
+            ]
+        }]);
+        let records = parse_events(&events, &SOURCES[0]).unwrap();
+        let cache = encode_feed_cache(&records, "2026-11-25T10:00:00Z");
+        let (cached, _) = decode_feed_cache(cache, parse_time("2026-11-25T10:00:00Z").unwrap()).unwrap();
+        assert_eq!(records[0]["link"], "https://x.com/example/status/42");
+        assert_eq!(cached[0]["link"], records[0]["link"]);
+    }
 
     #[test]
     fn keeps_every_public_record_after_refresh_and_cache_reload() {

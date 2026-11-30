@@ -7,7 +7,8 @@ function render(value) {
   if (windows) {
     const systemOption = document.querySelector('#language-options [data-value="system"] span')
     systemOption.textContent = i18n.t('跟随 Windows')
-    $('refresh-workbuddy-hint').textContent = i18n.t('读取本机可用的积分缓存')
+    $('refresh-workbuddy-title').textContent = i18n.t('WorkBuddy 账号')
+    $('refresh-workbuddy-hint').textContent = i18n.t('读取本机账号版本')
     $('workbuddy-history-hint').textContent = i18n.t('关闭后隐藏积分与模型，并停止读取模型缓存')
   }
   languageSelect.set(value.language)

@@ -10,11 +10,11 @@ MeterNest 用来查看本机 Codex 账号的剩余额度，以及 WorkBuddy 的�
 
 ### macOS 状态栏与 Windows 托盘
 
-| macOS 状态栏 | Windows 托盘 |
+| macOS 状态栏 | Windows 任务栏 |
 | --- | --- |
-| <a href="docs/previews/macos-menu-bar.png"><img src="docs/previews/macos-menu-bar.png" width="360" alt="macOS 状态栏示意，M 图标分别显示 Codex 64% 和 WorkBuddy 3,399.58 积分"></a> | <a href="docs/previews/windows-tray.png"><img src="docs/previews/windows-tray.png" width="360" alt="Windows 托盘示意，任务栏上方的数值浮窗分别显示 Codex 64% 和 WorkBuddy 3,399.58 积分"></a> |
+| <a href="docs/previews/macos-menu-bar.png"><img src="docs/previews/macos-menu-bar.png" width="360" alt="macOS 状态栏示意，M 图标分别显示 Codex 64% 和 WorkBuddy 3,399.58 积分"></a> | <a href="docs/previews/windows-tray.png"><img src="docs/previews/windows-tray.png" width="360" alt="Windows 浅色和深色任务栏中，M 图标分别与 Codex 百分比和 WorkBuddy 演示积分并排显示"></a> |
 
-在「显示与启动」里开启「在图标右侧显示数值」，可选择显示 Codex 额度或 WorkBuddy 积分。macOS 在原生状态栏图标旁显示数字。Windows 保留原生托盘图标，数值浮窗贴近任务栏。Windows 图中的积分用于展示有余额数据时的样式。
+在「显示与启动」里开启「在图标右侧显示数值」，可选择显示 Codex 额度或 WorkBuddy 积分。macOS 在状态栏图标旁显示数值。Windows 在主任务栏通知区左侧显示图标和数值，空间不足或任务栏不兼容时显示系统托盘的 M 图标。Windows 图中的 WorkBuddy 积分为示例，余额不可读时显示「—」。
 
 ### 额度速览
 

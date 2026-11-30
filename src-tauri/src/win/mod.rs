@@ -1,4 +1,6 @@
 mod tray;
+mod taskbar_layout;
+mod taskbar_render;
 
 use std::ptr::null;
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
@@ -8,7 +10,7 @@ use windows_sys::Win32::UI::{
     WindowsAndMessaging::{MessageBoxW, IDOK, MB_ICONERROR, MB_OK, MB_OKCANCEL, SW_SHOWNORMAL},
 };
 
-pub use tray::update_value;
+pub use tray::{dispose_readout, start_readout, update_value};
 
 fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain([0]).collect()
@@ -41,13 +43,24 @@ pub fn open_url(url: &str) -> bool {
 }
 
 pub fn config_failure_dialog(error: &crate::error::AppError) {
-    let message = format!("无法读取 MeterNest 的配置。请检查 %LOCALAPPDATA%\\MeterNest 的权限。\n\n{error}");
+    show_startup_error("无法读取 MeterNest 的配置。请检查 %LOCALAPPDATA%\\MeterNest 的权限。", error);
+}
+
+pub fn startup_failure_dialog(error: &tauri::Error) {
+    show_startup_error("无法启动 MeterNest。", error);
+}
+
+fn show_startup_error(key: &str, error: &dyn std::fmt::Display) {
+    let language = crate::i18n::resolve(&serde_json::Value::Null);
+    let message = crate::i18n::text(language, key);
+    let message = format!("{message}\n\n{}", crate::i18n::text(language, &error.to_string()));
     unsafe { MessageBoxW(std::ptr::null_mut(), wide(&message).as_ptr(), wide("MeterNest").as_ptr(), MB_OK | MB_ICONERROR) };
 }
 
-pub fn failure_dialog() -> i32 {
+pub fn failure_dialog(language: &str) -> i32 {
+    let message = crate::i18n::text(language, "无法创建系统托盘图标。点击确定打开设置。");
     let choice = unsafe {
-        MessageBoxW(std::ptr::null_mut(), wide("无法创建系统托盘图标。点击确定打开设置。").as_ptr(), wide("MeterNest").as_ptr(), MB_OKCANCEL | MB_ICONERROR)
+        MessageBoxW(std::ptr::null_mut(), wide(message).as_ptr(), wide("MeterNest").as_ptr(), MB_OKCANCEL | MB_ICONERROR)
     };
     i32::from(choice != IDOK)
 }
@@ -69,10 +82,7 @@ pub fn fit_settings(window: &WebviewWindow, height: f64) {
 
 pub fn position_panel(app: &AppHandle, height: f64) {
     let Some(panel) = app.get_webview_window("panel") else { return };
-    let value = app.get_webview_window("tray-value").filter(|window| window.is_visible().unwrap_or(false));
-    let rect = value.and_then(|window| window.outer_position().ok().zip(window.outer_size().ok()))
-        .map(|(position, size)| tauri::Rect { position: position.into(), size: size.into() })
-        .or_else(|| tray::icon_rect(app));
+    let rect = tray::readout_rect(app).or_else(|| tray::icon_rect(app));
     let anchor = rect.map(|rect| (rect.position.to_physical::<f64>(1.0), rect.size.to_physical::<f64>(1.0)));
     let point = anchor.map(|(position, size)| PhysicalPosition::new(position.x + size.width / 2.0, position.y + size.height / 2.0))
         .or_else(|| app.cursor_position().ok());

@@ -3,7 +3,7 @@ use crate::error::AppError;
 use serde_json::{json, Value};
 use std::{fs, io::Read, path::Path};
 #[cfg(target_os = "windows")]
-use std::{path::PathBuf, time::Duration};
+use std::path::PathBuf;
 #[cfg(target_os = "windows")]
 use winreg::{enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY}, RegKey};
 
@@ -152,74 +152,14 @@ fn account_snapshot() -> Option<Value> {
 }
 
 #[cfg(target_os = "windows")]
-const BALANCE_UNAVAILABLE: &str = "本机 WorkBuddy 缓存未提供可读取的积分余额和明细。";
+pub(crate) const BALANCE_UNAVAILABLE: &str = "本机 WorkBuddy 缓存未提供可读取的积分余额和明细。";
 
 #[cfg(target_os = "windows")]
 pub async fn credits() -> Result<super::WorkBuddyResult, AppError> {
-    if std::env::var("METERNEST_WORKBUDDY_MAGPIE").as_deref() != Ok("1") {
-        if let Ok(Some(account)) = tokio::task::spawn_blocking(account_snapshot).await {
-            return Ok(super::WorkBuddyResult::Credits(account));
-        }
-        return Err(AppError::message(BALANCE_UNAVAILABLE));
+    if let Ok(Some(account)) = tokio::task::spawn_blocking(account_snapshot).await {
+        return Ok(super::WorkBuddyResult::Credits(account));
     }
-    let response = async {
-        let client = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(4)).build()?;
-        let mut response = client.get("http://127.0.0.1:3425/v1/magpie/quotas?kept=1").send().await?.error_for_status()?;
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await? {
-            if bytes.len() + chunk.len() > MAX_BYTES {
-                return Ok::<_, reqwest::Error>(None);
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        Ok(serde_json::from_slice::<Value>(&bytes).ok().and_then(|body| balance(&body)))
-    }.await;
-    match response {
-        Ok(Some(account)) => Ok(super::WorkBuddyResult::Credits(account)),
-        _ => Err(AppError::message("未能从本机 Magpie 读取单一 WorkBuddy 账号的积分缓存。")),
-    }
-}
-
-fn balance(document: &Value) -> Option<Value> {
-    let cards = document.as_array()?;
-    let mut local = cards.iter().filter(|card| {
-        card["provider"].as_str() == Some("workbuddy")
-            && card["kind"].as_str() == Some("subscription")
-            && card["from"].as_str().unwrap_or("").is_empty()
-    });
-    let card = local.next()?;
-    if local.next().is_some() {
-        return None;
-    }
-    let cached = card["asOf"].as_str().or_else(|| card["readAt"].as_str())?;
-    let windows = card["windows"].as_array()?;
-    let by_name = |name: &str| {
-        let mut matching = windows.iter().filter(|window| window["name"] == name && window["unit"] == "credits");
-        let window = matching.next()?;
-        if matching.next().is_some() {
-            return None;
-        }
-        if let Some(left) = window["balance"].as_f64().filter(|left| *left >= 0.0) {
-            return Some(left);
-        }
-        let limit = window["limit"].as_f64().filter(|limit| *limit >= 0.0)?;
-        Some((limit - window["amount"].as_f64().unwrap_or(0.0)).clamp(0.0, limit))
-    };
-    let base = by_name("Credits");
-    let extra = by_name("Extra credits");
-    let prepaid = by_name("Prepaid credits");
-    let total = by_name("Total credits").or_else(|| {
-        [base, extra, prepaid].into_iter().flatten().reduce(|sum, left| sum + left)
-    }).filter(|value| value.is_finite())?;
-    Some(json!({
-        "status": "ready",
-        "identity": card["user"].as_str().unwrap_or("WorkBuddy"),
-        "plan": card["plan"].as_str().unwrap_or("WorkBuddy"),
-        "balance": total,
-        "creditSource": "Magpie",
-        "creditReadAt": cached
-    }))
+    Err(AppError::message(BALANCE_UNAVAILABLE))
 }
 
 #[cfg(test)]
@@ -257,19 +197,5 @@ mod tests {
 
     fn tempfile_path() -> std::path::PathBuf {
         std::env::temp_dir().join(format!("meternest-workbuddy-test-{:016x}", rand::random::<u64>()))
-    }
-
-    #[test]
-    fn uses_total_once_and_rejects_ambiguous_accounts() {
-        let card = json!({
-            "provider": "workbuddy", "kind": "subscription", "readAt": "2026-11-27T09:26:00Z",
-            "windows": [
-                {"name": "Credits", "unit": "credits", "limit": 1000, "amount": 300},
-                {"name": "Extra credits", "unit": "credits", "balance": 42},
-                {"name": "Total credits", "unit": "credits", "limit": 1042, "amount": 300}
-            ]
-        });
-        assert_eq!(balance(&json!([card.clone()])).unwrap()["balance"], 742.0);
-        assert!(balance(&json!([card.clone(), card])).is_none());
     }
 }

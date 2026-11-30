@@ -348,30 +348,3 @@ pub fn meternest_automation_run(source: String, window: tauri::WebviewWindow, st
         let _ = tx.send(Ok(value));
     })
 }
-
-
-#[cfg(target_os = "windows")]
-#[tauri::command(async)]
-pub fn meternest_tray_toggle(window: tauri::WebviewWindow, state: State<CoreHandle>) -> Result<Value, AppError> {
-    call(state, window.label(), &["tray-value"], |core, tx| {
-        crate::monitor::toggle(core);
-        let _ = tx.send(Ok(json!(true)));
-    })
-}
-
-
-#[cfg(target_os = "windows")]
-#[tauri::command(async)]
-pub fn meternest_tray_menu(window: tauri::WebviewWindow, state: State<CoreHandle>) -> Result<Value, AppError> {
-    call(state, window.label(), &["tray-value"], |core, tx| {
-        crate::monitor::hide_panel(core);
-        let result = (|| {
-            let window = core.app.get_webview_window("tray-value").ok_or_else(|| AppError::message("托盘窗口不可用"))?;
-            let menu = crate::tray_menu(&core.app, crate::i18n::resolve(&core.prefs()))
-                .map_err(|error| AppError::message(error.to_string()))?;
-            window.popup_menu(&menu).map_err(|error| AppError::message(error.to_string()))?;
-            Ok(json!(true))
-        })();
-        let _ = tx.send(result);
-    })
-}

@@ -5,7 +5,6 @@ pub mod feed;
 pub mod hover;
 pub mod local_client;
 pub mod reset_notifications;
-#[cfg(target_os = "macos")]
 pub mod tray_icon;
 pub mod tray_title;
 
@@ -498,11 +497,7 @@ pub fn refresh_workbuddy(core: &mut Core, force: bool) -> Value {
                     Ok(crate::workbuddy::WorkBuddyResult::Credits(account)) => {
                         core.monitor.workbuddy_failures = 0;
                         #[cfg(target_os = "windows")]
-                        let (updated_at, error) = if account["status"] == "ready" {
-                            (account["creditReadAt"].clone(), "")
-                        } else {
-                            (Value::Null, "本机 WorkBuddy 缓存未提供可读取的积分余额和明细。")
-                        };
+                        let (updated_at, error) = (Value::Null, crate::workbuddy::windows_local::BALANCE_UNAVAILABLE);
                         core.monitor.state["workbuddy"]["account"] = account;
                         #[cfg(target_os = "macos")]
                         let (updated_at, error) = (json!(to_iso(now_ms())), "");

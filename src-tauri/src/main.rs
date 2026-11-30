@@ -32,7 +32,7 @@ use tauri::Manager;
 fn main() {
     let argv: Vec<String> = std::env::args().collect();
     let tray_only = argv.iter().any(|arg| arg == login_startup::TRAY_ONLY_ARG);
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             // A repeated launch hands control to the running instance.
             if argv.iter().any(|arg| arg == login_startup::TRAY_ONLY_ARG) {
@@ -66,11 +66,7 @@ fn main() {
             #[cfg(target_os = "macos")]
             bridge::meternest_automation_state,
             #[cfg(target_os = "macos")]
-            bridge::meternest_automation_run,
-            #[cfg(target_os = "windows")]
-            bridge::meternest_tray_toggle,
-            #[cfg(target_os = "windows")]
-            bridge::meternest_tray_menu
+            bridge::meternest_automation_run
         ])
         .setup(move |app| {
             // LSUIElement: menu-bar only, no Dock icon.
@@ -92,6 +88,8 @@ fn main() {
             let at_login = tray_only || login_startup.was_opened_at_login(&argv);
             app.manage(handle);
             build_tray(app, i18n::resolve(&core.prefs()))?;
+            #[cfg(target_os = "windows")]
+            win::start_readout(app);
             // Power & event monitors run on the main thread.
             #[cfg(target_os = "macos")]
             {
@@ -137,7 +135,7 @@ fn main() {
                     }
                 } else {
                     // No menu bar entry: offer settings or quit, never a headless app.
-                    let choice = failure_dialog();
+                    let choice = failure_dialog(i18n::resolve(&core.prefs()));
                     if choice == 0 {
                         core.settings.selected_page = "general".into();
                         windows::ensure_settings_window(core);
@@ -149,31 +147,38 @@ fn main() {
             Ok(())
         })
         .on_window_event(|_window, _event| {})
-        .build(tauri::generate_context!())
-        .expect("MeterNest 启动失败")
-        .run(|app, event| {
+        .build(tauri::generate_context!());
+    #[cfg(target_os = "windows")]
+    let app = app.unwrap_or_else(|error| {
+        win::startup_failure_dialog(&error);
+        std::process::exit(1);
+    });
+    #[cfg(target_os = "macos")]
+    let app = app.expect("MeterNest 启动失败");
+    app.run(|app, event| {
+        if let tauri::RunEvent::ExitRequested { code: None, ref api, .. } = event {
+            // Closing the last ordinary window leaves the tray app running.
+            if app.tray_by_id("main").is_some() {
+                api.prevent_exit();
+            }
+        }
+        if matches!(event, tauri::RunEvent::Exit) {
             #[cfg(target_os = "windows")]
-            if let tauri::RunEvent::ExitRequested { code: None, ref api, .. } = event {
-                // Tao requests an exit when the last settings window closes.
-                if app.tray_by_id("main").is_some() {
-                    api.prevent_exit();
-                }
+            win::dispose_readout(app);
+            if let Some(state) = app.try_state::<CoreHandle>() {
+                state.post_job(Box::new(|core: &mut Core| {
+                    #[cfg(target_os = "macos")]
+                    {
+                        automations::system_wake::dispose(core);
+                        automations::scheduler::dispose(core);
+                    }
+                    monitor::dispose(core);
+                }));
+                // Give the core loop a moment to flush dispose jobs.
+                std::thread::sleep(std::time::Duration::from_millis(300));
             }
-            if matches!(event, tauri::RunEvent::Exit) {
-                if let Some(state) = app.try_state::<CoreHandle>() {
-                    state.post_job(Box::new(|core: &mut Core| {
-                        #[cfg(target_os = "macos")]
-                        {
-                            automations::system_wake::dispose(core);
-                            automations::scheduler::dispose(core);
-                        }
-                        monitor::dispose(core);
-                    }));
-                    // Give the core loop a moment to flush dispose jobs.
-                    std::thread::sleep(std::time::Duration::from_millis(300));
-                }
-            }
-        });
+        }
+    });
 }
 
 fn build_core(app: tauri::AppHandle, packaged: bool, store: store::Store) -> (Core, std::sync::mpsc::Receiver<core::Job>) {
@@ -295,29 +300,7 @@ fn build_tray(app: &tauri::App, language: &str) -> tauri::Result<()> {
         return Ok(());
     };
     tray.set_show_menu_on_left_click(false)?;
-    tray.on_menu_event(|app, event| {
-        let state = app.state::<CoreHandle>();
-        match event.id().as_ref() {
-            #[cfg(target_os = "windows")]
-            "tray-quit" => app.exit(0),
-            "tray-view" => state.post_job(Box::new(|core: &mut Core| {
-                monitor::show_panel(core);
-            })),
-            "tray-refresh" => state.post_job(Box::new(|core: &mut Core| {
-                let provider = core.monitor.state.get("provider").and_then(serde_json::Value::as_str).unwrap_or("codex").to_string();
-                monitor::refresh(core, &provider);
-            })),
-            "tray-settings" => state.post_job(Box::new(|core: &mut Core| {
-                core.settings.selected_page = "general".into();
-                windows::ensure_settings_window(core);
-            })),
-            "tray-about" => state.post_job(Box::new(|core: &mut Core| {
-                core.settings.selected_page = "about".into();
-                windows::ensure_settings_window(core);
-            })),
-            _ => {}
-        }
-    });
+    tray.on_menu_event(|app, event| handle_tray_action(app, event.id().as_ref()));
     let app_handle = app.handle().clone();
     tray.on_tray_icon_event(move |_tray, event| {
         if let TrayIconEvent::Click { button, button_state, .. } = event {
@@ -371,9 +354,30 @@ fn build_tray(app: &tauri::App, language: &str) -> tauri::Result<()> {
     Ok(())
 }
 
+fn handle_tray_action(app: &tauri::AppHandle, id: &str) {
+    let state = app.state::<CoreHandle>();
+    match id {
+        #[cfg(target_os = "windows")]
+        "tray-quit" => app.exit(0),
+        "tray-view" => state.post_job(Box::new(monitor::show_panel)),
+        "tray-refresh" => state.post_job(Box::new(|core| {
+            let provider = core.monitor.state["provider"].as_str().unwrap_or("codex").to_owned();
+            monitor::refresh(core, &provider);
+        })),
+        "tray-settings" | "tray-about" => {
+            let page = if id == "tray-about" { "about" } else { "general" };
+            state.post_job(Box::new(move |core| {
+                core.settings.selected_page = page.into();
+                windows::ensure_settings_window(core);
+            }));
+        }
+        _ => {}
+    }
+}
+
 /// The Electron failure dialog: open settings or quit.
 #[cfg(target_os = "macos")]
-fn failure_dialog() -> i32 {
+fn failure_dialog(_language: &str) -> i32 {
     let script = r#"display dialog "无法创建菜单栏图标。请检查菜单栏是否可用，然后重新启动 MeterNest。也可以先打开设置检查配置。" with title "MeterNest" buttons {"打开设置", "退出 MeterNest"} default button 1 cancel button 2 with icon stop"#;
     let output = std::process::Command::new("/usr/bin/osascript")
         .args(["-e", script])

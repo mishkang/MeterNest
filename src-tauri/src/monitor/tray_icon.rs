@@ -57,6 +57,7 @@ pub fn rasterize(scale: u32) -> Vec<u8> {
 }
 
 /// Encode RGBA pixels as PNG bytes (for NSBitmapImageRep).
+#[cfg(target_os = "macos")]
 pub fn encode_png(pixels: &[u8], width: u32, height: u32) -> Vec<u8> {
     let mut buffer = Vec::new();
     {

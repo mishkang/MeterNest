@@ -3,6 +3,9 @@ use crate::core::Core;
 use crate::macos;
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
+#[cfg(target_os = "macos")]
+const PANEL_WIDTH: f64 = 344.0;
+#[cfg(target_os = "windows")]
 const PANEL_WIDTH: f64 = 360.0;
 pub const PANEL_HEIGHT: f64 = 530.0;
 // Transparent space for the CSS shadow. Keep in sync with panel.css.

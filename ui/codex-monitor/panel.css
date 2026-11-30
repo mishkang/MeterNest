@@ -102,6 +102,10 @@ footer p { margin: 0; font-size: 10px; }
 .period-tabs { display: flex; gap: 2px; }
 .period-tabs button { padding: 3px 7px; border: 0; background: transparent; color: var(--muted); white-space: nowrap; }
 .period-tabs button[aria-pressed="true"] { background: var(--card); color: var(--blue); }
+@media (max-width: 400px) {
+  .credit-history > .section-heading { gap: 6px; }
+  .period-tabs button { padding-inline: 5px; }
+}
 .history-pagination { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 1px; background: var(--bg); }
 .history-pagination span { color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
 .history-pagination button { padding: 3px 10px; font-size: 11px; }

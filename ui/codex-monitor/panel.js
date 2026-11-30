@@ -327,7 +327,7 @@ function renderWorkBuddy(state) {
   if (account?.status === 'ready') {
     if (data.error) usage.append(element('p', 'empty', i18n.message(data.error)))
     const balance = element('div', 'credit-balance')
-    balance.append(element('strong', '', account.balance.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 })), element('span', 'muted', i18n.t(account.creditSource ? '总剩余积分 · Magpie 缓存' : '总剩余积分')))
+    balance.append(element('strong', '', account.balance.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 })), element('span', 'muted', i18n.t('总剩余积分')))
     usage.append(balance)
     const categories = element('div', 'credit-categories')
     for (const [kind, label] of [['base', i18n.t('套餐基础积分')], ['reward', i18n.t('平台奖励积分')], ['purchased', i18n.t('购买积分')], ['bonus', i18n.t('套餐赠送积分')], ['other', i18n.t('其他积分')]]) {
@@ -410,7 +410,7 @@ function render(state) {
   const detailsVisible = state.showWorkBuddyHistory !== false
   const codexParts = [i18n.t('本机额度每 {0} 分钟', minutes.codex)]
   if (feedVisible) codexParts.push(i18n.t('公开额度动态每 {0} 分钟', minutes.feed))
-  const workbuddyParts = [i18n.t('{0}每 {1} 分钟', i18n.t(window.meterNestWindows ? '积分缓存' : detailsVisible ? '积分余额与明细' : '积分余额'), minutes.workbuddy)]
+  const workbuddyParts = [i18n.t('{0}每 {1} 分钟', i18n.t(window.meterNestWindows ? '本机账号' : detailsVisible ? '积分余额与明细' : '积分余额'), minutes.workbuddy)]
   if (detailsVisible) workbuddyParts.push(i18n.t('模型倍率与优惠每 {0} 分钟', minutes.models || 10))
   const alignFooter = feedVisible && enabled.workbuddy && detailsVisible
   for (const [provider, parts, active] of [['codex', codexParts, !isWorkBuddy], ['workbuddy', workbuddyParts, isWorkBuddy]]) {
