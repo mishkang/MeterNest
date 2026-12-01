@@ -1,3 +1,4 @@
+use super::reset_notifications::FeedStage;
 use crate::error::AppError;
 use crate::util::{parse_time, to_iso};
 use once_cell::sync::Lazy;
@@ -125,7 +126,7 @@ fn parse_events(events: &Value, source: &Source) -> Result<Vec<Value>, AppError>
         let stage = event
             .get("stage")
             .and_then(Value::as_str)
-            .filter(|stage| ["completed", "rolling_out", "scheduled"].contains(stage))
+            .filter(|stage| FeedStage::from_feed(stage).is_some())
             .unwrap_or("unknown")
             .to_string();
         let mut title = text(event.get("title").unwrap_or(&Value::Null), 200);

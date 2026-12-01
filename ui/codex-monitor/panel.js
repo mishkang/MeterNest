@@ -99,11 +99,13 @@ function latestRecordTime(record, posts) {
 }
 
 function recordStage(record) {
-  return i18n.t(record.stage === 'completed' ? '已完成' : '待确认')
+  const labels = { scheduled: '待确认', rolling_out: '已确认', completed: '已完成' }
+  return i18n.t(labels[record.stage] || labels.scheduled)
 }
 
 function recordStageClass(record) {
-  return record.stage === 'completed' ? 'badge done' : 'badge pending'
+  const styles = { rolling_out: 'badge', completed: 'badge done' }
+  return styles[record.stage] || 'badge pending'
 }
 
 function recordInfo(record, posts) {

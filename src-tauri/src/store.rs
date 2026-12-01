@@ -24,8 +24,13 @@ mod tests {
         let mut store = Store { path: path.clone(), data: json!({ "preferences": "original" }) };
         // Force rename to fail even when tests run as root.
         std::fs::create_dir(&path).unwrap();
-        assert!(store.set("preferences", json!("uncommitted")).is_err());
+        let result = store.set_all([
+            ("preferences", json!("uncommitted")),
+            ("resetNotificationHistory", json!({ "version": 2 })),
+        ]);
+        assert!(result.is_err());
         assert_eq!(store.get("preferences"), json!("original"));
+        assert_eq!(store.get("resetNotificationHistory"), Value::Null);
         std::fs::remove_dir(&path).unwrap();
 
         store.set("cache", json!(42)).unwrap();
@@ -85,8 +90,14 @@ impl Store {
     }
 
     pub fn set(&mut self, key: &str, value: Value) -> Result<(), AppError> {
+        self.set_all([(key, value)])
+    }
+
+    pub fn set_all<const N: usize>(&mut self, entries: [(&str, Value); N]) -> Result<(), AppError> {
         let mut next = if self.data.is_object() { self.data.clone() } else { json!({}) };
-        next[key] = value;
+        for (key, value) in entries {
+            next[key] = value;
+        }
         self.flush(&next)?;
         self.data = next;
         Ok(())

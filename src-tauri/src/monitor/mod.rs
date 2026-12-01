@@ -16,7 +16,7 @@ use crate::monitor::data::{decode_feed_cache, encode_feed_cache, feed_error, mer
 #[cfg(target_os = "macos")]
 use crate::monitor::hover::{hover_update, HoverState};
 use crate::monitor::local_client::read_codex_with_account;
-use crate::monitor::reset_notifications::ResetNotifications;
+use crate::monitor::reset_notifications::{FeedNotification, ResetNotifications};
 #[cfg(target_os = "macos")]
 use crate::monitor::tray_title::hover_summary;
 use crate::monitor::tray_title::tray_value_title;
@@ -56,7 +56,7 @@ pub struct Monitor {
     pub feed_groups: Vec<(String, Vec<Value>)>,
     pub state: Value,
     pub(crate) codex_quota_key: Option<String>,
-    pub notifications: ResetNotifications,
+    notifications: ResetNotifications,
     #[cfg(target_os = "macos")]
     pub hover: HoverState,
 }
@@ -87,6 +87,8 @@ impl Monitor {
             "workbuddy": { "loading": false, "account": null, "error": "", "updatedAt": null },
             "models": { "loading": false, "items": [], "error": "", "updatedAt": null }
         });
+        let cached_feed = decode_feed_cache(feed_cache, now_ms());
+        let cached_records = cached_feed.as_ref().map(|(records, _)| records.as_slice());
         let mut monitor = Monitor {
             started: false,
             disposed: false,
@@ -113,13 +115,13 @@ impl Monitor {
             feed_groups: Vec::new(),
             state,
             codex_quota_key: None,
-            notifications: ResetNotifications::new(notification_history),
+            notifications: ResetNotifications::new(notification_history, cached_records),
             #[cfg(target_os = "macos")]
             hover: HoverState::default(),
         };
         // Cached public feed records display immediately.
         if show_reset_feed {
-            if let Some((records, updated_at)) = decode_feed_cache(feed_cache, now_ms()) {
+            if let Some((records, updated_at)) = cached_feed {
                 monitor.state["records"] = Value::Array(records.clone());
                 monitor.state["feedUpdatedAt"] = json!(updated_at);
                 monitor.feed_groups.push((SOURCES[0].id.to_string(), records));
@@ -665,21 +667,25 @@ pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
                         }
                     }
                     if any_ok {
-                        let previous = core.monitor.state["records"].clone();
                         let records = merge_records(all_groups);
+                        let updated_at = to_iso(now_ms());
                         core.monitor.state["records"] = Value::Array(records.clone());
-                        core.monitor.state["feedUpdatedAt"] = json!(to_iso(now_ms()));
+                        core.monitor.state["feedUpdatedAt"] = json!(updated_at);
                         core.monitor.feed_groups = merged_groups;
-                        let notifications = core.monitor.notifications.observe(previous.as_array().map(|v| v.as_slice()).unwrap_or(&[]), &records);
-                        if !notifications.is_empty() {
-                            let history = core.monitor.notifications.history();
-                            let _ = core.store.set("resetNotificationHistory", history);
+                        let mut tracker = core.monitor.notifications.clone();
+                        let notifications = tracker.observe(&records);
+                        let cache = encode_feed_cache(&records, &updated_at);
+                        // Save history with the corresponding feed snapshot before notifying.
+                        let saved = core.store.set_all([
+                            ("resetFeedCache", cache),
+                            ("resetNotificationHistory", tracker.history()),
+                        ]);
+                        if saved.is_ok() {
+                            core.monitor.notifications = tracker;
                             for notification in notifications {
                                 show_reset_notification(core, notification);
                             }
                         }
-                        let cache = encode_feed_cache(&records, &to_iso(now_ms()));
-                        let _ = core.store.set("resetFeedCache", cache);
                     }
                     core.monitor.state["sources"] = Value::Array(sources);
                 }
@@ -736,19 +742,13 @@ async fn read_with_retry(proxy: &str) -> Result<(Value, Option<String>), AppErro
     })
 }
 
-fn show_reset_notification(core: &mut Core, payload: Value) {
+fn show_reset_notification(core: &Core, notification: FeedNotification) {
     use tauri_plugin_notification::NotificationExt;
-    let app = core.app.clone();
-    let title = payload.get("title").and_then(Value::as_str).unwrap_or("").to_string();
-    let body = payload.get("body").and_then(Value::as_str).unwrap_or("").to_string();
     let language = crate::i18n::resolve(&core.prefs());
-    let title = crate::i18n::text(language, &title);
-    let body = if let Some((record, description)) = body.rsplit_once('\n') {
-        format!("{record}\n{}", crate::i18n::text(language, description))
-    } else {
-        body
-    };
-    let _ = app.notification().builder().title(title).body(body).show();
+    let stage = crate::i18n::text(language, notification.stage.label());
+    let title = crate::i18n::format(language, "Codex 公开额度动态 · {0}", &[stage]);
+    let body = crate::i18n::text(language, &notification.title);
+    let _ = core.app.notification().builder().title(title).body(body).show();
 }
 
 pub fn enabled_feed(core: &Core) -> bool {
