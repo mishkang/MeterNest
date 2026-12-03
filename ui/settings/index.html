@@ -2,10 +2,10 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <title>MeterNest · 设置</title><link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-view="settings">
   <aside class="sidebar">
     <div class="brand"><span class="brand-icon" aria-hidden="true">M</span><div><strong>MeterNest</strong><span>偏好设置</span></div></div>
     <nav class="settings-tabs" role="tablist" aria-label="设置分类" aria-orientation="vertical">
@@ -110,7 +110,7 @@
     </form>
     <footer><span id="version">MeterNest</span><span>登录凭据不写入 MeterNest</span></footer>
   </div>
-  <script src="../i18n.js"></script><script src="bridge-settings.js"></script>
-  <script src="renderer.js"></script>
-</body>
+  
+  
+<script type="module" src="../runtime/bootstrap.js"></script></body>
 </html>

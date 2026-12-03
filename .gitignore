@@ -1,10 +1,12 @@
 /README_MAINTENANCE.md
 /node_modules/
 /release/
-/src-tauri/target/
-/src-tauri/gen/
-/src-tauri/bin/meternest-wake-helper
+/app/target/
 /.idea/
 .DS_Store
 .env
 .env.*
+
+/target/
+/ui/runtime/meternest_ui.js
+/ui/runtime/meternest_ui_bg.wasm

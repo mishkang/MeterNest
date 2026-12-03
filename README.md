@@ -38,7 +38,15 @@ MeterNest 用来查看本机 Codex 账号的剩余额度，以及 WorkBuddy 的�
 
 当前 DMG 面向 **Apple 芯片（arm64）**，声明的最低系统版本为 **macOS 13.0（Ventura）**。安装包的 `Info.plist` 和主程序的部署目标均为 13.0。
 
-1. 打开本地 `release/` 目录中对应版本的 `MeterNest_<版本>_aarch64.dmg`。
+使用 Homebrew 安装，或从 [GitHub Releases](https://github.com/mishkang/MeterNest/releases/latest) 下载 macOS ARM64 DMG。
+
+```sh
+brew install --cask mishkang/tap/meternest
+```
+
+手动安装步骤如下。
+
+1. 打开下载的 `MeterNest_<版本>_aarch64.dmg`。
 2. 将 `MeterNest.app` 拖入「应用程序」，再从「应用程序」启动。
 3. 安装完成后，在 Finder 中推出安装镜像。
 
@@ -46,7 +54,7 @@ MeterNest 启动后常驻菜单栏。点击 M 图标打开额度速览，再次�
 
 ### Windows x64 测试版
 
-运行 `MeterNest_<版本>_x64-setup.exe` 安装后，从系统托盘的 M 图标打开额度速览。左键打开或收起速览，右键打开菜单。
+从 [GitHub Releases](https://github.com/mishkang/MeterNest/releases/latest) 下载并运行 `MeterNest_<版本>_x64-setup.exe`。安装后，从系统托盘的 M 图标打开额度速览。左键打开或收起速览，右键打开菜单。
 
 Windows 版提供 Codex 本机额度、公开额度动态与详情，以及 WorkBuddy 本机模型倍率和优惠缓存。WorkBuddy 原生积分余额与逐笔明细仍待验证。设置包含「显示与启动」「刷新与网络」和「关于」，首次使用默认直连。
 
@@ -56,7 +64,7 @@ Windows 版提供 Codex 本机额度、公开额度动态与详情，以及 Work
 | --- | --- |
 | Codex | 本机账号、套餐、各额度窗口的剩余比例与恢复时间，以及可用重置次数（若客户端提供）。 |
 | WorkBuddy | macOS 显示本机账号、剩余积分、积分明细和模型倍率。Windows 测试版读取模型倍率和优惠缓存。 |
-| 公开额度动态 | 查询近期公开额度动态。新动态及「待确认」「已确认」「已完成」的状态推进会触发系统通知，同一动态的每个状态只提醒一次。 |
+| 公开额度动态 | 查询近期公开额度动态。新动态及「预告」「进行中」「已完成」的状态推进会触发系统通知，同一动态的每个状态只提醒一次。 |
 
 WorkBuddy 的「有效期内」明细优先展示还有余额的积分，同组内按到期时间从近到远排序。已用完但仍在有效期内的记录排在后面，也可另查看「已过期」明细。「模型」页展示积分倍率和限时优惠。
 
@@ -76,7 +84,7 @@ macOS 的「刷新与网络」默认选择代理模式，预填地址为 `http:/
 
 预热、签到和系统唤醒的自动开关默认关闭。
 
-- **Codex 预热**支持手动执行、在每日指定的本机时间执行，以及在 5 小时或每周额度窗口到期时检查。预热会发出一个很小的模型请求并消耗少量额度，不会增加或重置额度。
+- **Codex 预热**支持手动执行、在每日指定的本机时间执行，以及在 5 小时或每周额度窗口到期时检查。手动预热会先检查当前账号的两个额度窗口，5 小时窗口空闲或到期、或周窗口到期时才发出预热请求。预热会消耗少量额度，不会增加或重置额度。
 - **WorkBuddy 签到**支持手动执行或按北京时间每日执行，签到记录按账号保存。
 - **系统唤醒**可配合 Codex 预热计划，在电脑睡眠时尝试提前约 30 秒唤醒。定时唤醒系统后等待 30 秒，再重新检查账号和额度。Mac 已醒时立即检查，屏幕熄灭时也可执行。此功能需在正式安装的应用中授权组件，关机后不执行。
 
@@ -96,95 +104,44 @@ macOS 的偏好设置、公开动态缓存、通知记录和自动任务记录�
 
 ## 开发与打包
 
-在 macOS 上开发需要 Node.js 24 或以上、npm、Rust stable 和 Xcode Command Line Tools。使用 nvm 时，先切换到相应的 Node.js 版本。
+桌面程序由 Rust 实现，使用 Tao 管理原生窗口、Wry 调用系统 WebView，托盘和菜单由 tray-icon 与 Muda 提供。界面交互编译为 WebAssembly，并沿用 HTML 和 CSS。构建需要 Rust stable、WebAssembly 标准库和与前端依赖同版本的 wasm-bindgen CLI。macOS 需要 Xcode Command Line Tools。Windows 本机构建需要 MSVC、Windows SDK 和 NSIS。
 
 ```sh
-source ~/.nvm/nvm.sh
-nvm ls
-nvm use node
-node --version  # 确认主版本 >= 24
-npm ci --include=dev
-npm run check
-npm run dev
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+cargo run --locked -p xtask -- prepare
+cargo test --locked
 ```
-
-优先复用本机 nvm 已安装且满足 `>= 24` 的版本，无需固定次版本或补丁版本。`npm ci` 按锁文件安装依赖，新增或升级依赖时再使用 `npm install` 并同步锁文件。Rust 依赖由 `src-tauri/Cargo.lock` 锁定，macOS 唤醒组件在构建时由 `clang++` 编译。
-
-本机依赖下载使用 `http://127.0.0.1:7897` 代理，需要联网安装 npm 或 Cargo 依赖时可在当前终端设置以下变量。其他机器按可用网络配置调整。
-
-```sh
-export HTTP_PROXY=http://127.0.0.1:7897
-export HTTPS_PROXY=http://127.0.0.1:7897
-export http_proxy=http://127.0.0.1:7897
-export https_proxy=http://127.0.0.1:7897
-```
-
-这些变量用于开发命令。应用内的代理选项由「刷新与网络」页面单独管理。
 
 | 命令 | 用途 |
 | --- | --- |
-| `npm run check` | 检查 Rust 代码能否编译。 |
-| `npm run dev` | 启动开发版应用。 |
-| `npm run build:mac` | 递增版本并打包 macOS DMG，在 Apple 芯片 Mac 上生成 arm64 安装包。 |
-| `npm run build` | 沿用当前版本重新打包 macOS DMG。 |
-| `npm run build:win` | 在配置好 MSVC 和 Windows SDK 的 Windows 构建机上生成 x64 NSIS 安装包，沿用当前版本。 |
+| `cargo run --locked -p xtask -- dev` | 构建界面资源并启动开发应用。 |
+| `cargo run --locked -p xtask -- mac` | 沿用版本构建 macOS ARM64 DMG。 |
+| `cargo run --locked -p xtask -- mac --bump` | 按十进制递增版本并构建 macOS ARM64 DMG。 |
+| `cargo run --locked -p xtask -- win` | 沿用版本构建 Windows x64 NSIS。 |
 
-### 检查与回归
+`xtask` 先生成 WASM 界面资源，再构建 Rust 主程序。macOS 构建同时编译唤醒组件。macOS 上交叉构建 Windows 安装包需要 cargo-xwin、MSVC SDK 和 NSIS。可使用 `METERNEST_WASM_BINDGEN` 或 `METERNEST_MAKENSIS` 指定工具路径。
 
-`npm run check` 只执行 Rust 编译检查，回归测试单独运行。
+DMG 保留 660 × 400 的 Finder 安装布局和 100 px 图标，挂载过程中保持 Finder 安装窗口关闭。macOS 应用沿用 ad-hoc 签名。构建结果写入 `release/`。开发、检查和 Windows 打包均沿用当前版本。
+
+### 实现目录
+
+| 目录 | 内容 |
+| --- | --- |
+| [frontend](frontend/) | Rust/WASM 界面交互、渲染与本地化。 |
+| [ui](ui/) | HTML、CSS 与 WebView 启动入口。 |
+| [app](app/) | Rust 主程序、原生窗口、托盘、查询、通知和自动任务。 |
+| [model-rules](model-rules/) | WorkBuddy 模型顺序、倍率、优惠与说明规则。 |
+| [wake-helper](wake-helper/) | 调用 macOS IOKit 的 Rust 唤醒组件。 |
+| [xtask](xtask/) | WASM、版本、唤醒组件和安装包构建。 |
+
+macOS 查询 WorkBuddy 时，受限的运行时桥接仍从已安装的客户端调用原有的凭据解码、请求传输和客户端图标读取能力。积分明细、分页、型号和优惠规则、签到结果判断由 Rust 执行。密钥、令牌和请求头保留在 WorkBuddy 的短时运行进程内。
+
+### 回归验证
 
 ```sh
-cargo test --manifest-path src-tauri/Cargo.toml
-node --check ui/codex-monitor/panel.js
-node --check ui/settings/renderer.js
+cargo run --locked -p xtask -- prepare
+cargo test --locked -p meternest -p meternest-model-rules -p meternest-wake-helper -p xtask
 ```
 
-按修改范围选择验证。网络修改检查实际路由、超时和回环直连；自动任务修改检查去重、重试、账号切换与取消；存储修改检查失败后原数据仍可用；界面修改检查深浅主题、紧凑模式、页签切换及窗口边缘。测试优先使用本机服务、临时目录和模拟数据，涉及真实预热、签到或唤醒的操作按用户授权执行。
-
-报告中分别说明编译检查、回归测试、模拟环境与安装后实机验证。纯文档修改核对链接、命令和代码事实即可。目前项目没有配置 CI 工作流，检查以本机执行结果为准。
-
-### 正式打包与版本
-
-发布时运行 `npm run build:mac`。打包跳过会自动打开 Finder 的脚本，通过内置布局模板静默设置 DMG 的 660 × 400 窗口、100 px 图标和左右安装位置，生成的 DMG 会复制到 本地 `release/` 目录。日常修改只运行必要的检查，按明确的发布或打包请求生成安装包。
-
-版本以 `package.json` 为准，递增脚本同时更新 npm 锁文件、应用配置和 Cargo 清单。次版本号和修订号按十进制进位，例如 `0.2.9` 递增到 `0.3.0`。若打包失败，可修正问题后用 `npm run build` 重试同一版本。
-
-当前构建使用 ad-hoc 签名，尚未配置 Developer ID 和 Apple 公证。
-
-正式流程为版本递增、编译、应用签名、DMG 生成、安装包图标处理及复制到 `release/`。打包脚本不自动执行回归测试，打包前按改动范围完成必要检查。macOS 安装包须在 macOS 上生成，当前交付目标为 Apple 芯片 arm64。
-
-布局模板位于 `scripts/assets/dmg-layout.dsstore`，由 `scripts/set-dmg-layout.js` 写入临时可写镜像，再转换成压缩镜像。日常打包直接复用模板；调整布局时可在临时 Python 环境安装 `ds-store==1.3.1`，运行 `scripts/create-dmg-layout.py` 重新生成模板。模板只包含窗口和图标设置，不包含用户目录或磁盘别名。
-
-`npm run build:mac` 每次递增一次版本，`npm run build` 沿用当前版本；`npm run version:bump` 是会修改版本的独立命令。递增会同步 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json` 与 `src-tauri/Cargo.toml`，Cargo 锁文件在后续构建中同步。开发、检查和测试不递增版本，打包失败后已递增的版本不自动回滚。
-
-`hdiutil` 创建设备受执行环境权限限制时，按当前环境的授权流程重试原打包目标。交付时提供实际版本、平台、安装包绝对路径链接和已完成的验证。历史安装包与构建目录的清理范围应按用户要求确定。
-
-### 打包完成后的展示格式
-
-打包完成后，记录以下信息。
-
-- 平台、架构与版本变化，例如「macOS ARM64 打包完成，版本 0.6.3 → 0.6.4」。沿用版本重新打包时写明实际版本。
-- 本次安装包包含的调整，按用户可感知的功能或修复列出要点，结合上次交付后的实际变更整理。
-- 与此次构建有关的结果，简要说明实际完成的检查、签名或依赖复用情况。只引用本次日志和已确认结果，保留重要的未验证范围。
-- 安装包链接，使用实际文件名作为链接文字，并链接到本机安装包绝对路径。
-
-MeterNest 的构建信息按自身工具链填写。依赖复用、下载情况和检查数量有实际依据时再写入交付说明。
-
-### 目录
-
-| 路径 | 内容 |
-| --- | --- |
-| [ui](ui/) | 额度速览、悬停提示和设置界面。 |
-| [src-tauri/src](src-tauri/src/) | 应用入口、菜单栏与窗口、数据查询和自动任务。 |
-| [src-tauri/resources/workbuddy](src-tauri/resources/workbuddy/) | WorkBuddy 本机查询和签到所需的资源。 |
-| [src-tauri/wake-helper.mm](src-tauri/wake-helper.mm) | macOS 唤醒组件。 |
-| [scripts](scripts/) | 版本号更新和 DMG 图标处理。 |
-
-## 维护与 Agent 接手约定
-
-1. **先核对当前要求和实现。** 阅读本文，按需查看相关源码和测试。存在适用的 `AGENTS.md` 时同时遵守。用户当前要求优先于历史记录，功能行为以当前代码为依据。
-2. **保留现有功能与用户修改。** 按任务范围修改，优先复用现有查询、调度和存储逻辑。保持账号、额度、积分、模型、通知和菜单栏交互兼容。界面调整同时考虑深浅主题、紧凑模式与多屏定位。
-3. **使用既有环境。** 复用本机合格的 Node.js、Rust 工具链和已安装依赖。联网操作使用本机可用代理，避免通过修改系统网络、登录状态或代理软件来替代应用修复。
-4. **按范围验证并如实交付。** 为确认的缺陷选择能捕获回归的测试。已有充分证据后结束检查，说明实际通过的项目及尚未验证的范围。编译通过与安装后功能验证分别记录。
-5. **按授权打包。** 日常修改和文档维护不触发安装包生成或版本递增。用户明确要求打包时执行既定脚本，保留跳过 Finder 安装窗口的行为和现有签名设置。失败重试使用 `npm run build` 沿用版本。
-6. **保护真实用户数据。** 诊断日志避免包含令牌、密码、认证头和模型回复。保持查询只读、自动任务默认关闭及预热地址校验，保留本机回环直连、账号隔离和结果未确认时避免重发的行为。测试使用临时配置，真实账号操作按授权执行。
+运行 `cargo run --locked -p meternest -- --desktop-smoke` 可在桌面会话中使用隔离状态检查 WebView 加载、Rust IPC 和设置页签。同一平台使用固定的测试数据、时间、语言、缩放和 WebView 版本对比截图。原生菜单栏、窗口定位、睡眠唤醒以及 Windows Explorer 托盘交互在相应桌面环境验证。构建产物沿用现有 MeterNest 应用标识和数据格式，以支持安装升级。

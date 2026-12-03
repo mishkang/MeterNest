@@ -1,0 +1,25 @@
+[package]
+name = "meternest-ui"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+meternest-model-rules = { path = "../model-rules" }
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "=0.4.80"
+js-sys = "=0.3.107"
+serde_json = "1"
+regex = "1"
+
+[dependencies.web-sys]
+version = "=0.3.107"
+features = [
+    "Window", "Document", "Element", "HtmlElement", "HtmlInputElement", "HtmlButtonElement",
+    "Node", "NodeList", "HtmlCollection", "Event", "EventTarget", "KeyboardEvent",
+    "FocusEvent", "FocusOptions", "DomRect", "CssStyleDeclaration", "DomTokenList",
+    "ResizeObserver", "HtmlImageElement", "TreeWalker", "Text", "Navigator", "console",
+]
