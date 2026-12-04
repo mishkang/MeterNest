@@ -76,7 +76,7 @@ pub async fn read_codex_with_account(proxy: &str) -> Result<(Value, Option<Codex
     quota["quotaSample"] = json!({ "startedAt": started_at, "completedAt": completed_at });
     #[cfg(target_os = "macos")]
     return Ok((quota, after));
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     Ok((quota, None))
 }
 

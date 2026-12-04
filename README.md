@@ -2,7 +2,7 @@
 
 # MeterNest
 
-MeterNest 用来查看本机 Codex 账号的剩余额度，以及 WorkBuddy 的积分和模型倍率。macOS 版常驻菜单栏，Windows x64 测试版使用系统托盘。点击 M 图标可打开额度速览。
+MeterNest 用来查看本机 Codex 账号的剩余额度，以及 WorkBuddy 的积分和模型倍率。macOS 版常驻菜单栏，Windows x64 测试版使用系统托盘，Ubuntu amd64 版提供 Codex 额度速览。点击 M 图标可打开额度速览。
 
 ## 界面预览
 
@@ -57,6 +57,18 @@ MeterNest 启动后常驻菜单栏。点击 M 图标打开额度速览，再次�
 从 [GitHub Releases](https://github.com/mishkang/MeterNest/releases/latest) 下载并运行 `MeterNest_<版本>_x64-setup.exe`。安装后，从系统托盘的 M 图标打开额度速览。左键打开或收起速览，右键打开菜单。
 
 Windows 版提供 Codex 本机额度、公开额度动态与详情，以及 WorkBuddy 本机模型倍率和优惠缓存。WorkBuddy 原生积分余额与逐笔明细仍待验证。设置包含「显示与启动」「刷新与网络」和「关于」，首次使用默认直连。
+
+### Ubuntu amd64
+
+Ubuntu 版面向 Ubuntu 24.04 LTS 和 26.04 LTS，显示本机 Codex 账号与额度，以及可翻页查看的 Codex 公开额度动态。设置包含「显示与启动」「刷新与网络」和「关于」。
+
+从 [GitHub Releases](https://github.com/mishkang/MeterNest/releases/latest) 下载 `MeterNest_<版本>_amd64.deb`，在下载目录安装。
+
+```sh
+sudo apt install ./MeterNest_0.9.2_amd64.deb
+```
+
+通过应用启动器打开 MeterNest。启用 GNOME AppIndicator 扩展后，顶栏可显示 M 图标与可选的 Codex 额度百分比。
 
 ## 额度速览
 
@@ -119,6 +131,7 @@ cargo test --locked
 | `cargo run --locked -p xtask -- mac` | 沿用版本构建 macOS ARM64 DMG。 |
 | `cargo run --locked -p xtask -- mac --bump` | 按十进制递增版本并构建 macOS ARM64 DMG。 |
 | `cargo run --locked -p xtask -- win` | 沿用版本构建 Windows x64 NSIS。 |
+| `./ubuntu/package.sh` | 在 Ubuntu amd64 上沿用版本构建 `.deb`。依赖见 [Ubuntu 构建说明](ubuntu/README.md#build-the-debian-package)。 |
 
 `xtask` 先生成 WASM 界面资源，再构建 Rust 主程序。macOS 构建同时编译唤醒组件。macOS 上交叉构建 Windows 安装包需要 cargo-xwin、MSVC SDK 和 NSIS。可使用 `METERNEST_WASM_BINDGEN` 或 `METERNEST_MAKENSIS` 指定工具路径。
 

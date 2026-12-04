@@ -3,6 +3,22 @@ use super::data::Source;
 use crate::error::AppError;
 use serde_json::Value;
 
+pub fn is_retryable(error: &AppError) -> bool {
+    matches!(error.code.as_str(), "FEED_NETWORK" | "FEED_TIMEOUT")
+        || error.code == "FEED_HTTP" && error.status.is_some_and(|code| (500..600).contains(&code))
+}
+
+pub fn retry_delay(failures: &mut usize, transient_failure: bool) -> Option<i64> {
+    const DELAYS_MS: [i64; 3] = [5_000, 15_000, 30_000];
+    if !transient_failure {
+        *failures = 0;
+        return None;
+    }
+    let delay = DELAYS_MS.get(*failures).copied()?;
+    *failures += 1;
+    Some(delay)
+}
+
 /// index.js fetchSource/readBody: GET with no-store, redirect rejected,
 /// one retry on connect error or 5xx, 10s abort, 2MB body cap.
 pub async fn fetch_source(source: &Source, proxy: &str) -> Result<Vec<Value>, AppError> {
@@ -59,3 +75,23 @@ pub async fn fetch_source(source: &Source, proxy: &str) -> Result<Vec<Value>, Ap
     Ok(records)
 }
 
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connection_failures_retry_early_with_a_bounded_budget() {
+        let mut failures = 0;
+        assert!(is_retryable(&AppError::new("FEED_NETWORK", "proxy unavailable")));
+        assert!(is_retryable(&AppError::with_status("FEED_HTTP", "server error", 503)));
+        assert!(!is_retryable(&AppError::with_status("FEED_HTTP", "rate limited", 429)));
+        assert!(!is_retryable(&AppError::new("FEED_FORMAT", "unexpected response")));
+        for expected in [Some(5_000), Some(15_000), Some(30_000), None, None] {
+            assert_eq!(retry_delay(&mut failures, true), expected);
+        }
+        assert_eq!(retry_delay(&mut failures, false), None);
+        assert_eq!(retry_delay(&mut failures, true), Some(5_000));
+    }
+}

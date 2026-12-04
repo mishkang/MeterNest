@@ -48,6 +48,57 @@ fn convert(source: &Path, target: &Path, format: &str) -> Result<()> {
     )
 }
 
+const FINDER_WIDTH: f64 = 660.0;
+const FINDER_HEIGHT: f64 = 400.0;
+const TEMPLATE_BOUNDS: &[u8] = b"{{400, 200}, {660, 400}}";
+
+#[repr(C)]
+struct DisplayBounds {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGMainDisplayID() -> u32;
+    fn CGDisplayBounds(display: u32) -> DisplayBounds;
+}
+
+fn centered_layout(mut layout: Vec<u8>, display: DisplayBounds) -> Result<Vec<u8>> {
+    if !display.width.is_finite() || !display.height.is_finite()
+        || display.width <= 0.0 || display.height <= 0.0
+    {
+        return Ok(layout);
+    }
+
+    let x = (display.x + ((display.width - FINDER_WIDTH) / 2.0).max(0.0)).round() as i64;
+    let y = (display.y + ((display.height - FINDER_HEIGHT) / 2.0).max(0.0)).round() as i64;
+    let spaced = format!("{{{{{x}, {y}}}, {{660, 400}}}}");
+    let bounds = if spaced.len() > TEMPLATE_BOUNDS.len() {
+        format!("{{{{{x},{y}}},{{660,400}}}}")
+    } else {
+        spaced
+    };
+    if bounds.len() > TEMPLATE_BOUNDS.len() {
+        return Err("Finder window coordinates exceed the layout template".into());
+    }
+
+    // Keep the binary plist string length and DS_Store block offsets intact.
+    let mut hits = layout.windows(TEMPLATE_BOUNDS.len())
+        .enumerate()
+        .filter(|(_, value)| *value == TEMPLATE_BOUNDS);
+    let (offset, _) = hits.next().ok_or("Finder window bounds missing from layout template")?;
+    if hits.next().is_some() {
+        return Err("Multiple Finder window bounds in layout template".into());
+    }
+    let field = &mut layout[offset..offset + TEMPLATE_BOUNDS.len()];
+    field.fill(b' ');
+    field[..bounds.len()].copy_from_slice(bounds.as_bytes());
+    Ok(layout)
+}
+
 pub fn style(package: &Path) -> Result<()> {
     let scratch = Scratch::create(package.parent().ok_or("Invalid DMG path")?)?;
     let writable = scratch.0.join("writable.dmg");
@@ -74,7 +125,9 @@ pub fn style(package: &Path) -> Result<()> {
         return Err("Incomplete MeterNest install layout".into());
     }
     let listing = mount.join(".DS_Store");
-    fs::copy(root().join("xtask/assets/dmg-layout.dsstore"), &listing)?;
+    let template = fs::read(root().join("xtask/assets/dmg-layout.dsstore"))?;
+    let display = unsafe { CGDisplayBounds(CGMainDisplayID()) };
+    fs::write(&listing, centered_layout(template, display)?)?;
     fs::set_permissions(&listing, fs::Permissions::from_mode(0o644))?;
     let names = Command::new("/usr/bin/xattr").arg(&app).output()?;
     if !names.status.success() {
@@ -225,4 +278,30 @@ pub fn build(target: &Path, release: &Path, version: &str) -> Result<()> {
     icon(&destination)?;
     println!("{}", destination.display());
     Ok(())
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn centers_finder_bounds_without_changing_layout_offsets() {
+        let template = include_bytes!("../assets/dmg-layout.dsstore");
+        let result = centered_layout(
+            template.to_vec(),
+            DisplayBounds { x: 0.0, y: 0.0, width: 1920.0, height: 1080.0 },
+        ).unwrap();
+        let expected = b"{{630, 340}, {660, 400}}";
+        assert_eq!(result.len(), template.len());
+        assert_eq!(result.windows(expected.len()).position(|part| part == expected),
+            template.windows(TEMPLATE_BOUNDS.len()).position(|part| part == TEMPLATE_BOUNDS));
+
+        let wide = centered_layout(
+            template.to_vec(),
+            DisplayBounds { x: 0.0, y: 0.0, width: 3840.0, height: 2160.0 },
+        ).unwrap();
+        let expected = b"{{1590,880},{660,400}}";
+        assert!(wide.windows(expected.len()).any(|part| part == expected));
+    }
 }

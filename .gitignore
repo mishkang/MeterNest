@@ -10,3 +10,4 @@
 /target/
 /ui/runtime/meternest_ui.js
 /ui/runtime/meternest_ui_bg.wasm
+/.build-tools/

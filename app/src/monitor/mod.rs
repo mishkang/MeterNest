@@ -45,6 +45,7 @@ pub struct Monitor {
     workbuddy_refresh_after_checkin: bool,
     pub models_pending: bool,
     pub workbuddy_failures: u32,
+    feed_failures: usize,
     pub enabled_providers: Value,
     pub show_reset_feed: bool,
     pub show_workbuddy_history: bool,
@@ -104,6 +105,7 @@ impl Monitor {
             workbuddy_refresh_after_checkin: false,
             models_pending: false,
             workbuddy_failures: 0,
+            feed_failures: 0,
             enabled_providers,
             show_reset_feed,
             show_workbuddy_history,
@@ -124,12 +126,6 @@ impl Monitor {
                 monitor.state["records"] = Value::Array(records.clone());
                 monitor.state["feedUpdatedAt"] = json!(updated_at);
                 monitor.feed_groups.push((SOURCES[0].id.to_string(), records));
-                monitor.state["sources"] = Value::Array(
-                    SOURCES
-                        .iter()
-                        .map(|source| json!({ "name": source.name, "url": source.home, "ok": false, "error": "等待本次更新" }))
-                        .collect(),
-                );
             }
         }
         monitor
@@ -302,6 +298,8 @@ pub fn update_provider_settings(core: &mut Core) {
     if next_feed != core.monitor.show_reset_feed {
         changed = true;
         *core.monitor.provider_epoch.get_mut("feed").unwrap() += 1;
+        core.monitor.feed_failures = 0;
+        core.monitor.state["sources"] = json!([]);
         core.monitor.last_refresh_at.insert("feed".into(), None);
         core.monitor.next_refresh_at.insert("feed".into(), None);
     }
@@ -324,6 +322,8 @@ pub fn update_provider_settings(core: &mut Core) {
         *core.monitor.provider_epoch.get_mut(source).unwrap() += 1;
         if source == "codex" {
             *core.monitor.provider_epoch.get_mut("feed").unwrap() += 1;
+            core.monitor.feed_failures = 0;
+            core.monitor.state["sources"] = json!([]);
         }
         for key in if source == "codex" { ["codex", "feed"] } else { ["workbuddy", "models"] } {
             core.monitor.last_refresh_at.insert(key.into(), None);
@@ -630,7 +630,7 @@ pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
                     }
                 }
                 core.monitor.state["accountLoading"] = json!(false);
-                finish_pending_part(core, "codex", epoch, USAGE_FLAG_DONE);
+                finish_pending_part(core, "codex", epoch, None);
             }));
         });
     }
@@ -644,10 +644,12 @@ pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
             }
             handle.post_job(Box::new(move |core: &mut Core| {
                 let valid = valid_request(core, "feed", feed_epoch);
+                let mut retry_delay = None;
                 if valid {
                     let mut sources = Vec::new();
                     let mut new_groups: Vec<(&'static str, Vec<Value>)> = Vec::new();
                     let mut any_ok = false;
+                    let mut transient_failure = false;
                     for (index, result) in results.into_iter().enumerate() {
                         let source = &SOURCES[index];
                         match result {
@@ -657,6 +659,7 @@ pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
                                 sources.push(json!({ "name": source.name, "url": source.home, "ok": true, "error": "" }));
                             }
                             Err(error) => {
+                                transient_failure |= feed::is_retryable(&error);
                                 sources.push(json!({ "name": source.name, "url": source.home, "ok": false, "error": feed_error(&error) }));
                             }
                         }
@@ -695,22 +698,24 @@ pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
                         }
                     }
                     core.monitor.state["sources"] = Value::Array(sources);
+                    retry_delay = feed::retry_delay(&mut core.monitor.feed_failures, transient_failure);
                 }
                 core.monitor.state["feedLoading"] = json!(false);
-                finish_pending_part(core, "feed", feed_epoch, USAGE_FLAG_DONE);
+                finish_pending_part(core, "feed", feed_epoch, retry_delay);
             }));
         });
     }
     snapshot(core)
 }
 
-const USAGE_FLAG_DONE: bool = true;
-
-fn finish_pending_part(core: &mut Core, provider: &str, epoch: u64, _flag: bool) {
+fn finish_pending_part(core: &mut Core, provider: &str, epoch: u64, retry_delay: Option<i64>) {
     let valid_provider = valid_request(core, provider, epoch);
     if valid_provider {
-        core.monitor.last_refresh_at.insert(provider.to_string(), Some(now_ms()));
-        core.monitor.next_refresh_at.insert(provider.to_string(), Some(now_ms().saturating_add(interval_of(core, provider))));
+        let now = now_ms();
+        let normal_interval = interval_of(core, provider);
+        let delay = retry_delay.map_or(normal_interval, |retry| retry.min(normal_interval));
+        core.monitor.last_refresh_at.insert(provider.to_string(), Some(now));
+        core.monitor.next_refresh_at.insert(provider.to_string(), Some(now.saturating_add(delay)));
     }
     if core.monitor.pending_parts > 0 {
         core.monitor.pending_parts -= 1;
@@ -1058,6 +1063,23 @@ pub fn dispose(core: &mut Core) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cached_feed_loads_without_a_startup_warning() {
+        let updated_at = to_iso(now_ms());
+        let cache = json!({
+            "version": 1,
+            "updatedAt": updated_at,
+            "events": [{
+                "id": "sample-reset", "tool": "codex", "type": "usage_reset",
+                "stage": "scheduled", "announcedAt": updated_at, "title": "Test reset"
+            }]
+        });
+        let monitor = Monitor::new(&Value::Null, Value::Null, cache);
+        assert_eq!(monitor.state["records"].as_array().unwrap().len(), 1);
+        assert_eq!(monitor.state["feedUpdatedAt"], updated_at);
+        assert_eq!(monitor.state["sources"], json!([]));
+    }
 
     #[test]
     fn retries_quota_request_failure_after_account_read() {
