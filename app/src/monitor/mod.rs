@@ -1,3 +1,4 @@
+pub(crate) mod codex_quota;
 pub mod codex_binary;
 pub mod data;
 pub mod feed;
@@ -51,6 +52,8 @@ pub struct Monitor {
     pub feed_groups: Vec<(String, Vec<Value>)>,
     pub state: Value,
     pub(crate) codex_quota_session: Option<local_client::CodexSession>,
+    codex_flight: Option<codex_quota::Flight>,
+    codex_sample_proxy: Option<String>,
     notifications: ResetNotifications,
     pub hover: HoverState,
 }
@@ -110,6 +113,8 @@ impl Monitor {
             feed_groups: Vec::new(),
             state,
             codex_quota_session: None,
+            codex_flight: None,
+            codex_sample_proxy: None,
             notifications: ResetNotifications::new(notification_history, cached_records),
             hover: HoverState::default(),
         };
@@ -221,7 +226,7 @@ fn schedule_refresh(core: &mut Core) {
     let now = now_ms();
     let mut deadlines: Vec<i64> = Vec::new();
     let codex_enabled = core.monitor.enabled_providers.get("codex").and_then(Value::as_bool).unwrap_or(false);
-    if codex_enabled && !core.monitor.pending {
+    if codex_enabled && !core.monitor.pending && !core.codex_switching {
         deadlines.push(core.monitor.next_refresh_at.get("codex").copied().flatten().unwrap_or(now));
         if enabled(core, "feed") {
             deadlines.push(core.monitor.next_refresh_at.get("feed").copied().flatten().unwrap_or(now));
@@ -532,7 +537,7 @@ pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
     if provider == "workbuddy" {
         return refresh_workbuddy(core, force);
     }
-    if core.monitor.pending {
+    if core.monitor.pending || core.codex_switching {
         return snapshot(core);
     }
     let usage_due = force
@@ -545,7 +550,6 @@ pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
     if !usage_due && !feed_due {
         return snapshot(core);
     }
-    let epoch = epoch_of(core, "codex");
     let feed_epoch = epoch_of(core, "feed");
     core.monitor.pending = true;
     core.monitor.pending_parts = (if usage_due { 1 } else { 0 }) + (if feed_due { 1 } else { 0 });
@@ -554,44 +558,7 @@ pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
     set_state_flag(&mut core.monitor.state, "feedLoading", json!(feed_due));
     publish(core);
     if usage_due {
-        let handle = core.handle.clone();
-        let proxy = core.proxy_url();
-        handle.clone().spawn_task(async move {
-            let result = read_with_retry(&proxy).await;
-            handle.post_job(Box::new(move |core: &mut Core| {
-                let valid = valid_request(core, "codex", epoch);
-                if valid {
-                    match result {
-                        Ok((account, session)) => {
-                            core.monitor.codex_quota_session = session.filter(|_| matches!(account["status"].as_str(), Some("ready" | "unavailable")));
-                            core.monitor.state["account"] = account;
-                            core.monitor.state["accountError"] = json!("");
-                            core.monitor.state["updatedAt"] = json!(to_iso(now_ms()));
-                        }
-                        Err(error) => {
-                            let cached = retryable_codex_error(&error)
-                                && core.monitor.state["account"].get("status").and_then(Value::as_str) == Some("ready")
-                                && error
-                                    .account_identity
-                                    .as_deref()
-                                    .map(|identity| {
-                                        identity.is_empty() || Some(identity) == core.monitor.state["account"].get("identity").and_then(Value::as_str)
-                                    })
-                                    .unwrap_or(false);
-                            if !cached {
-                                core.monitor.codex_quota_session = None;
-                                core.monitor.state["account"] = json!(null);
-                                core.monitor.state["updatedAt"] = json!(null);
-                            }
-                            let message = crate::monitor::local_client::codex_failure_message(&error);
-                            core.monitor.state["accountError"] = json!(if cached { format!("{} 显示上次成功结果，当前额度尚未确认。", message) } else { message.clone() });
-                        }
-                    }
-                }
-                core.monitor.state["accountLoading"] = json!(false);
-                finish_pending_part(core, "codex", epoch, None);
-            }));
-        });
+        codex_quota::refresh(core);
     }
     if feed_due {
         let handle = core.handle.clone();
@@ -660,16 +627,15 @@ pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
                     retry_delay = feed::retry_delay(&mut core.monitor.feed_failures, transient_failure);
                 }
                 core.monitor.state["feedLoading"] = json!(false);
-                finish_pending_part(core, "feed", feed_epoch, retry_delay);
+                finish_pending_part(core, "feed", Some((feed_epoch, retry_delay)));
             }));
         });
     }
     snapshot(core)
 }
 
-fn finish_pending_part(core: &mut Core, provider: &str, epoch: u64, retry_delay: Option<i64>) {
-    let valid_provider = valid_request(core, provider, epoch);
-    if valid_provider {
+fn finish_pending_part(core: &mut Core, provider: &str, schedule: Option<(u64, Option<i64>)>) {
+    if let Some((_, retry_delay)) = schedule.filter(|(epoch, _)| valid_request(core, provider, *epoch)) {
         let now = now_ms();
         let normal_interval = interval_of(core, provider);
         let delay = retry_delay.map_or(normal_interval, |retry| retry.min(normal_interval));
@@ -689,6 +655,61 @@ fn finish_pending_part(core: &mut Core, provider: &str, epoch: u64, retry_delay:
     schedule_refresh(core);
 }
 
+pub fn codex_login_change_finished(core: &mut Core, changed: bool) {
+    if changed {
+        *core.monitor.provider_epoch.get_mut("codex").unwrap() += 1;
+        core.monitor.clear_codex_quota();
+        core.monitor.state["accountError"] = json!("");
+        core.monitor.next_refresh_at.insert("codex".into(), None);
+        publish(core);
+        refresh_provider(core, "codex", false);
+    }
+    schedule_refresh(core);
+}
+
+impl Monitor {
+    fn clear_codex_quota(&mut self) {
+        self.codex_quota_session = None;
+        self.codex_sample_proxy = None;
+        self.state["account"] = Value::Null;
+        self.state["updatedAt"] = Value::Null;
+    }
+
+    fn can_keep_codex_quota(&self, error: &AppError) -> bool {
+        retryable_codex_error(error)
+            && self.state["account"]["status"] == "ready"
+            && self.codex_quota_session.as_ref().is_some_and(|session|
+                error.account_identity.as_deref() == Some(session.account_key.as_str())
+            )
+    }
+}
+
+fn check_panel_codex_login(core: &mut Core) {
+    if !core.monitor.network || core.codex_switching || !enabled(core, "codex") {
+        return;
+    }
+    let Some(session) = core.monitor.codex_quota_session.as_ref() else { return };
+    let previous = session.account_key.clone();
+    let revision = session.revision.clone();
+    let epoch = epoch_of(core, "codex");
+    let handle = core.handle.clone();
+    handle.clone().spawn_task(async move {
+        let current = local_client::read_codex_session().await;
+        if current.as_ref().is_some_and(|session| session.account_key == previous) {
+            return;
+        }
+        handle.post_job(Box::new(move |core| {
+            if !core.codex_switching && valid_request(core, "codex", epoch)
+                && core.monitor.codex_quota_session.as_ref().is_some_and(|session|
+                    session.account_key == previous && session.revision == revision
+                )
+            {
+                codex_login_change_finished(core, true);
+            }
+        }));
+    });
+}
+
 fn retryable_codex_error(error: &AppError) -> bool {
     TRANSIENT_ERRORS.contains(&error.code.as_str())
         || (error.code == "CODEX_REQUEST_FAILED" && error.status == Some(2))
@@ -705,12 +726,7 @@ async fn read_with_retry(proxy: &str) -> Result<(Value, Option<local_client::Cod
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     }
 
-    read_codex_with_account(proxy).await.map_err(|mut retry| {
-        if retry.account_identity.is_none() && retry.code != "SESSION_CHANGED" {
-            retry.account_identity = error.account_identity;
-        }
-        retry
-    })
+    read_codex_with_account(proxy).await
 }
 
 fn show_reset_notifications(core: &Core, notifications: Vec<FeedNotification>, _epoch: u64) {
@@ -787,14 +803,6 @@ pub fn refresh(core: &mut Core, provider: &str) -> Value {
     snapshot(core)
 }
 
-pub fn refresh_source(core: &mut Core, provider: &str) -> Value {
-    if enabled(core, provider) {
-        refresh_provider(core, provider, true)
-    } else {
-        snapshot(core)
-    }
-}
-
 pub fn show_panel(core: &mut Core) {
     crate::monitor::hover::hide(core);
     if core.monitor.disposed {
@@ -815,6 +823,7 @@ pub fn show_panel(core: &mut Core) {
         }
     }
     let provider = core.monitor.state.get("provider").and_then(Value::as_str).unwrap_or("codex").to_string();
+    check_panel_codex_login(core);
     let _ = select_provider(core, &provider, false);
     {
         let handle = core.handle.clone();
@@ -1002,6 +1011,32 @@ mod tests {
         assert_eq!(monitor.state["records"].as_array().unwrap().len(), 1);
         assert_eq!(monitor.state["feedUpdatedAt"], updated_at);
         assert_eq!(monitor.state["sources"], json!([]));
+    }
+
+    #[test]
+    fn codex_cache_requires_the_same_verified_account_and_workspace() {
+        let mut monitor = Monitor::new(&Value::Null, Value::Null, Value::Null);
+        monitor.state["account"] = json!({
+            "status":"ready","identity":"same@example.test",
+            "buckets":[{"id":"codex","primary":{"remainingPercent":87}}]
+        });
+        let prefs = json!({"showTrayValue":true,"trayValueSource":"codex"});
+        assert_eq!(tray_value_title(&monitor.state, &prefs), "87%");
+        monitor.codex_quota_session = Some(local_client::CodexSession {
+            account_key: "workspace-a".into(), revision: "revision".into(),
+        });
+        let mut error = AppError::with_status("CODEX_REQUEST_FAILED", "", 2);
+        for identity in [None, Some(""), Some("same@example.test"), Some("workspace-b")] {
+            error.account_identity = identity.map(str::to_owned);
+            assert!(!monitor.can_keep_codex_quota(&error));
+        }
+        error.account_identity = Some("workspace-a".into());
+        assert!(monitor.can_keep_codex_quota(&error));
+        monitor.clear_codex_quota();
+        assert!(monitor.state["account"].is_null());
+        assert!(monitor.state["updatedAt"].is_null());
+        assert_eq!(tray_value_title(&monitor.state, &prefs), "—");
+        assert!(!monitor.can_keep_codex_quota(&error));
     }
 
     #[test]

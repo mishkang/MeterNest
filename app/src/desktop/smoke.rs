@@ -70,11 +70,19 @@ fn verify_settings_save_bounds(app: &AppHandle) -> Result<(), String> {
         "settings",
         r#"
         document.querySelector('#tab-automation').click();
-        const add = document.querySelector('#add-time');
-        for (let count = 0; count < 12 && !add.disabled; count++) add.click();
-        return add.disabled;
+        return document.querySelector('#codex-automation-settings').hidden
+          && !document.querySelector('#automation-settings').hidden
+          && document.querySelector('#automation-settings').contains(document.querySelector('#run-workbuddy'));
     "#,
     )?;
+    for page in ["general", "network", "automation", "about"] {
+        verify(app, "settings", &format!(
+            "document.querySelector('#tab-{page}').click(); return !document.querySelector('#{page}-settings').hidden;"
+        ))?;
+        if bounds()? != initial {
+            return Err(format!("Settings frame changed switching to {page}"));
+        }
+    }
     for page in ["general", "network", "general", "automation", "general"] {
         verify(
             app,
@@ -108,7 +116,13 @@ fn verify_settings_save_bounds(app: &AppHandle) -> Result<(), String> {
 }
 
 fn verify_settings_reopen(app: &AppHandle) -> Result<(), String> {
+    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
     use tao::platform::macos::WindowExtMacOS;
+
+    let dock_policy = || app.on_ui(|_| {
+        let main = objc2_foundation::MainThreadMarker::new().unwrap();
+        Ok(NSApplication::sharedApplication(main).activationPolicy())
+    }).map_err(|error| error.message);
 
     let window = app
         .get_webview_window("settings")
@@ -119,6 +133,9 @@ fn verify_settings_reopen(app: &AppHandle) -> Result<(), String> {
             return Err("Initial settings window was not shown".into());
         }
         std::thread::sleep(Duration::from_millis(50));
+    }
+    if dock_policy()? != NSApplicationActivationPolicy::Regular {
+        return Err("Opening settings did not show the Dock icon".into());
     }
     let moved = window
         .on_window(|host| {
@@ -150,6 +167,9 @@ fn verify_settings_reopen(app: &AppHandle) -> Result<(), String> {
         Ok(())
     })
     .map_err(|error| error.message)?;
+    if dock_policy()? != NSApplicationActivationPolicy::Accessory {
+        return Err("Closing settings did not hide the Dock icon".into());
+    }
     let core = app.core().ok_or("Missing core")?;
     core.post_job(Box::new(crate::windows::ensure_settings_window));
 
@@ -157,6 +177,9 @@ fn verify_settings_reopen(app: &AppHandle) -> Result<(), String> {
     while Instant::now() < deadline {
         if let Some(reopened) = app.get_webview_window("settings") {
             if reopened.is_visible().unwrap_or(false) {
+                if dock_policy()? != NSApplicationActivationPolicy::Regular {
+                    return Err("Reopening settings did not restore the Dock icon".into());
+                }
                 let frame = reopened
                     .on_window(|host| {
                         let native = host.window.ns_window().cast::<objc2_app_kit::NSWindow>();

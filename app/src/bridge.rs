@@ -142,24 +142,15 @@ pub fn meternest_settings_read(window: crate::desktop::WebviewWindow, state: Cor
 pub fn meternest_settings_save(value: Value, window: crate::desktop::WebviewWindow, state: CoreHandle) -> Result<Value, AppError> {
     let window_label = window.label().to_string();
     call(state, &window_label, &["settings"], move |core, tx| {
-        let validated = match crate::prefs::validate_settings(&value) {
+        let mut validated = match crate::prefs::validate_settings(&value) {
             Ok(validated) => validated,
             Err(message) => {
                 let _ = tx.send(Err(AppError::message(message)));
                 return;
             }
         };
-        if validated["automation"]["codex"]["wake"].as_bool().unwrap_or(false) && !crate::automations::system_wake::snapshot(core).get("installed").and_then(Value::as_bool).unwrap_or(false) {
-            let _ = tx.send(Err(AppError::message("请先授权安装系统唤醒组件")));
-            return;
-        }
-        if validated["automation"]["codex"]["onReset"].as_bool().unwrap_or(false)
-            && !crate::automations::scheduler::codex_window_supported(core)
-        {
-            let _ = tx.send(Err(AppError::message("请关闭“每周和5小时窗口到期预热”后保存。")));
-            return;
-        }
         let previous = core.prefs();
+        validated["automation"]["codex"] = previous["automation"]["codex"].clone();
         let open_at_login = validated["openAtLogin"].as_bool().unwrap_or(false);
         let previous_login = previous["openAtLogin"].as_bool().unwrap_or(false);
         let startup = (open_at_login != previous_login).then(|| crate::login_startup::LoginStartup::new(core.packaged));
@@ -256,12 +247,11 @@ pub fn meternest_wake_manage(action: String, window: crate::desktop::WebviewWind
                 let reply = crate::automations::system_wake::finish_manage(core, result);
                 if action == "uninstall" && reply.is_ok() {
                     // Uninstalling the component also clears the wake preference.
-                    let mut prefs = core.store.get("preferences");
-                    if prefs.get("automation").and_then(|a| a.get("codex")).and_then(|c| c.get("wake")).and_then(Value::as_bool) == Some(true) {
-                        prefs["automation"]["codex"]["wake"] = json!(false);
-                        let _ = core.store.set("preferences", prefs.clone());
-                        crate::automations::scheduler::update_settings(core);
+                    if let Err(error) = crate::automations::scheduler::accounts::clear_wake(core) {
+                        let _ = tx.send(Err(error));
+                        return;
                     }
+
                 }
                 let _ = tx.send(reply.map_err(AppError::message));
             }));
@@ -291,6 +281,117 @@ pub fn meternest_automation_run(source: String, window: crate::desktop::WebviewW
     })
 }
 
+fn codex_accounts(window: WebviewWindow, state: CoreHandle, operation: crate::codex_accounts::Operation) -> Result<Value, AppError> {
+    let label = window.label().to_owned();
+    call(state, &label, &["settings"], move |core, tx| {
+        let changes_native = operation.changes_native();
+        let browser_login = operation.browser_login();
+        if browser_login && (core.codex_login_cancel.is_some() || !window.is_visible().unwrap_or(false)) {
+            let _ = tx.send(Err(AppError::message("账号操作进行中，请稍候。")));
+            return;
+        }
+        let reading = matches!(operation, crate::codex_accounts::Operation::List);
+        let removed = if let crate::codex_accounts::Operation::Remove(id) = &operation {
+            Some(id.clone())
+        } else {
+            None
+        };
+        if changes_native && (core.codex_switching || core.scheduler.busy.get("codex") == Some(&true)) {
+            let _ = tx.send(Err(AppError::message("Codex 正在执行任务，请稍后再切换账号。")));
+            return;
+        }
+        let cancel = browser_login.then(|| {
+            let (sender, receiver) = tokio::sync::watch::channel(false);
+            core.codex_login_cancel = Some(sender);
+            receiver
+        });
+        let path = core.store.codex_accounts_path();
+        let proxy = core.proxy_url();
+        if changes_native {
+            core.codex_switching = true;
+        }
+        let handle = core.handle.clone();
+        handle.clone().spawn_task(async move {
+            let (result, changed) = crate::codex_accounts::run(path, proxy, operation, cancel).await;
+            handle.post_job(Box::new(move |core| {
+                if browser_login {
+                    core.codex_login_cancel = None;
+                }
+                if changes_native {
+                    core.codex_switching = false;
+                    if changed {
+                        let active = result.as_ref().ok().and_then(|value| value["accounts"].as_array())
+                            .and_then(|rows| rows.iter().find(|row| row["active"] == true))
+                            .and_then(|row| row["id"].as_str());
+                        crate::automations::scheduler::on_native_login_change(core, active);
+                    }
+                    monitor::codex_login_change_finished(core, changed);
+                    crate::automations::scheduler::arm(core);
+                }
+                let result = result.map(|mut value| {
+                    if let Some(id) = removed {
+                        crate::codex_accounts::quota::forget(&mut core.store, &id);
+                        crate::automations::scheduler::accounts::forget(core, &id);
+                    }
+                    crate::codex_accounts::quota::attach(&core.store, &mut value);
+                    value
+                });
+                let read_quota = reading && result.is_ok();
+                let result = match result {
+                    Err(error) if error.code == "CODEX_LOGIN_CANCELLED" => Ok(json!({"cancelled":true})),
+                    result => result,
+                };
+                let _ = tx.send(result);
+                if read_quota {
+                    monitor::refresh_provider(core, "codex", false);
+                }
+            }));
+        });
+    })
+}
+
+fn account_automation(window: WebviewWindow, state: CoreHandle, id: String, action: String, value: Value) -> Result<Value, AppError> {
+    let label = window.label().to_owned();
+    call(state, &label, &["settings"], move |core, tx| {
+        use crate::automations::scheduler::accounts;
+        let result = (|| {
+            let catalog = crate::codex_accounts::saved_accounts(core.store.codex_accounts_path())?;
+            let row = catalog.as_array().into_iter().flatten().find(|row| row["id"] == id)
+                .ok_or_else(|| AppError::message("本机 Codex 登录已变化，请重新检测后再切换。"))?;
+            match action.as_str() {
+                "read" => {}
+                "save" => accounts::set(core, &id, value)?,
+                "run" => accounts::run_for(core, id.clone())?,
+                _ => return Err(AppError::message("无效的账号操作。")),
+            }
+            Ok(json!({
+                "email": row["email"],
+                "config": accounts::preferences(core, &id),
+                "state": accounts::snapshot_for(core, &id),
+                "wake": crate::automations::system_wake::snapshot(core)
+            }))
+        })();
+        let _ = tx.send(result);
+    })
+}
+
+fn account_layout(window: WebviewWindow, state: CoreHandle) -> Result<Value, AppError> {
+    let label = window.label().to_owned();
+    call(state, &label, &["settings"], move |core, tx| {
+        let result = crate::codex_accounts::saved_accounts(core.store.codex_accounts_path()).map(|accounts| {
+            let mut value = json!({"accounts":accounts, "detected":[]});
+            crate::codex_accounts::quota::attach(&core.store, &mut value);
+            let times = value["accounts"].as_array().into_iter().flatten()
+                .filter_map(|row| row["id"].as_str())
+                .map(|id| crate::automations::scheduler::accounts::preferences(core, id)["times"].clone())
+                .max_by_key(|times| times.as_array().map_or(0, Vec::len));
+            value["layoutTimes"] = times.unwrap_or_else(|| crate::prefs::default_automation()["codex"]["times"].clone());
+            value
+        });
+        let _ = tx.send(result);
+    })
+}
+
 pub fn dispatch(window: WebviewWindow, command: &str, args: Value) -> Result<Value, AppError> {
     let state = window.app_handle().core().cloned().ok_or_else(||AppError::message("应用尚未就绪"))?;
     let string = |key| args[key].as_str().map(str::to_owned).ok_or_else(||AppError::message("无效的窗口请求"));
@@ -302,6 +403,25 @@ pub fn dispatch(window: WebviewWindow, command: &str, args: Value) -> Result<Val
         "codex_monitor_fit" => codex_monitor_fit(string("provider")?,num("height")?,window,state).map(|ok|json!(ok)),
         "codex_monitor_hide" => codex_monitor_hide(window,state).map(|ok|json!(ok)),
         "codex_monitor_open" => codex_monitor_open(string("url")?,window,state).map(|ok|json!(ok)),
+        "meternest_codex_accounts" => {
+            use crate::codex_accounts::Operation;
+            let operation = match args["action"].as_str() {
+                Some("list") => Operation::List,
+                Some("layout") => return account_layout(window, state),
+                Some("cancel-login") => return call(state, window.label(), &["settings"], move |core, tx| {
+                    let accepted = core.codex_login_cancel.as_ref().is_some_and(|login| login.send(true).is_ok());
+                    let _ = tx.send(Ok(json!(accepted)));
+                }),
+                Some("add") => Operation::Add,
+                Some("import") => Operation::Import(string("id")?),
+                Some("relogin") => Operation::Relogin(string("id")?),
+                Some("switch") => Operation::Switch(string("id")?),
+                Some("remove") => Operation::Remove(string("id")?),
+                _ => return Err(AppError::message("无效的账号操作。")),
+            };
+            codex_accounts(window, state, operation)
+        }
+        "meternest_account_automation" => account_automation(window, state, string("id")?, string("action")?, args["value"].clone()),
         "meternest_settings_read" => meternest_settings_read(window,state),
         "meternest_settings_save" => meternest_settings_save(args["value"].clone(),window,state),
         "meternest_settings_ready" => meternest_settings_ready(window),

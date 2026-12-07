@@ -69,14 +69,28 @@ struct Ui {
 
 impl Ui {
     fn close_window(&mut self, view: View) {
+        let Some(host) = self.windows.remove(&view) else { return };
         if view == View::Settings {
             use tao::platform::macos::WindowExtMacOS;
-            if let Some(host) = self.windows.get(&view) {
-                let native = host.window.ns_window().cast::<objc2_app_kit::NSWindow>();
-                self.settings_position = unsafe { native.as_ref() }.map(|window| window.frame());
-            }
+            let native = host.window.ns_window().cast::<objc2_app_kit::NSWindow>();
+            self.settings_position = unsafe { native.as_ref() }.map(|window| window.frame());
         }
-        self.windows.remove(&view);
+        drop(host);
+        if view == View::Settings {
+            show_settings_dock_icon(false);
+        }
+    }
+}
+
+fn show_settings_dock_icon(visible: bool) {
+    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+    if let Some(main) = objc2_foundation::MainThreadMarker::new() {
+        let policy = if visible { NSApplicationActivationPolicy::Regular }
+            else { NSApplicationActivationPolicy::Accessory };
+        let app = NSApplication::sharedApplication(main);
+        if app.activationPolicy() != policy {
+            let _ = app.setActivationPolicy(policy);
+        }
     }
 }
 
@@ -233,6 +247,7 @@ impl WebviewWindow {
     pub fn reveal_settings(&self) -> Result<()> {
         self.on_window(|w| {
             if !w.window.is_visible() {
+                show_settings_dock_icon(true);
                 w.window.set_visible(true);
                 w.window.set_focus();
             }
@@ -285,7 +300,7 @@ impl WebviewWindow {
                 .get(&view)
                 .is_some_and(|w| w.generation == generation)
             {
-                ui.windows.remove(&view);
+                ui.close_window(view);
             }
             Ok(())
         })

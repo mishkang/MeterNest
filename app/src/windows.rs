@@ -181,6 +181,9 @@ pub fn closed(app: &AppHandle, view: View) {
     }
     if let Some(state) = app.core() {
         state.post_job(Box::new(|core| {
+            if let Some(login) = &core.codex_login_cancel {
+                let _ = login.send(true);
+            }
             core.settings.created = false;
             core.settings.loaded = false;
             core.settings.pending_navigate = None;

@@ -10,6 +10,7 @@
     <div class="brand"><span class="brand-icon" aria-hidden="true">M</span><div><strong>MeterNest</strong><span>偏好设置</span></div></div>
     <nav class="settings-tabs" role="tablist" aria-label="设置分类" aria-orientation="vertical">
       <button type="button" id="tab-general" role="tab" aria-selected="true" aria-controls="general-settings"><span class="nav-icon" aria-hidden="true">◫</span>显示与启动</button>
+      <button type="button" id="tab-codex-accounts" role="tab" tabindex="-1" aria-selected="false" aria-controls="codex-accounts-settings"><span class="nav-icon" aria-hidden="true">◎</span>Codex 账号</button>
       <button type="button" id="tab-network" role="tab" tabindex="-1" aria-selected="false" aria-controls="network-settings"><span class="nav-icon" aria-hidden="true">↻</span>刷新与网络</button>
       <button type="button" id="tab-automation" role="tab" tabindex="-1" aria-selected="false" aria-controls="automation-settings"><span class="nav-icon" aria-hidden="true">ϟ</span>自动任务</button>
       <button type="button" id="tab-about" class="about-tab" role="tab" tabindex="-1" aria-selected="false" aria-controls="about-settings"><span class="nav-icon" aria-hidden="true">ⓘ</span>关于</button>
@@ -51,6 +52,19 @@
             <p id="language-hint">适用于速览、设置、菜单、通知和错误提示。</p>
           </section>
         </div>
+        <div id="codex-accounts-settings" role="tabpanel" aria-labelledby="tab-codex-accounts" hidden>
+          <div class="group-heading"><h2 id="saved-accounts-label">已添加账号</h2><button type="button" id="add-codex-account">添加账号</button></div>
+          <section id="saved-codex-accounts" aria-labelledby="saved-accounts-label"></section>
+          <div id="detected-codex-section" hidden>
+            <h2 class="group-heading" id="detected-accounts-label">检测到的本机账号</h2>
+            <section id="detected-codex-accounts" aria-labelledby="detected-accounts-label"></section>
+          </div>
+          <div class="codex-account-status-row">
+            <p id="codex-account-status" class="section-note" role="status"></p>
+            <button type="button" id="cancel-codex-login" class="account-action" hidden>取消登录</button>
+          </div>
+          <button type="button" id="retry-codex-accounts" class="account-action" hidden>重新检测</button>
+        </div>
         <div id="network-settings" role="tabpanel" aria-labelledby="tab-network" hidden>
           <div class="group-heading"><h2 id="refresh-label">自动刷新间隔</h2><span class="group-note">最少 1 分钟</span></div>
           <section class="refresh-inputs" role="group" aria-labelledby="refresh-label">
@@ -68,7 +82,8 @@
             <p>支持 HTTP / HTTPS / SOCKS。WorkBuddy 始终独立直连。</p>
           </section>
         </div>
-        <div id="automation-settings" role="tabpanel" aria-labelledby="tab-automation" hidden>
+        <div id="codex-automation-settings" role="tabpanel" aria-labelledby="tab-codex-accounts" hidden>
+          <button id="back-to-codex-accounts" type="button" class="account-action">返回列表</button>
           <div class="group-heading"><h2>Codex 预热</h2><span class="group-note">默认关闭</span></div>
           <section class="automation-card">
             <div class="automation-row"><label class="setting-row"><span class="row-copy"><strong>Codex 操作通知</strong><small>通知手动和自动预热结果</small></span><input type="checkbox" id="codex-notify"></label></div>
@@ -85,6 +100,8 @@
             </div>
           </section>
           <p class="section-note">预热会发送极小请求，消耗少量额度，不会重置或增加额度。</p>
+        </div>
+        <div id="automation-settings" role="tabpanel" aria-labelledby="tab-automation" hidden>
           <div class="group-heading"><h2>WorkBuddy 签到</h2><span class="group-note">默认关闭</span></div>
           <section class="automation-card">
             <div class="automation-row"><label class="setting-row"><span class="row-copy"><strong>WorkBuddy 操作通知</strong><small>通知手动和自动签到结果</small></span><input type="checkbox" id="workbuddy-notify"></label></div>
@@ -112,5 +129,12 @@
   </div>
   
   
-<script type="module" src="../runtime/bootstrap.js"></script></body>
+  <div id="codex-account-confirm" class="codex-account-confirm" role="alertdialog" aria-modal="true" aria-labelledby="codex-account-confirm-text" hidden>
+    <section>
+      <strong id="codex-account-confirm-text"></strong>
+      <div><button type="button" id="codex-account-cancel" class="account-action">取消</button><button type="button" id="codex-account-accept" class="account-action">确定</button></div>
+    </section>
+  </div>
+<script type="module" src="../runtime/bootstrap.js"></script>
+</body>
 </html>

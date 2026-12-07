@@ -25,7 +25,7 @@ fn getuid() -> u32 {
 }
 
 /// codex-client.js readOwned: O_NOFOLLOW, ownership and permission checks.
-fn read_owned(path: &Path) -> Result<String, AppError> {
+pub(crate) fn read_owned(path: &Path) -> Result<String, AppError> {
     use std::os::unix::fs::OpenOptionsExt;
     use std::io::Read;
     let mut file = std::fs::File::options().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)?;
@@ -94,7 +94,7 @@ fn parse_base_url(raw: &str) -> Result<url::Url, AppError> {
     Ok(url)
 }
 
-/// codex-client.js credentials: file / keyring / auto auth storage.
+/// Read the active login using the same file or Keychain configuration as Codex.
 pub async fn read_credentials() -> Result<Credentials, AppError> {
     let root = codex_home();
     let mut mode = "file".to_string();
@@ -141,7 +141,11 @@ pub async fn read_credentials() -> Result<Credentials, AppError> {
         Some(value) => value,
         None => read_owned(&root.join("auth.json"))?,
     };
-    let auth: Value = serde_json::from_str(&raw).map_err(|_| action_error("AUTH_REQUIRED"))?;
+    credentials_from_json(&raw, true)
+}
+
+pub(crate) fn credentials_from_json(raw: &str, check_expiry: bool) -> Result<Credentials, AppError> {
+    let auth: Value = serde_json::from_str(raw).map_err(|_| action_error("AUTH_REQUIRED"))?;
     if let Some(auth_mode) = auth.get("auth_mode").and_then(Value::as_str) {
         if !auth_mode.is_empty() && auth_mode != "chatgpt" {
             return Err(action_error("AUTH_REQUIRED"));
@@ -171,7 +175,7 @@ pub async fn read_credentials() -> Result<Credentials, AppError> {
     }
     let expires = claims.get("exp").and_then(Value::as_f64);
     if let Some(exp) = expires {
-        if exp.is_finite() && exp * 1000.0 <= now_ms() as f64 + 5000.0 {
+        if check_expiry && exp.is_finite() && exp * 1000.0 <= now_ms() as f64 + 5000.0 {
             return Err(action_error("AUTH_EXPIRED"));
         }
     }
@@ -273,11 +277,22 @@ pub struct WarmupOutcome {
 /// codex-client.js warmup(): one fixed minimal text request via the
 /// Responses API; no tools, files or conversation history.
 pub async fn warmup(expected_account_key: &str, proxy: Option<&str>) -> Result<WarmupOutcome, AppError> {
-    let auth = read_credentials().await?;
+    warmup_at(expected_account_key, proxy, None).await
+}
+
+pub async fn warmup_at(expected_account_key: &str, proxy: Option<&str>, profile: Option<&crate::codex_accounts::AutomationProfile>) -> Result<WarmupOutcome, AppError> {
+    async fn credentials(profile: Option<&crate::codex_accounts::AutomationProfile>) -> Result<Credentials, AppError> {
+        if let Some(profile) = profile {
+            profile.check_inactive()?;
+            return credentials_from_json(&read_owned(&profile.path().join("auth.json"))?, true);
+        }
+        read_credentials().await
+    }
+    let auth = credentials(profile).await?;
     if auth.account_key != expected_account_key {
         return Err(action_error("SESSION_CHANGED"));
     }
-    let base = read_base_url()?;
+    let base = if profile.is_some() { parse_base_url(DEFAULT_BASE)? } else { read_base_url()? };
     let version = binary_version().await.ok_or_else(|| action_error("UNSUPPORTED_RUNTIME"))?;
     // Never send a loopback request, which can carry a token over HTTP, through a proxy.
     let proxy = if is_loopback(&base) { "" } else { proxy.unwrap_or_default() };
@@ -320,7 +335,7 @@ pub async fn warmup(expected_account_key: &str, proxy: Option<&str>) -> Result<W
             .cloned()
             .unwrap_or_default();
         let model = pick_model(&models).ok_or_else(|| action_error("CODEX_MODEL_UNAVAILABLE"))?;
-        let current = read_credentials().await?;
+        let current = credentials(profile).await?;
         if current.account_key != auth.account_key || current.revision != auth.revision {
             return Err(action_error("SESSION_CHANGED"));
         }

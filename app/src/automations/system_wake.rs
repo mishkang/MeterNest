@@ -127,19 +127,25 @@ pub fn snapshot(core: &Core) -> Value {
 }
 
 fn wake_enabled(core: &Core) -> bool {
-    let prefs = core.prefs();
-    let codex = crate::prefs::normalize_automation(prefs.get("automation").cloned().unwrap_or(Value::Null))["codex"].clone();
-    let window_supported = crate::automations::scheduler::codex_window_supported(core);
-    core.wake.available
-        && installed()
-        && prefs.get("enabledProviders").and_then(|p| p.get("codex")).and_then(Value::as_bool).unwrap_or(true)
-        && codex.get("wake").and_then(Value::as_bool).unwrap_or(false)
-        && ((window_supported && codex.get("onReset").and_then(Value::as_bool).unwrap_or(false))
-            || codex.get("daily").and_then(Value::as_bool).unwrap_or(false))
+    core.wake.available && installed() && core.prefs()["enabledProviders"]["codex"] != false
+}
+
+fn account_wake_plan(core: &Core, now: i64) -> Value {
+    let deadline = crate::automations::scheduler::next_wake_due(core);
+    // The deadline already comes only from an account which opted in to waking.
+    let preferences = json!({
+        "enabledProviders": core.prefs()["enabledProviders"],
+        "automation": {"codex": {"wake":true, "onReset":true}}
+    });
+    wake_plan(&preferences, deadline, now, std::process::id() as i32)
 }
 
 pub fn settling_deadline(core: &Core, now: i64) -> Option<i64> {
     core.wake.settle_until.filter(|at| *at > now)
+}
+
+pub fn quota_check_floor(core: &Core, now: i64) -> Option<i64> {
+    core.wake.settle_until.filter(|at| *at <= now)
 }
 
 pub fn waiting_for_scheduled_resume(core: &Core) -> bool {
@@ -207,9 +213,8 @@ pub fn sync(core: &mut Core) {
         return;
     }
     core.wake.guard_timer_gen += 1;
-    let deadline = crate::automations::scheduler::next_codex_due(core);
     let now = now_ms();
-    let mut plan = wake_plan(&core.prefs(), deadline, now, std::process::id() as i32);
+    let mut plan = account_wake_plan(core, now);
     if plan.get("enabled").and_then(Value::as_bool).unwrap_or(false) {
         let plan_deadline = plan.get("deadline").and_then(Value::as_i64).unwrap_or(0);
         if core.wake.planned_deadline == plan_deadline {
@@ -258,9 +263,7 @@ pub fn resume(core: &mut Core, resumed_at: i64) {
         return;
     }
     let sleep_plan = core.wake.sleep_plan.take();
-    let deadline = crate::automations::scheduler::next_codex_due(core);
-    let now = now_ms();
-    let plan = wake_plan(&core.prefs(), deadline, now, std::process::id() as i32);
+    let plan = account_wake_plan(core, now_ms());
     if wake_enabled(core) {
         core.wake.settle_until = sleep_plan.and_then(|(wake_at, task_at)| scheduled_resume_deadline(wake_at, task_at, resumed_at));
         let plan_deadline = plan.get("deadline").and_then(Value::as_i64).unwrap_or(0);

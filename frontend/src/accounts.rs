@@ -1,0 +1,332 @@
+use crate::dom::*;
+use crate::i18n::{message, tr};
+use serde_json::{json, Value};
+use std::cell::{Cell, RefCell};
+use wasm_bindgen::JsCast;
+use wasm_bindgen_futures::spawn_local;
+
+thread_local! {
+    static BUSY: Cell<bool> = const { Cell::new(false) };
+    static CONFIRM: RefCell<Option<(&'static str, String, Option<El>)>> = const { RefCell::new(None) };
+    static ANCHOR: RefCell<Option<El>> = const { RefCell::new(None) };
+}
+
+fn menu() -> El {
+    id("codex-account-menu")
+}
+
+pub fn close_menu(restore_focus: bool) {
+    hidden(&menu(), true);
+    if let Some(anchor) = ANCHOR.take() {
+        flag(&anchor, "aria-expanded", false);
+        if restore_focus {
+            focus(&anchor);
+        }
+    }
+}
+
+fn run(action: &str, account: &str) {
+    if BUSY.replace(true) {
+        return;
+    }
+    close_menu(false);
+    disabled(&id("add-codex-account"), true);
+    hidden(&id("retry-codex-accounts"), true);
+    let login = matches!(action, "add" | "relogin");
+    hidden(&id("cancel-codex-login"), !login);
+    disabled(&id("cancel-codex-login"), !login);
+    text("codex-account-status", match action {
+        "add" | "relogin" => tr!("请在浏览器中完成 Codex 登录…"),
+        "switch" => tr!("正在切换账号…"),
+        _ => tr!("正在检测本机 Codex 账号…"),
+    });
+    let action = action.to_owned();
+    let request = json!({"action":action,"id":account});
+    spawn_local(async move {
+        match invoke("meternest_codex_accounts", request).await {
+            Ok(state) if yes(&state["cancelled"]) => {
+                text("codex-account-status", tr!("已取消 Codex 登录。"));
+            }
+            Ok(state) => {
+                render(&state);
+                let status = match action.as_str() {
+                    "import" => tr!("账号已导入"),
+                    "switch" => tr!("账号已切换，可以打开 Codex。"),
+                    "add" | "relogin" => tr!("账号登录成功"),
+                    "remove" => tr!("账号已移除"),
+                    _ => String::new(),
+                };
+                text("codex-account-status", status);
+            }
+            Err(error) => {
+                if action != "list" {
+                    if let Ok(state) = invoke("meternest_codex_accounts", json!({"action":"list"})).await {
+                        render(&state);
+                    }
+                }
+                let error = error.as_string().or_else(|| prop(&error, "message").as_string());
+                text("codex-account-status", message(&error.unwrap_or_else(|| tr!("操作未完成，请重试"))));
+                hidden(&id("retry-codex-accounts"), false);
+            }
+        }
+        let restore_focus = document().active_element().is_some_and(|element| element.id() == "cancel-codex-login");
+        hidden(&id("cancel-codex-login"), true);
+        disabled(&id("add-codex-account"), false);
+        if restore_focus {
+            focus(&id("add-codex-account"));
+        }
+        BUSY.set(false);
+    });
+}
+
+fn cancel_login() {
+    let button = id("cancel-codex-login");
+    disabled(&button, true);
+    spawn_local(async move {
+        match invoke("meternest_codex_accounts", json!({"action":"cancel-login"})).await {
+            Ok(result) if yes(&result) && !button.hidden() => {
+                text("codex-account-status", tr!("正在取消登录…"));
+            }
+            Err(_) if !button.hidden() => {
+                disabled(&button, false);
+            }
+            _ => {}
+        }
+    });
+}
+
+pub fn refresh() {
+    run("list", "");
+}
+
+pub async fn load_for_layout() -> Value {
+    match invoke("meternest_codex_accounts", json!({"action":"layout"})).await {
+        Ok(state) => {
+            if !BUSY.get() && !id("codex-account-status").has_child_nodes() {
+                render(&state);
+            }
+            state["layoutTimes"].clone()
+        }
+        Err(_) => Value::Null,
+    }
+}
+
+fn button(class: &str, value: &str, action: &str, id: &str) -> El {
+    let button = el("button", class, value);
+    attr(&button, "type", "button");
+    attr(&button, "data-account-action", action);
+    attr(&button, "data-account-id", id);
+    button
+}
+
+fn render_quota(container: &El, quota: &Value) {
+    clear(container);
+    let windows = seq(&quota["windows"]);
+    let windows_row = el("div", "codex-account-quota-windows", "");
+    for window in windows {
+        let Some(percent) = window["remainingPercent"].as_f64() else { continue };
+        let percent = percent.clamp(0.0, 100.0);
+        let line = el("div", "codex-account-quota-line", "");
+        let track = el("span", "codex-account-quota-track", "");
+        let fill = el("span", "codex-account-quota-fill", "");
+        style(&fill, "width", &format!("{percent}%"));
+        class(&fill, "low", percent <= 15.0);
+        attr(&track, "aria-hidden", "true");
+        append(&track, &[fill]);
+        append(&line, &[
+            el("span", "", crate::panel::duration(&window["windowDurationMins"])),
+            track,
+            el("strong", "codex-account-quota-percent", tr!("{0}% 剩余", percent)),
+        ]);
+        append(&windows_row, &[line]);
+    }
+    if windows_row.has_child_nodes() {
+        append(container, &[windows_row]);
+    }
+    if let Some(count) = quota["resetCredits"].as_i64() {
+        append(container, &[el("span", "", tr!("可用重置次数：{0}", count))]);
+    }
+    if let Some(sampled) = quota["sampledAt"].as_f64().filter(|_| !windows.is_empty() || quota["resetCredits"].is_number()) {
+        if get_attr(container, "data-active") != "true" || yes(&quota["cached"]) {
+            let date = crate::i18n::date_format(sampled, &[("month", "numeric"), ("day", "numeric"), ("hour", "2-digit"), ("minute", "2-digit")]);
+            append(container, &[el("span", "", tr!("上次读取：{0}", date))]);
+        }
+    }
+    hidden(container, !container.has_child_nodes());
+}
+
+fn row(account: &Value, pending: bool) -> El {
+    let email = str_val(&account["email"]);
+    let account_id = str_val(&account["id"]);
+    let active = yes(&account["active"]);
+    let lapsed = yes(&account["needsLogin"]);
+    let row = el("div", "setting-row codex-account-row", "");
+    let avatar = el("span", "codex-account-icon", email.chars().next()
+        .map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "C".into()));
+    attr(&avatar, "aria-hidden", "true");
+    let title = el("div", "codex-account-name", "");
+    append(&title, &[el("strong", "", email)]);
+    if active {
+        append(&title, &[el("span", "codex-account-state", tr!("当前登录"))]);
+    }
+    if lapsed {
+        append(&title, &[el("span", "codex-account-state codex-account-expired", tr!("需重新登录"))]);
+    }
+    let copy = el("div", "row-copy", "");
+    append(&copy, &[title]);
+    let metadata = el("div", "codex-account-meta", "");
+    let plan = str_val(&account["plan"]);
+    if !plan.is_empty() {
+        append(&metadata, &[el("span", "", plan)]);
+    }
+    if let Some(until) = account["subscriptionUntil"].as_f64().filter(|date| *date > js_sys::Date::now()) {
+        let date = crate::i18n::date_format(until, &[("timeZone", "Asia/Shanghai"), ("month", "long"), ("day", "numeric")]);
+        append(&metadata, &[el("span", "", tr!("套餐有效期至 {0}", date))]);
+    }
+    if metadata.has_child_nodes() {
+        append(&copy, &[metadata]);
+    }
+    let quota = el("div", "codex-account-quota", "");
+    attr(&quota, "data-quota-account", account_id);
+    flag(&quota, "data-active", active);
+    render_quota(&quota, &account["quota"]);
+    append(&copy, &[quota]);
+    append(&row, &[avatar, copy]);
+    if pending {
+        append(&row, &[button("account-action", &tr!("导入"), "import", account_id)]);
+    } else {
+        let more = button("account-more", "⋯", "menu", account_id);
+        attr(&more, "aria-label", tr!("账号操作"));
+        attr(&more, "aria-expanded", "false");
+        flag(&more, "data-active", active);
+        flag(&more, "data-lapsed", lapsed);
+        append(&row, &[more]);
+    }
+    row
+}
+
+fn render(state: &Value) {
+    for (key, target, pending) in [
+        ("accounts", "saved-codex-accounts", false),
+        ("detected", "detected-codex-accounts", true),
+    ] {
+        let section = id(target);
+        clear(&section);
+        let accounts = state[key].as_array().map(Vec::as_slice).unwrap_or_default();
+        if pending {
+            hidden(&id("detected-codex-section"), accounts.is_empty());
+        } else if accounts.is_empty() {
+            append(&section, &[el("p", "codex-account-empty", tr!("尚未添加 Codex 账号"))]);
+        }
+        for account in accounts {
+            append(&section, &[row(account, pending)]);
+        }
+    }
+}
+
+fn open_menu(anchor: El, account: &str) {
+    let was_open = get_attr(&anchor, "aria-expanded") == "true";
+    close_menu(false);
+    if was_open {
+        return;
+    }
+    let menu = menu();
+    clear(&menu);
+    let active = get_attr(&anchor, "data-active") == "true";
+    let lapsed = get_attr(&anchor, "data-lapsed") == "true";
+    if lapsed {
+        append(&menu, &[button("", &tr!("重新登录"), "relogin", account)]);
+    } else if !active {
+        append(&menu, &[button("", &tr!("切换账号"), "switch", account)]);
+    }
+    append(&menu, &[button("", &tr!("自动任务"), "automation", account)]);
+    if !active {
+        append(&menu, &[button("account-remove", &tr!("移除账号"), "remove", account)]);
+    }
+    let Some(first) = menu.first_element_child() else { return };
+    hidden(&menu, false);
+    flag(&anchor, "aria-expanded", true);
+    let rect = anchor.get_bounding_client_rect();
+    let height = menu.offset_height() as f64;
+    let limit = window().inner_height().ok().and_then(|value| value.as_f64()).unwrap_or_default();
+    let top = if rect.bottom() + height + 5.0 <= limit { rect.bottom() + 5.0 } else { rect.top() - height - 5.0 };
+    style(&menu, "top", &format!("{}px", top.max(0.0)));
+    style(&menu, "left", &format!("{}px", (rect.right() - menu.offset_width() as f64).max(0.0)));
+    focus(&first.unchecked_into());
+    ANCHOR.replace(Some(anchor));
+}
+
+fn confirm(action: &'static str, id_value: String, prompt: String) {
+    let anchor = ANCHOR.with_borrow(Clone::clone);
+    close_menu(false);
+    CONFIRM.replace(Some((action, id_value, anchor)));
+    text("codex-account-confirm-text", prompt);
+    hidden(&id("codex-account-confirm"), false);
+    focus(&id("codex-account-cancel"));
+}
+
+fn close_confirm(accept: bool) {
+    hidden(&id("codex-account-confirm"), true);
+    if let Some((action, account, anchor)) = CONFIRM.take() {
+        if accept {
+            run(action, &account);
+        } else if let Some(anchor) = anchor {
+            focus(&anchor);
+        }
+    }
+}
+
+pub fn start() {
+    let popup = el("div", "codex-account-menu", "");
+    attr(&popup, "id", "codex-account-menu");
+    hidden(&popup, true);
+    append(&body(), &[popup]);
+    listen("meternest-codex-account-quota", |event| {
+        for element in all("[data-quota-account]") {
+            if get_attr(&element, "data-quota-account") == str_val(&event["id"]) {
+                render_quota(&element, &event["quota"]);
+            }
+        }
+    });
+    click(&id("add-codex-account"), || run("add", ""));
+    click(&id("cancel-codex-login"), cancel_login);
+    click(&id("retry-codex-accounts"), refresh);
+    click(&id("codex-account-cancel"), || close_confirm(false));
+    click(&id("codex-account-accept"), || close_confirm(true));
+    on(&document(), "click", |event| {
+        let target = event_target(&event).and_then(|node| node.dyn_into::<web_sys::Element>().ok());
+        let action = target.and_then(|element| element.closest("[data-account-action]").ok().flatten());
+        let Some(action) = action else {
+            close_menu(false);
+            return;
+        };
+        let action: El = action.unchecked_into();
+        let id = get_attr(&action, "data-account-id");
+        let operation = get_attr(&action, "data-account-action");
+        if BUSY.get() && !matches!(operation.as_str(), "menu" | "automation") {
+            return;
+        }
+        match operation.as_str() {
+            "menu" => open_menu(action, &id),
+            "switch" => confirm("switch", id, tr!("将本机 Codex 切换到所选账号？")),
+            "remove" => confirm("remove", id, tr!("从 MeterNest 移除此账号？")),
+            "automation" => crate::settings::open_account_automation(id),
+            "import" => run("import", &id),
+            "relogin" => run("relogin", &id),
+            _ => {}
+        }
+    });
+    on(&document(), "keydown", |event| {
+        if key(&event) == "Escape" {
+            if CONFIRM.with_borrow(Option::is_some) {
+                event.prevent_default();
+                close_confirm(false);
+            } else if !menu().hidden() {
+                event.prevent_default();
+                close_menu(true);
+            }
+        }
+    });
+    on(&query(".settings-sections"), "scroll", |_| close_menu(false));
+    on(&window(), "resize", |_| close_menu(false));
+}

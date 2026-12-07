@@ -76,7 +76,7 @@ fn date(value: &Value, compact: bool) -> String {
     i18n::date_format(time, &options)
 }
 
-fn duration(value: &Value) -> String {
+pub(crate) fn duration(value: &Value) -> String {
     let m = number(value);
     if m == 0.0 {
         return tr!("额度窗口");

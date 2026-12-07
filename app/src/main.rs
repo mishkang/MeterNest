@@ -3,6 +3,7 @@ compile_error!("MeterNest supports macOS only");
 
 mod automations;
 mod bridge;
+mod codex_accounts;
 mod constants;
 mod core;
 mod error;
@@ -255,6 +256,8 @@ fn build_core(
             pending_navigate: None,
         },
         ready: false,
+        codex_switching: false,
+        codex_login_cancel: None,
         packaged,
     };
     (core, rx)

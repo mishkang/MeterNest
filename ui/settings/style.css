@@ -30,3 +30,44 @@ input[type=checkbox]{appearance:none;flex-shrink:0;position:relative;width:29px;
 .settings-tabs .nav-icon{flex-shrink:0}
 
 .mode-options-up{top:auto;bottom:calc(100% + 6px)}
+
+#settings:has(#codex-accounts-settings:not([hidden])) .settings-sections{overflow-y:auto}
+#add-codex-account,.account-action,.account-more{flex-shrink:0;font-size:11px;border-radius:6px;min-height:27px;padding:0 10px}
+#add-codex-account{background:var(--accent);color:var(--card)}
+.account-action{background:var(--tint);color:var(--accent)}
+#retry-codex-accounts{margin:8px 2px 0}
+.codex-account-status-row{display:flex;align-items:center;gap:10px}
+#cancel-codex-login{margin-top:8px}
+.account-more{width:27px;padding:0;background:var(--input);border:1px solid var(--line);color:var(--muted);font-size:14px}
+.account-more[aria-expanded=true]{background:var(--tint);color:var(--accent)}
+.codex-account-row{min-height:68px;justify-content:flex-start;gap:10px;cursor:default}
+.codex-account-row .row-copy{flex:1}
+.codex-account-row .row-copy strong{font-weight:600;overflow-wrap:anywhere}
+.codex-account-name{display:flex;align-items:center;flex-wrap:wrap;gap:3px 7px}
+.codex-account-icon{display:grid;place-items:center;width:31px;height:31px;flex-shrink:0;border-radius:8px;background:var(--tint);color:var(--accent);font-weight:650}
+.codex-account-state{background:var(--tint);color:var(--accent);padding:2px 5px;font-size:9px;border-radius:4px;white-space:nowrap}
+.codex-account-expired{background:#fbefdc;color:#855600}
+.codex-account-empty{padding:12px 15px}
+.codex-account-menu{position:fixed;z-index:20;min-width:136px;display:grid;gap:2px;padding:4px;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 5px 15px #1a31552a}
+.codex-account-menu button{background:transparent;border-radius:5px;text-align:left;padding:7px 8px;font-size:11px}
+.codex-account-menu button:hover,.codex-account-menu button:focus-visible{outline:none;background:var(--tint);color:var(--accent)}
+.codex-account-menu .account-remove{color:#bd4f4f;border-top:1px solid var(--line);border-radius:0 0 5px 5px;margin-top:2px}
+@media(prefers-color-scheme:dark){.codex-account-expired{background:#45391e;color:#f8d083}.codex-account-menu .account-remove{color:#f19a9a}}
+
+.codex-account-confirm{position:fixed;inset:0;z-index:25;background:#17233355;display:grid;place-items:center}
+.codex-account-confirm section{width:min(330px,calc(100% - 32px));padding:18px;box-shadow:0 8px 30px #14223b33}
+.codex-account-confirm section>div{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+#codex-account-accept{color:var(--card);background:var(--accent)}
+
+.codex-account-meta,.codex-account-quota,.codex-account-quota-line{display:flex;align-items:center;flex-wrap:wrap;gap:3px 9px;font-size:10px;color:var(--muted)}
+.codex-account-meta{margin-top:3px}
+.codex-account-quota{margin-top:6px}
+.codex-account-quota-windows{display:flex;align-items:center;gap:6px 14px;width:100%;flex-wrap:wrap}
+.codex-account-quota-line{flex-wrap:nowrap;white-space:nowrap;gap:7px}
+.codex-account-quota-track{width:44px;height:4px;border-radius:4px;background:var(--tint);overflow:hidden}
+.codex-account-quota-fill{display:block;height:100%;border-radius:inherit;background:var(--accent)}
+.codex-account-quota-fill.low{background:#c38429}
+.codex-account-quota-line .codex-account-quota-percent{font-size:10px;font-weight:600;color:var(--text)}
+
+#settings:has(#codex-automation-settings:not([hidden])) .settings-sections{overflow-y:auto}
+#back-to-codex-accounts{margin-bottom:12px}

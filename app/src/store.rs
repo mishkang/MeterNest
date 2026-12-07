@@ -68,7 +68,7 @@ impl Store {
         Self::open_at(directory.join("MeterNest/meternest.json"))
     }
 
-    fn open_at(path: PathBuf) -> Result<Store, AppError> {
+    pub(crate) fn open_at(path: PathBuf) -> Result<Store, AppError> {
         let data = match std::fs::read(&path) {
             Ok(body) => match serde_json::from_slice::<Value>(&body) {
                 Ok(value) if value.is_object() => value,
@@ -85,6 +85,10 @@ impl Store {
             Err(error) => return Err(error.into()),
         };
         Ok(Store { path, data })
+    }
+
+    pub(crate) fn codex_accounts_path(&self) -> PathBuf {
+        self.path.with_extension("codex-accounts.json")
     }
 
     pub fn get(&self, key: &str) -> Value {

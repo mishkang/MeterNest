@@ -1,6 +1,6 @@
 [package]
 name = "meternest"
-version = "0.9.3"
+version = "0.9.4"
 description = "MeterNest · Codex 与 WorkBuddy 菜单栏额度仪表"
 authors = ["MeterNest"]
 license = "UNLICENSED"
@@ -54,6 +54,7 @@ objc2-app-kit = { version = "0.3", features = [
   "NSColor",
   "NSApplication",
   "NSWorkspace",
+  "NSRunningApplication",
   "NSEvent",
   "NSImage",
   "NSBitmapImageRep",

@@ -1,0 +1,205 @@
+use super::*;
+use crate::automations::action_error;
+
+type ReadResult = Result<(Value, Option<local_client::CodexSession>), AppError>;
+type Reply = Box<dyn FnOnce(&mut Core, Result<Value, AppError>) + Send>;
+
+struct Request {
+    account: Option<String>,
+    since: Option<i64>,
+    reply: Reply,
+}
+
+pub(super) struct Flight {
+    epoch: u64,
+    proxy: String,
+    started_at: i64,
+    requests: Vec<Request>,
+    deferred: Vec<Request>,
+}
+
+pub(crate) fn check(
+    core: &mut Core,
+    account: String,
+    since: i64,
+    reply: impl FnOnce(&mut Core, Result<Value, AppError>) + Send + 'static,
+) {
+    enqueue(core, Request { account: Some(account), since: Some(since), reply: Box::new(reply) });
+}
+
+pub(super) fn refresh(core: &mut Core) {
+    enqueue(core, Request { account: None, since: None, reply: Box::new(|core, _| {
+        finish_pending_part(core, "codex", None);
+    }) });
+}
+
+fn fresh_sample(account: &Value, since: i64) -> bool {
+    account["quotaSample"]["startedAt"].as_i64().is_some_and(|at| at >= since)
+}
+
+fn enqueue(core: &mut Core, request: Request) {
+    let proxy = core.proxy_url();
+    let epoch = epoch_of(core, "codex");
+    if !valid_request(core, "codex", epoch) || core.codex_switching {
+        (request.reply)(core, Err(action_error("SESSION_CHANGED")));
+        return;
+    }
+    // Always join an in-flight refresh first. Its result may already meet the deadline.
+    if let Some(flight) = core.monitor.codex_flight.as_mut() {
+        if flight.epoch == epoch && flight.proxy == proxy {
+            flight.requests.push(request);
+        } else {
+            flight.deferred.push(request);
+        }
+        return;
+    }
+    if request.since.is_some_and(|since| fresh_sample(&core.monitor.state["account"], since))
+        && core.monitor.state["accountError"] == ""
+        && core.monitor.state["account"]["status"] == "ready"
+        && core.monitor.codex_sample_proxy.as_deref() == Some(proxy.as_str())
+        && core.monitor.codex_quota_session.as_ref().is_some_and(|session| {
+            request.account.as_deref() == Some(session.account_key.as_str())
+        })
+    {
+        let cached = core.monitor.state["account"].clone();
+        (request.reply)(core, Ok(cached));
+        return;
+    }
+    core.monitor.codex_flight = Some(Flight {
+        epoch, proxy: proxy.clone(), started_at: now_ms(), requests: vec![request], deferred: Vec::new(),
+    });
+    core.monitor.state["accountLoading"] = json!(true);
+    let handle = core.handle.clone();
+    handle.clone().spawn_task(async move {
+        let result = read_with_retry(&proxy).await;
+        handle.post_job(Box::new(move |core| complete(core, result)));
+    });
+}
+
+fn complete(core: &mut Core, result: ReadResult) {
+    let Some(flight) = core.monitor.codex_flight.take() else { return };
+    let valid = valid_request(core, "codex", flight.epoch) && !core.codex_switching
+        && core.proxy_url() == flight.proxy;
+    // Requests queued after a settings change belong to the new connection.
+    let mut refresh_after_change = false;
+    let mut followups = flight.deferred;
+    core.monitor.state["accountLoading"] = json!(false);
+    if valid {
+        apply_result(core, &result, flight.proxy);
+    }
+    for request in flight.requests {
+        if !valid {
+            refresh_after_change |= request.account.is_none();
+            (request.reply)(core, Err(action_error("SESSION_CHANGED")));
+            continue;
+        }
+        if let Some(result) = result_for(&request, &result, flight.started_at) {
+            (request.reply)(core, result);
+        } else {
+            followups.push(request);
+        }
+    }
+    for request in followups {
+        enqueue(core, request);
+    }
+    if refresh_after_change && !core.codex_switching {
+        refresh_provider(core, "codex", false);
+    }
+    publish(core);
+    schedule_refresh(core);
+}
+
+fn result_for(request: &Request, result: &ReadResult, flight_started_at: i64) -> Option<Result<Value, AppError>> {
+    match result {
+        Ok((_, session)) if request.account.as_ref().is_some_and(|id| {
+            session.as_ref().is_none_or(|session| &session.account_key != id)
+        }) => Some(Err(action_error("SESSION_CHANGED"))),
+        Ok((quota, _)) if request.since.is_some_and(|since| !fresh_sample(quota, since)) => None,
+        Ok((quota, _)) => Some(Ok(quota.clone())),
+        Err(error) if request.account.as_ref().zip(error.account_identity.as_ref()).is_some_and(|(id, actual)| id != actual) => {
+            Some(Err(action_error("SESSION_CHANGED")))
+        }
+        Err(_) if request.since.is_some_and(|since| flight_started_at < since) => None,
+        Err(error) => Some(Err(error.clone())),
+    }
+}
+
+fn apply_result(core: &mut Core, result: &ReadResult, proxy: String) {
+    let sampled_at = now_ms();
+    let retry = result.as_ref().err().is_some_and(|error| error.code == "SESSION_CHANGED");
+    let interval = interval_of(core, "codex");
+    core.monitor.last_refresh_at.insert("codex".into(), Some(sampled_at));
+    core.monitor.next_refresh_at.insert("codex".into(), Some(sampled_at.saturating_add(if retry { 1_000 } else { interval })));
+    match result {
+        Ok((account, session)) => {
+            if account["status"] == "unavailable" {
+                let id = session.as_ref().map(|session| session.account_key.as_str());
+                crate::codex_accounts::quota::log_failure(
+                    &mut core.store, id, "poll", crate::codex_accounts::quota::unavailable_result(account),
+                );
+            }
+            core.monitor.codex_quota_session = session.clone()
+                .filter(|_| matches!(account["status"].as_str(), Some("ready" | "unavailable")));
+            core.monitor.codex_sample_proxy = Some(proxy);
+            core.monitor.state["account"] = account.clone();
+            core.monitor.state["accountError"] = json!("");
+            core.monitor.state["updatedAt"] = json!(to_iso(sampled_at));
+            if let Some(session) = &core.monitor.codex_quota_session {
+                let id = session.account_key.clone();
+                if account["status"] == "ready" {
+                    crate::codex_accounts::quota::remember_and_publish(core, &id, account, sampled_at);
+                }
+            }
+        }
+        Err(error) => {
+            crate::codex_accounts::quota::log_failure(
+                &mut core.store, error.account_identity.as_deref(), "poll",
+                crate::codex_accounts::quota::failure_result(error),
+            );
+            let cached = core.monitor.can_keep_codex_quota(error);
+            if !cached {
+                core.monitor.clear_codex_quota();
+            }
+            let message = local_client::codex_failure_message(error);
+            core.monitor.state["accountError"] = json!(if cached {
+                format!("{message} 显示上次成功结果，当前额度尚未确认。")
+            } else { message });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sample_started_before_deadline_is_not_used_for_the_due_task() {
+        assert!(!fresh_sample(&json!({"quotaSample":{"startedAt":99,"completedAt":101}}), 100));
+        assert!(fresh_sample(&json!({"quotaSample":{"startedAt":100,"completedAt":101}}), 100));
+        assert!(!fresh_sample(&Value::Null, 100));
+    }
+
+    #[test]
+    fn refresh_and_warmup_share_a_fresh_read_and_reject_other_accounts() {
+        let refresh = Request { account: None, since: None, reply: Box::new(|_, _| {}) };
+        let warmup = Request { account: Some("second".into()), since: Some(100), reply: Box::new(|_, _| {}) };
+        let session = local_client::CodexSession { account_key: "second".into(), revision: "revision".into() };
+        let quota = |started_at| json!({"quotaSample":{"startedAt":started_at,"completedAt":101}});
+        let prior = Ok((quota(99), Some(session.clone())));
+        assert_eq!(result_for(&refresh, &prior, 99).unwrap().unwrap(), quota(99));
+        assert!(result_for(&warmup, &prior, 99).is_none());
+
+        let current = Ok((quota(100), Some(session)));
+        assert_eq!(result_for(&refresh, &current, 100).unwrap().unwrap(),
+                   result_for(&warmup, &current, 100).unwrap().unwrap());
+        let wrong_account = Ok((quota(100), Some(local_client::CodexSession {
+            account_key: "first".into(), revision: "revision".into(),
+        })));
+        assert_eq!(result_for(&warmup, &wrong_account, 100).unwrap().unwrap_err().code, "SESSION_CHANGED");
+
+        let failed = Err(action_error("NETWORK_ERROR"));
+        assert!(result_for(&warmup, &failed, 99).is_none());
+        assert_eq!(result_for(&warmup, &failed, 100).unwrap().unwrap_err().code, "NETWORK_ERROR");
+    }
+
+}

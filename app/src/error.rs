@@ -8,17 +8,18 @@ pub struct AppError {
     pub message: String,
     pub status: Option<i64>,
     pub account_identity: Option<String>,
+    pub quota_diagnostic: Option<serde_json::Value>,
 }
 
 impl AppError {
     pub fn new(code: &str, message: &str) -> Self {
-        Self { code: code.to_string(), message: message.to_string(), status: None, account_identity: None }
+        Self { code: code.to_string(), message: message.to_string(), status: None, account_identity: None, quota_diagnostic: None }
     }
     pub fn with_status(code: &str, message: &str, status: i64) -> Self {
         Self { status: Some(status), ..Self::new(code, message) }
     }
     pub fn message(message: impl Into<String>) -> Self {
-        Self { code: String::new(), message: message.into(), status: None, account_identity: None }
+        Self { code: String::new(), message: message.into(), status: None, account_identity: None, quota_diagnostic: None }
     }
 }
 

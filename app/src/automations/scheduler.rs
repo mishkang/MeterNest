@@ -1,3 +1,5 @@
+pub mod accounts;
+
 use crate::automations::{action_error, normalize_code, safe_message};
 use crate::core::Core;
 use crate::error::AppError;
@@ -140,6 +142,7 @@ fn is_idle_window(window: Option<&Value>, time: i64) -> bool {
 }
 
 pub struct Scheduler {
+    background: accounts::Background,
     pub disposed: bool,
     pub started: bool,
     pub startup_due: i64,
@@ -178,6 +181,7 @@ impl Scheduler {
         }
         let epochs = HashMap::from([("codex".to_string(), 0), ("workbuddy".to_string(), 0)]);
         Scheduler {
+            background: accounts::Background::default(),
             disposed: false,
             started: false,
             startup_due: 0,
@@ -257,10 +261,17 @@ impl Scheduler {
 }
 
 fn config(core: &Core) -> Value {
-    crate::prefs::normalize_automation(core.scheduler.preferences.get("automation").cloned().unwrap_or(Value::Null))
+    let mut config = crate::prefs::normalize_automation(core.scheduler.preferences.get("automation").cloned().unwrap_or(Value::Null));
+    if let Some(id) = accounts::native_id(core) {
+        config["codex"] = accounts::preferences(core, id);
+    }
+    config
 }
 
 fn scheduler_enabled(core: &Core, provider: &str) -> bool {
+    if provider == "codex" && core.codex_switching {
+        return false;
+    }
     crate::prefs::normalize_enabled_providers(core.scheduler.preferences.get("enabledProviders").cloned().unwrap_or_default())
         .get(provider)
         .and_then(Value::as_bool)
@@ -328,6 +339,7 @@ fn publish(core: &mut Core) {
     if core.settings.created {
         if let Some(window) = core.app.get_webview_window("settings") {
             let _ = window.emit("meternest-automation-updated", &payload);
+            accounts::publish_accounts(core, &window);
         }
     }
 }
@@ -391,6 +403,7 @@ fn record(core: &Core, provider: &str, key: &str) -> Value {
         "idleDue": raw.get("idleDue").and_then(Value::as_str).unwrap_or("").to_string(),
         "trigger": raw.get("trigger").and_then(Value::as_str).unwrap_or("").to_string(),
         "lastStartedAt": number(&raw, "lastStartedAt"),
+        "backgroundAttempts": raw.get("backgroundAttempts").cloned().unwrap_or_else(|| json!({})),
         "attemptKey": raw.get("attemptKey").and_then(Value::as_str).unwrap_or("").to_string(),
         "day": raw.get("day").and_then(Value::as_str).unwrap_or("").to_string(),
         "outcome": outcome.to_string(),
@@ -419,7 +432,18 @@ fn save(core: &mut Core, provider: &str, key: &str, value: Value) -> Result<(), 
         (entry_key == key, last.max(started))
     };
     entries.sort_by(|a, b| recency(b).cmp(&recency(a)));
-    entries.truncate(32);
+    let configured = core.store.get("codexAccountAutomation");
+    let mut remaining = 32;
+    entries.retain(|(id, _)| {
+        if provider == "codex" && configured.get(id).is_some() {
+            return true;
+        }
+        if remaining == 0 {
+            return false;
+        }
+        remaining -= 1;
+        true
+    });
     let rebuilt: Map<String, Value> = entries.into_iter().map(|(k, v)| (k, v.clone())).collect();
     next[provider] = Value::Object(rebuilt);
     core.store.set("automationHistory", next.clone()).map_err(|_| action_error("STATE_WRITE_FAILED"))?;
@@ -462,6 +486,7 @@ fn clear_codex_state(scheduler: &mut Scheduler) {
 }
 
 fn select_codex_account(core: &mut Core, key: &str) -> bool {
+    accounts::migrate(core, key);
     let changed = core.scheduler.select_codex_account(key);
     if changed {
         let mut history = record(core, "codex", key);
@@ -477,10 +502,28 @@ fn select_codex_account(core: &mut Core, key: &str) -> bool {
     changed
 }
 
+pub fn on_native_login_change(core: &mut Core, id: Option<&str>) {
+    if let Some(id) = id {
+        select_codex_account(core, id);
+    } else {
+        core.scheduler.display_keys.remove("codex");
+        core.scheduler.known_keys.remove("codex");
+        core.scheduler.codex_ready_account = None;
+        core.scheduler.codex_ready_scan = false;
+        core.scheduler.codex_checked_windows.clear();
+        clear_codex_state(&mut core.scheduler);
+    }
+    core.scheduler.codex_window_support = json!({"supported":true});
+    publish(core);
+}
+
 fn due_codex_keys(core: &Core, r: &Value, time: i64) -> Vec<String> {
-    let config = config(core);
+    due_codex_keys_for(&config(core)["codex"], codex_window_supported(core), r, time)
+}
+
+fn due_codex_keys_for(config: &Value, supported: bool, r: &Value, time: i64) -> Vec<String> {
     let mut keys: Vec<String> = Vec::new();
-    if codex_window_supported(core) && config["codex"]["onReset"].as_bool().unwrap_or(false) {
+    if supported && config["onReset"].as_bool().unwrap_or(false) {
         if let Some(idle_due) = r.get("idleDue").and_then(Value::as_str) {
             if !idle_due.is_empty() {
                 keys.push(idle_due.to_string());
@@ -503,8 +546,8 @@ fn due_codex_keys(core: &Core, r: &Value, time: i64) -> Vec<String> {
             keys.push(format!("weekly:{}", weekly_end));
         }
     }
-    if config["codex"]["daily"].as_bool().unwrap_or(false) {
-        if let Some(times) = config["codex"]["times"].as_array() {
+    if config["daily"].as_bool().unwrap_or(false) {
+        if let Some(times) = config["times"].as_array() {
             for clock in times.iter().filter_map(Value::as_str) {
                 if let Some(slot) = local_slot(time, clock) {
                     if time >= slot && time - slot <= 3600000 {
@@ -586,28 +629,33 @@ fn codex_reset_due(history: &Value, window: &Value, now: i64) -> i64 {
     history["resetDue"].as_i64().unwrap_or(0)
 }
 
-fn observe(core: &mut Core, key: &str, account: &Value) -> Value {
-    let window = window_of(account);
-    let weekly = weekly_window_of(account);
-    let mut r = record(core, "codex", key);
-    let time = now_ms();
-    let before = serde_json::to_string(&r).unwrap_or_default();
+fn apply_observed_windows(
+    r: &mut Value,
+    window: Option<&Value>,
+    weekly: Option<&Value>,
+    time: i64,
+    track_conversation: bool,
+) {
+    // An unavailable sample cannot replace the last known recovery time.
+    if window.is_none() && weekly.is_none() {
+        return;
+    }
     let next_recovery = nearest_recovery_at(
-        window.as_ref().and_then(|window| window["end"].as_i64()),
-        weekly.as_ref().and_then(|window| window["end"].as_i64()),
+        window.and_then(|window| window["end"].as_i64()),
+        weekly.and_then(|window| window["end"].as_i64()),
         time,
     );
-    if let Some(window) = &window {
-        if !core.scheduler.busy.get("codex").copied().unwrap_or(false) {
-            observe_conversation_window(&mut r, window, time, next_recovery);
+    if let Some(window) = window {
+        if track_conversation {
+            observe_conversation_window(r, window, time, next_recovery);
         }
         let window_end = window.get("end").and_then(Value::as_i64).unwrap_or(0);
-        let due = codex_reset_due(&r, window, time);
+        let due = codex_reset_due(r, window, time);
         r["windowEnd"] = json!(window_end);
         r["resetDue"] = json!(due);
         r["recoveryAt"] = json!(if window_end > time { window_end } else { 0 });
     }
-    if let Some(weekly) = &weekly {
+    if let Some(weekly) = weekly {
         let weekly_end = weekly.get("end").and_then(Value::as_i64).unwrap_or(0);
         let existing_keys: Vec<String> = r
             .get("keys")
@@ -623,10 +671,17 @@ fn observe(core: &mut Core, key: &str, account: &Value) -> Value {
         }
         r["weeklyWindowEnd"] = json!(weekly_end);
     }
-    if r["nextQuotaRecoveryAt"].is_null() {
-        r["nextQuotaRecoveryAt"] = json!(next_recovery);
-    }
-    if before != serde_json::to_string(&r).unwrap_or_default() {
+    r["nextQuotaRecoveryAt"] = json!(next_recovery);
+}
+
+fn observe(core: &mut Core, key: &str, account: &Value) -> Value {
+    let window = window_of(account);
+    let weekly = weekly_window_of(account);
+    let mut r = record(core, "codex", key);
+    let before = r.clone();
+    let track_conversation = !core.scheduler.busy.get("codex").copied().unwrap_or(false);
+    apply_observed_windows(&mut r, window.as_ref(), weekly.as_ref(), now_ms(), track_conversation);
+    if before != r {
         let _ = save(core, "codex", key, r.clone());
     }
     r
@@ -658,7 +713,12 @@ fn quota_error_record(core: &mut Core, provider: &str, epoch: u64, key: &str, ke
     }
     let manual = core.scheduler.busy_manual.get(provider).copied().unwrap_or(false);
     if valid(core, provider, epoch, manual) {
-        notify_action(core, provider, manual, safe_message(&error.code));
+        let retrying_codex = provider == "codex" && !manual
+            && !matches!(error.code.as_str(), "CODEX_UNCERTAIN" | "STATE_WRITE_FAILED")
+            && failed["attempts"].as_i64().unwrap_or(0) < 3;
+        if !retrying_codex {
+            notify_action(core, provider, manual, quota_failure_message(&error.code, manual));
+        }
         if error.code == "STATE_WRITE_FAILED" {
             failed["outcome"] = json!("error");
         }
@@ -668,9 +728,23 @@ fn quota_error_record(core: &mut Core, provider: &str, epoch: u64, key: &str, ke
     perform_end(core, provider);
 }
 
+fn quota_failure_message(code: &str, manual: bool) -> String {
+    if !manual && code == "CODEX_QUOTA_UNAVAILABLE" {
+        "额度查询连续失败，未发送预热请求。".to_owned()
+    } else {
+        safe_message(code)
+    }
+}
+
 fn notify_action(core: &Core, provider: &str, manual: bool, message: String) {
     if !config(core)[provider]["notify"].as_bool().unwrap_or(false) {
         return;
+    }
+    if provider == "codex" {
+        if let Some(id) = accounts::native_id(core) {
+            notify_codex_account(core, id, manual, message);
+            return;
+        }
     }
     let title = match (provider, manual) {
         ("codex", true) => "Codex 手动预热",
@@ -686,6 +760,19 @@ fn notify_action(core: &Core, provider: &str, manual: bool, message: String) {
             crate::i18n::text(language, &message).to_string(),
         );
     }
+}
+
+fn notify_codex_account(core: &Core, id: &str, manual: bool, message: String) {
+    if !core.packaged || accounts::preferences(core, id)["notify"] != true {
+        return;
+    }
+    let language = crate::i18n::resolve(&core.prefs());
+    let title = crate::i18n::text(language, if manual { "Codex 手动预热" } else { "Codex 自动预热" });
+    let email = crate::codex_accounts::saved_accounts(core.store.codex_accounts_path()).ok()
+        .and_then(|rows| rows.as_array()?.iter().find(|row| row["id"] == id)?.get("email")?.as_str().map(str::to_owned));
+    let body = crate::i18n::text(language, &message);
+    let body = email.map_or_else(|| body.to_string(), |email| format!("{email} · {body}"));
+    crate::macos::notifications::show(&core.app, title, body);
 }
 
 fn perform_end(core: &mut Core, provider: &str) {
@@ -806,26 +893,55 @@ fn finish_cached_warmup(core: &mut Core, key: &str, keys: &[String], manual: boo
     let last_at = record["lastAt"].as_i64().unwrap_or(0);
     finish_state(core, "codex", &record, last_at);
     core.scheduler.state["codex"]["message"] = json!("当前窗口已完成预热");
-    notify_action(core, "codex", manual, "当前窗口已完成预热".to_string());
+    if manual {
+        notify_action(core, "codex", true, "当前窗口已完成预热".to_string());
+    }
+}
+
+fn log_native_quota_failure(core: &mut Core, id: &str, manual: bool, result: Value) {
+    crate::codex_accounts::quota::log_failure(
+        &mut core.store, Some(id), if manual { "manual" } else { "scheduled" }, result,
+    );
+}
+
+fn quota_check_since(core: &Core, keys: &[String], manual: bool) -> i64 {
+    let now = now_ms();
+    if manual {
+        return now;
+    }
+    let fresh_since = now.saturating_sub(crate::monitor::interval_of(core, "codex"));
+    let wake_since = crate::automations::system_wake::quota_check_floor(core, now).unwrap_or(0);
+    quota_trigger_time(keys, now).unwrap_or(0).max(fresh_since).max(wake_since)
+}
+
+fn quota_trigger_time(keys: &[String], now: i64) -> Option<i64> {
+    keys.iter().filter_map(|key| {
+        let (kind, value) = key.split_once(':')?;
+        match kind {
+            "reset" | "weekly" => value.parse().ok(),
+            "time" => {
+                let (_, clock) = value.split_once(' ')?;
+                let slot = local_slot(now, clock)?;
+                (slot_key(slot) == value).then_some(slot)
+            }
+            _ => None,
+        }
+    }).max()
 }
 
 fn spawn_codex_phase(core: &mut Core, epoch: u64, key: String, keys: Vec<String>, manual: bool, previous: Value) {
-    let handle = core.handle.clone();
-    let proxy = core.proxy_url();
-    handle.clone().spawn_task(async move {
-        let result = crate::monitor::local_client::read_codex_for_account(&proxy, &key).await;
-        handle.post_job(Box::new(move |core: &mut Core| {
-            if !valid(core, "codex", epoch, manual) {
-                // No request was sent. Release this reservation without replacing newer quota observations.
-                let _ = release_codex_reservation(core, &key, &previous);
-                perform_end(core, "codex");
-                return;
-            }
-            match result {
-                Ok(quota) => codex_after_quota(core, epoch, key, keys, manual, quota, previous),
-                Err(error) => quota_error_record(core, "codex", epoch, &key, &keys, error),
-            }
-        }));
+    let since = quota_check_since(core, &keys, manual);
+    crate::monitor::codex_quota::check(core, key.clone(), since, move |core, result| {
+        if !valid(core, "codex", epoch, manual) {
+            // No request was sent. Release this reservation without replacing newer quota observations.
+            let _ = release_codex_reservation(core, &key, &previous);
+            perform_end(core, "codex");
+            return;
+        }
+        match result {
+            Ok(quota) => codex_after_quota(core, epoch, key, keys, manual, quota, previous),
+            Err(error) => quota_error_record(core, "codex", epoch, &key, &keys, error),
+        }
     });
 }
 
@@ -999,6 +1115,7 @@ fn codex_after_quota(core: &mut Core, epoch: u64, key: String, keys: Vec<String>
         }
         Ok(CodexWarmupDecision::Send) => {}
         Err(error) => {
+            log_native_quota_failure(core, &key, manual, crate::codex_accounts::quota::unavailable_result(&quota));
             quota_error_record(core, "codex", epoch, &key, &keys, error);
             return;
         }
@@ -1048,38 +1165,33 @@ fn codex_after_quota(core: &mut Core, epoch: u64, key: String, keys: Vec<String>
                         return;
                     }
                     // A completed response is not proof the quota window started.
-                    let handle = core.handle.clone();
-                    let proxy = core.proxy_url();
                     let key_after = key.clone();
-                    handle.clone().spawn_task(async move {
-                        let read = crate::monitor::local_client::read_codex_for_account(&proxy, &key_after).await;
-                        handle.post_job(Box::new(move |core: &mut Core| {
-                            match read {
-                                Ok(after) if valid(core, "codex", epoch, manual) => {
-                                    let mut confirmed = false;
-                                    let recovery = {
-                                        let window = window_of(&after);
-                                        match &window {
-                                            Some(window) => {
-                                                let end = window.get("end").and_then(Value::as_i64).unwrap_or(0);
-                                                let used = window.get("used").and_then(Value::as_f64).unwrap_or(0.0);
-                                                confirmed = end > now_ms() && used > 0.0;
-                                                if end > now_ms() { end } else { 0 }
-                                            }
-                                            None => 0,
+                    crate::monitor::codex_quota::check(core, key.clone(), now_ms(), move |core, read| {
+                        match read {
+                            Ok(after) if valid(core, "codex", epoch, manual) => {
+                                let mut confirmed = false;
+                                let recovery = {
+                                    let window = window_of(&after);
+                                    match &window {
+                                        Some(window) => {
+                                            let end = window.get("end").and_then(Value::as_i64).unwrap_or(0);
+                                            let used = window.get("used").and_then(Value::as_f64).unwrap_or(0.0);
+                                            confirmed = end > now_ms() && used > 0.0;
+                                            if end > now_ms() { end } else { 0 }
                                         }
-                                    };
-                                    observe(core, &key_after, &after);
-                                    result["recoveryAt"] = json!(recovery);
-                                    result["nextQuotaRecoveryAt"] = json!(next_quota_recovery_at(&after, now_ms()));
-                                    result["outcome"] = json!(if confirmed { "confirmed" } else { "sent" });
-                                    codex_complete(core, epoch, key_after, keys, manual, result);
-                                }
-                                _ => {
-                                    codex_complete(core, epoch, key, keys, manual, result);
-                                }
+                                        None => 0,
+                                    }
+                                };
+                                observe(core, &key_after, &after);
+                                result["recoveryAt"] = json!(recovery);
+                                result["nextQuotaRecoveryAt"] = json!(next_quota_recovery_at(&after, now_ms()));
+                                result["outcome"] = json!(if confirmed { "confirmed" } else { "sent" });
+                                codex_complete(core, epoch, key_after, keys, manual, result);
                             }
-                        }));
+                            _ => {
+                                codex_complete(core, epoch, key, keys, manual, result);
+                            }
+                        }
                     });
                 }
                 Err(error) => {
@@ -1129,12 +1241,10 @@ fn codex_complete(core: &mut Core, epoch: u64, key: String, keys: Vec<String>, m
             Some("skipped") => "当前窗口已开始，已跳过预热",
             _ => "预热处理完成",
         };
-        notify_action(core, "codex", manual, message.to_string());
+        if manual || r["outcome"] != "skipped" {
+            notify_action(core, "codex", manual, message.to_string());
+        }
         finish_state(core, "codex", &r, last_at);
-        let handle = core.handle.clone();
-        handle.post_job(Box::new(move |core: &mut Core| {
-            crate::monitor::refresh_source(core, "codex");
-        }));
     }
     perform_end(core, "codex");
 }
@@ -1212,7 +1322,11 @@ fn spawn_workbuddy_checkin(core: &mut Core, epoch: u64, key: String, keys: Vec<S
 
 /// scheduler.js scan(p, manual).
 pub fn scan(core: &mut Core, provider: &str, manual: bool) {
-    if core.scheduler.disposed {
+    scan_target(core, provider, manual, None);
+}
+
+fn scan_target(core: &mut Core, provider: &str, manual: bool, target: Option<String>) {
+    if core.scheduler.disposed || provider == "codex" && core.scheduler.background.running.is_some() {
         return;
     }
     if core.scheduler.state[provider]["checking"].as_bool().unwrap_or(false) {
@@ -1248,6 +1362,11 @@ pub fn scan(core: &mut Core, provider: &str, manual: bool) {
         };
         handle.post_job(Box::new(move |core: &mut Core| {
             core.scheduler.state[provider_owned.as_str()]["checking"] = json!(false);
+            let identity = identity.and_then(|(key, stamp)| {
+                if target.as_ref().is_some_and(|target| *target != key) {
+                    Err(action_error("SESSION_CHANGED"))
+                } else { Ok((key, stamp)) }
+            });
             match identity {
                 Ok((account_key, stamp)) if valid(core, &provider_owned, epoch, manual) => {
                     if provider_owned == "workbuddy" {
@@ -1292,20 +1411,14 @@ fn scan_with_key(core: &mut Core, provider: &str, account_key: String, session_r
     {
         // Read the returning or newly discovered account's quota before deciding.
         core.scheduler.state["codex"]["checking"] = json!(true);
-        let handle = core.handle.clone();
-        let proxy = core.proxy_url();
-        let key = account_key.clone();
-        let prior = r.clone();
-        handle.clone().spawn_task(async move {
-            let read = crate::monitor::local_client::read_codex_for_account(&proxy, &key).await;
-            handle.post_job(Box::new(move |core: &mut Core| {
-                core.scheduler.state["codex"]["checking"] = json!(false);
-                if let Ok(quota) = read {
-                    codex_startup_scan(core, epoch, key, quota, manual, prior);
-                }
-                publish(core);
-                arm(core);
-            }));
+        let since = quota_check_since(core, &due_codex_keys(core, &r, now_ms()), false);
+        crate::monitor::codex_quota::check(core, account_key.clone(), since, move |core, read| {
+            core.scheduler.state["codex"]["checking"] = json!(false);
+            if let Ok(quota) = read {
+                codex_startup_scan(core, epoch, account_key, quota, manual, r);
+            }
+            publish(core);
+            arm(core);
         });
         return;
     }
@@ -1582,6 +1695,7 @@ pub fn tick(core: &mut Core) {
         core.scheduler.last_scan_at.insert("codex".into(), time);
         scan(core, "codex", false);
     }
+    accounts::tick_background(core, time);
     let last_workbuddy_scan = core.scheduler.last_scan_at.get("workbuddy").copied().unwrap_or(0);
     if time - last_workbuddy_scan >= 5 * 60_000 && workbuddy_scan_due(core, time) {
         core.scheduler.last_scan_at.insert("workbuddy".into(), time);
@@ -1593,7 +1707,13 @@ pub fn tick(core: &mut Core) {
     arm(core);
 }
 
-pub fn next_codex_due(core: &Core) -> Option<i64> {
+pub fn next_wake_due(core: &Core) -> Option<i64> {
+    let native = config(core)["codex"]["wake"].as_bool().unwrap_or(false)
+        .then(|| next_codex_due(core)).flatten();
+    native.into_iter().chain(accounts::background_deadline(core, now_ms(), true)).min()
+}
+
+fn next_codex_due(core: &Core) -> Option<i64> {
     if core.scheduler.disposed || !scheduler_enabled(core, "codex") || !automatic(core, "codex") {
         return None;
     }
@@ -1648,7 +1768,8 @@ fn record_const(core: &Core, provider: &str, key: &str) -> Value {
         "weeklyResetDue": number("weeklyResetDue"),
         "recoveryAt": number("recoveryAt"),
         "idleDue": raw.get("idleDue").and_then(Value::as_str).unwrap_or("").to_string(),
-        "warmupAt": number("warmupAt")
+        "warmupAt": number("warmupAt"),
+        "lastStartedAt": number("lastStartedAt")
     })
 }
 
@@ -1681,7 +1802,7 @@ fn workbuddy_scan_due(core: &Core, time: i64) -> bool {
 }
 
 fn codex_scan_plan(core: &Core, time: i64) -> Option<(i64, Vec<String>)> {
-    if !scan_available(core, "codex") || crate::automations::system_wake::waiting_for_scheduled_resume(core) {
+    if core.scheduler.background.running.is_some() || !scan_available(core, "codex") || crate::automations::system_wake::waiting_for_scheduled_resume(core) {
         return None;
     }
     let scan_at = |windows: &[String]| {
@@ -1715,9 +1836,12 @@ pub fn arm(core: &mut Core) {
     if core.scheduler.startup_due > time {
         deadlines.push(core.scheduler.startup_due);
     }
-    if let Some(codex_due) = next_codex_due(core) {
-        deadlines.push(codex_due);
+    if core.scheduler.background.running.is_none() {
+        if let Some(codex_due) = next_codex_due(core) {
+            deadlines.push(codex_due);
+        }
     }
+    deadlines.extend(accounts::background_deadline(core, time, false));
     if let Some((at, _)) = codex_scan_plan(core, time) {
         deadlines.push(at);
     }
@@ -1741,7 +1865,7 @@ pub fn update_settings(core: &mut Core) {
     core.scheduler.preferences = core.prefs();
     for provider in ["codex", "workbuddy"] {
         let was = crate::prefs::normalize_automation(before.get("automation").cloned().unwrap_or(Value::Null));
-        let now = config(core);
+        let now = crate::prefs::normalize_automation(core.scheduler.preferences["automation"].clone());
         let changed = serde_json::to_string(&was.get(provider)).unwrap_or_default() != serde_json::to_string(&now.get(provider)).unwrap_or_default();
         let busy_manual = core.scheduler.busy_manual.get(provider).copied().unwrap_or(false);
         if !scheduler_enabled(core, provider) || changed && !busy_manual {
@@ -1840,6 +1964,7 @@ fn restore_codex_history(core: &mut Core) {
                     finish_state(core, "codex", &history, last);
                 }
                 publish(core);
+                tick(core);
             }
         }));
     });
@@ -1992,6 +2117,32 @@ mod tests {
         observe_conversation_window(&mut history, &json!({ "end": end, "used": 1 }), third + 1, None);
         assert_eq!(history["previousWarmupCompletedAt"], second);
         assert_eq!(history["warmupCompletedAt"], third);
+    }
+
+    #[test]
+    fn reset_card_updates_recovery_without_rotating_warmup_times() {
+        let now = 20 * DAY;
+        let mut history = json!({
+            "previousWarmupCompletedAt": now - 6 * DAY,
+            "warmupCompletedAt": now - 5 * DAY,
+            "weeklyWindowEnd": now + 2 * DAY,
+            "nextQuotaRecoveryAt": now + 2 * DAY,
+        });
+        let new_end = now + 7 * DAY;
+        let weekly = json!({ "end": new_end, "used": 0 });
+        apply_observed_windows(&mut history, None, Some(&weekly), now, true);
+        assert_eq!(history["nextQuotaRecoveryAt"], new_end);
+        assert_eq!(history["weeklyWindowEnd"], new_end);
+        assert_eq!(history["previousWarmupCompletedAt"], now - 6 * DAY);
+        assert_eq!(history["warmupCompletedAt"], now - 5 * DAY);
+
+        apply_observed_windows(&mut history, None, None, now, true);
+        assert_eq!(history["nextQuotaRecoveryAt"], new_end);
+
+        let five_hour = json!({ "end": now + FIVE_HOURS_MS, "used": 0 });
+        apply_observed_windows(&mut history, Some(&five_hour), Some(&weekly), now, true);
+        assert_eq!(history["nextQuotaRecoveryAt"], now + FIVE_HOURS_MS);
+        assert_eq!(history["warmupCompletedAt"], now - 5 * DAY);
     }
 
     #[test]

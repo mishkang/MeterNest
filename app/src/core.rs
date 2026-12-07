@@ -50,6 +50,8 @@ pub struct Core {
     pub wake: SystemWake,
     pub settings: SettingsState,
     pub ready: bool,
+    pub codex_switching: bool,
+    pub codex_login_cancel: Option<tokio::sync::watch::Sender<bool>>,
     pub packaged: bool,
 }
 

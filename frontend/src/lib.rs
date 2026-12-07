@@ -1,3 +1,4 @@
+mod accounts;
 mod dom;
 mod i18n;
 mod models;

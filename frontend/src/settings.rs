@@ -15,11 +15,16 @@ const INTERVALS: [(&str, &str); 4] = [
     ("feed", "codex"),
     ("models", "workbuddy"),
 ];
-const PAGES: [(&str, &str, &str); 4] = [
+const PAGES: [(&str, &str, &str); 5] = [
     (
         "general",
         "显示与启动",
         "选择你关心的内容，让菜单栏保持简洁。",
+    ),
+    (
+        "codex-accounts",
+        "Codex 账号",
+        "切换本机 Codex 的登录账号。MeterNest 显示当前登录账号的额度。",
     ),
     (
         "network",
@@ -29,7 +34,7 @@ const PAGES: [(&str, &str, &str); 4] = [
     (
         "automation",
         "自动任务",
-        "预热与签到，交给 MeterNest 按时处理。",
+        "管理 WorkBuddy 每日签到。",
     ),
     ("about", "关于", "Codex 与 WorkBuddy 的菜单栏额度助手。"),
 ];
@@ -47,6 +52,9 @@ struct Settings {
     action: Value,
     wake: Value,
     busy: bool,
+    account: Option<String>,
+    account_loaded: bool,
+    generation: u32,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -56,6 +64,9 @@ impl Default for Settings {
             action: json!({}),
             wake: json!({}),
             busy: false,
+            account: None,
+            account_loaded: false,
+            generation: 0,
         }
     }
 }
@@ -249,7 +260,16 @@ fn select_tab(name: &str) {
     let Some((_, title, summary)) = pages().find(|(page, _, _)| *page == name) else {
         return;
     };
-    SETTINGS.with_borrow_mut(|settings| settings.page = name.into());
+    let from_account = SETTINGS.with_borrow_mut(|settings| {
+        settings.page = name.into();
+        settings.generation = settings.generation.wrapping_add(1);
+        settings.account.take().is_some()
+    });
+    hidden(&id("codex-automation-settings"), true);
+    if from_account {
+        text("status", tr!("修改后保存生效"));
+        disabled(&id("save"), false);
+    }
     LANGUAGE.close(false);
     NETWORK.close(false);
     for (page, _, _) in pages() {
@@ -259,13 +279,17 @@ fn select_tab(name: &str) {
         tab.set_tab_index(if selected { 0 } else { -1 });
         hidden(&id(&format!("{page}-settings")), !selected);
     }
-    hidden(&query(".actions"), name == "about");
+    hidden(&query(".actions"), matches!(name, "about" | "codex-accounts"));
+    crate::accounts::close_menu(false);
+    if name == "codex-accounts" {
+        crate::accounts::refresh();
+    }
     text("page-title", tr!(title));
     text("page-description", tr!(summary));
     if name == "automation" {
         spawn_local(async move {
             if let Ok(state) = invoke("meternest_automation_state", json!({})).await {
-                SETTINGS.with_borrow_mut(|settings| settings.render_actions(state));
+                SETTINGS.with_borrow_mut(|settings| settings.render_global_actions(state));
             }
         });
     }
@@ -433,7 +457,7 @@ fn time_values() -> Option<Vec<String>> {
         .collect()
 }
 
-fn automation_draft() -> Result<Value, String> {
+fn codex_draft() -> Result<Value, String> {
     let times = time_values().ok_or_else(|| tr!("请填写完整的小时和分钟。"))?;
     let daily = is_checked("codex-daily");
     if times.iter().any(|time| {
@@ -446,9 +470,8 @@ fn automation_draft() -> Result<Value, String> {
         return Err(tr!("请填写有效、不重复的时间；每日定时至少保留一个时间。"));
     }
     Ok(json!({
-        "codex":{"notify":is_checked("codex-notify"),"wake":is_checked("codex-wake"),
-            "onReset":is_checked("codex-reset"),"daily":daily,"times":times},
-        "workbuddy":{"notify":is_checked("workbuddy-notify"),"daily":is_checked("workbuddy-daily")}
+        "notify":is_checked("codex-notify"),"wake":is_checked("codex-wake"),
+        "onReset":is_checked("codex-reset"),"daily":daily,"times":times
     }))
 }
 
@@ -491,33 +514,10 @@ impl Settings {
 
     fn render_automation(&mut self, state: &Value) {
         self.saved_sources = state["enabledProviders"].clone();
-        let automation = &state["automation"];
-        let codex = &automation["codex"];
-        for (name, value) in [
-            ("codex-notify", yes(&codex["notify"])),
-            ("workbuddy-notify", yes(&automation["workbuddy"]["notify"])),
-            ("codex-wake", yes(&codex["wake"])),
-            (
-                "codex-reset",
-                yes(&codex["onReset"])
-                    && option_on(&state["automationState"]["codex"]["windowSupported"]),
-            ),
-            ("codex-daily", yes(&codex["daily"])),
-            ("workbuddy-daily", yes(&automation["workbuddy"]["daily"])),
-        ] {
-            set_check(name, value);
-        }
+        let workbuddy = &state["automation"]["workbuddy"];
+        set_check("workbuddy-notify", yes(&workbuddy["notify"]));
+        set_check("workbuddy-daily", yes(&workbuddy["daily"]));
         self.render_wake(state["wakeState"].clone());
-        clear(&id("warmup-times"));
-        if automation.is_null() {
-            for time in ["06:00", "11:02", "16:05"] {
-                add_time(time);
-            }
-        } else {
-            for time in seq(&codex["times"]) {
-                add_time(str_val(time));
-            }
-        }
         self.render_actions(
             state
                 .get("automationState")
@@ -557,6 +557,13 @@ impl Settings {
                     || (p == "codex" && yes(&self.action[p]["checking"])),
             );
         }
+    }
+
+    fn render_global_actions(&mut self, mut value: Value) {
+        if self.account.is_some() {
+            value["codex"] = self.action["codex"].clone();
+        }
+        self.render_actions(value);
     }
 
     fn render_actions(&mut self, value: Value) {
@@ -700,6 +707,17 @@ fn outcome_label(outcome: &str) -> &'static str {
 }
 
 fn save() {
+    let account = SETTINGS.with_borrow(|settings| settings.account.clone());
+    if let Some(account) = account {
+        if !SETTINGS.with_borrow(|settings| settings.account_loaded) {
+            return;
+        }
+        match codex_draft() {
+            Ok(draft) => account_action(account, "save", draft),
+            Err(message) => text("status", message),
+        }
+        return;
+    }
     let mut refresh = serde_json::Map::new();
     for (name, _) in INTERVALS {
         let input = id(&format!("refresh-{name}"));
@@ -718,14 +736,10 @@ fn save() {
         };
         refresh.insert(name.into(), n.into());
     }
-    let automation = match automation_draft() {
-        Ok(draft) => draft,
-        Err(error) => {
-            text("status", error);
-            select_tab("automation");
-            return;
-        }
-    };
+    let automation = json!({
+        "codex": {"daily":false,"onReset":false,"times":[]},
+        "workbuddy":{"notify":is_checked("workbuddy-notify"),"daily":is_checked("workbuddy-daily")}
+    });
     disabled(&id("save"), true);
     text("status", tr!("正在保存…"));
     let request = json!({
@@ -765,8 +779,86 @@ fn save() {
     });
 }
 
+pub fn open_account_automation(account: String) {
+    crate::accounts::close_menu(false);
+    SETTINGS.with_borrow_mut(|settings| {
+        settings.generation = settings.generation.wrapping_add(1);
+        settings.account = Some(account.clone());
+        settings.account_loaded = false;
+    });
+    hidden(&id("codex-accounts-settings"), true);
+    hidden(&id("codex-automation-settings"), false);
+    hidden(&query(".actions"), false);
+    text("page-title", tr!("Codex 预热"));
+    text("page-description", "");
+    focus(&id("back-to-codex-accounts"));
+    account_action(account, "read", Value::Null);
+}
+
+fn account_action(account: String, action: &'static str, draft: Value) {
+    let generation = SETTINGS.with_borrow(|settings| settings.generation);
+    if action == "read" {
+        hidden(&query("#codex-automation-settings .automation-card"), true);
+    }
+    if action == "run" {
+        disabled(&id("run-codex"), true);
+        text("codex-action-status", tr!("正在检查…"));
+    } else {
+        disabled(&id("save"), true);
+        text("status", tr!(if action == "save" { "正在保存…" } else { "正在检查…" }));
+    }
+    spawn_local(async move {
+        let result: Result<_, JsValue> = async {
+            let denied = action == "save" && yes(&draft["notify"])
+                && !yes(&invoke("meternest_notification_authorize", json!({})).await?);
+            let result = invoke("meternest_account_automation", json!({
+                "id": account, "action": action, "value": draft
+            })).await?;
+            Ok((result, denied))
+        }.await;
+        SETTINGS.with_borrow_mut(|settings| {
+            if generation != settings.generation || settings.account.as_deref() != Some(account.as_str()) {
+                return;
+            }
+            match result {
+                Ok((result, denied)) => {
+                    settings.account_loaded = true;
+                    text("page-description", str_val(&result["email"]));
+                    if action != "run" {
+                        let config = &result["config"];
+                        for (id, field) in [("codex-notify","notify"),("codex-wake","wake"),
+                            ("codex-reset","onReset"),("codex-daily","daily")] {
+                            set_check(id, yes(&config[field]));
+                        }
+                        clear(&id("warmup-times"));
+                        for time in seq(&config["times"]) {
+                            add_time(str_val(time));
+                        }
+                        hidden(&query("#codex-automation-settings .automation-card"), false);
+                        disabled(&id("save"), false);
+                        text("status", tr!(if action == "read" { "修改后保存生效" }
+                            else if denied { "已保存，请在系统设置中允许 MeterNest 通知" }
+                            else { "已保存，设置已生效" }));
+                    }
+                    let mut actions = settings.action.clone();
+                    actions["codex"] = result["state"].clone();
+                    actions["wake"] = result["wake"].clone();
+                    settings.render_actions(actions);
+                }
+                Err(failure) => {
+                    text(if action == "run" { "codex-action-status" } else { "status" }, error(&failure));
+                    if action == "run" {
+                        settings.sync_automation();
+                    } else if action == "save" {
+                        disabled(&id("save"), false);
+                    }
+                }
+            }
+        });
+    });
+}
+
 fn preferred_height() -> f64 {
-    let page = id("automation-settings");
     let actions = query(".actions");
     let was_hidden = actions.hidden();
     hidden(&actions, false);
@@ -775,13 +867,24 @@ fn preferred_height() -> f64 {
             + numeric_style(el, "margin-top")
             + numeric_style(el, "margin-bottom")
     };
-    let page_was_hidden = page.hidden();
-    let zoom = page.style().get_property_value("zoom").unwrap_or_default();
-    hidden(&page, false);
-    style(&page, "zoom", "1");
-    let mut height = outer(&page);
-    hidden(&page, page_was_hidden);
-    style(&page, "zoom", &zoom);
+    // Measure each panel in the same layout before the native window is revealed.
+    let panels = children(&query(".settings-sections"), "[role=tabpanel]");
+    let original: Vec<_> = panels.iter().map(|page| page.hidden()).collect();
+    for page in &panels {
+        hidden(page, true);
+    }
+    let mut height: f64 = 0.0;
+    for page in &panels {
+        let zoom = page.style().get_property_value("zoom").unwrap_or_default();
+        hidden(page, false);
+        style(page, "zoom", "1");
+        height = height.max(outer(page));
+        hidden(page, true);
+        style(page, "zoom", &zoom);
+    }
+    for (page, was_hidden) in panels.iter().zip(original) {
+        hidden(page, was_hidden);
+    }
     for el in [query(".settings-main"), query(".settings-sections")] {
         height += numeric_style(&el, "padding-top") + numeric_style(&el, "padding-bottom");
     }
@@ -811,6 +914,9 @@ fn observe_size() {
                 - numeric_style(&section, "padding-bottom");
             let content =
                 (page.scroll_height() as f64).max(page.get_bounding_client_rect().height());
+            if page.id() == "codex-accounts-settings" || page.id() == "codex-automation-settings" {
+                return;
+            }
             if available > 0.0 && content > available {
                 style(&page, "zoom", &(available / content).to_string());
             }
@@ -830,6 +936,20 @@ fn observe_size() {
 }
 
 pub fn start() {
+    crate::accounts::start();
+    click(&id("back-to-codex-accounts"), || {
+        select_tab("codex-accounts");
+        focus(&id("tab-codex-accounts"));
+    });
+    listen("meternest-account-automation-updated", |value| {
+        SETTINGS.with_borrow_mut(|settings| {
+            if settings.account_loaded && settings.account.as_deref() == value["id"].as_str() {
+                let mut actions = settings.action.clone();
+                actions["codex"] = value["state"].clone();
+                settings.render_actions(actions);
+            }
+        });
+    });
     LANGUAGE.init();
     NETWORK.init();
     for (page, _, _) in pages() {
@@ -936,6 +1056,12 @@ pub fn start() {
     });
     for provider in SOURCES {
         click(&id(&format!("run-{provider}")), move || {
+            if provider == "codex" {
+                if let Some(account) = SETTINGS.with_borrow(|settings| settings.account.clone()) {
+                    account_action(account, "run", Value::Null);
+                }
+                return;
+            }
             SETTINGS.with_borrow_mut(|settings| {
                 let mut snapshot = settings.action.clone();
                 let flag = if provider == "codex" { "checking" } else { "running" };
@@ -957,17 +1083,27 @@ pub fn start() {
         });
     }
     listen("meternest-automation-updated", |value| {
-        SETTINGS.with_borrow_mut(|settings| settings.render_actions(value))
+        SETTINGS.with_borrow_mut(|settings| settings.render_global_actions(value))
     });
     listen("meternest-settings-navigate", |value| {
         select_tab(str_val(&value))
     });
+    for time in ["06:00", "11:02", "16:05"] {
+        add_time(time);
+    }
     observe_size();
     spawn_local(async move {
         match invoke("meternest_settings_read", json!({})).await {
             Ok(state) => {
                 render(&state);
-                let height = preferred_height();
+                let times = crate::accounts::load_for_layout().await;
+                if seq(&times).len() > 3 {
+                    clear(&id("warmup-times"));
+                    for time in seq(&times) {
+                        add_time(str_val(time));
+                    }
+                }
+                let height = preferred_height().min(1200.0);
                 let _ = invoke("meternest_settings_fit", json!({"height":height})).await;
             }
             Err(_) => text("status", tr!("读取设置失败，请关闭后重试")),
