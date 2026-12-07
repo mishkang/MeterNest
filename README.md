@@ -4,6 +4,24 @@
 
 MeterNest 用来查看本机 Codex 账号的剩余额度，以及 WorkBuddy 的积分和模型倍率。MeterNest 常驻 macOS 菜单栏。点击 M 图标可打开额度速览。
 
+## 安装与使用
+
+适用于 **Apple 芯片（arm64）** 的 Mac，最低支持 **macOS 13.0 Ventura**。
+
+使用 Homebrew 安装，或从 [GitHub Releases](https://github.com/mishkang/MeterNest/releases/latest) 下载 macOS ARM64 DMG。
+
+```sh
+brew install --cask mishkang/tap/meternest
+```
+
+手动安装步骤如下。
+
+1. 打开下载的 `MeterNest_<版本>_aarch64.dmg`。
+2. 将 `MeterNest.app` 拖入「应用程序」，再从「应用程序」启动。
+3. 安装完成后，在 Finder 中推出安装镜像。
+
+MeterNest 启动后常驻菜单栏。点击 M 图标打开额度速览，再次点击或按 Esc 收起。右键图标可以刷新数据、进入设置或退出应用。关闭设置窗口后，MeterNest 继续在后台运行。
+
 ## 界面预览
 
 预览中的账号、额度、积分、公开动态和任务记录均为测试数据。
@@ -22,34 +40,17 @@ MeterNest 用来查看本机 Codex 账号的剩余额度，以及 WorkBuddy 的�
 
 ### 设置窗口
 
-| 显示与启动 | Codex 账号 | 添加、导入和切换 Codex 账号。每个账号的「⋯ → 自动任务」可单独配置预热、系统唤醒和通知。 |
-| 刷新与网络 |
+| Codex 账号 | Codex 预热 |
+| --- | --- |
+| <a href="docs/previews/codex-accounts.png"><img src="docs/previews/codex-accounts.png" width="350" alt="Codex 模拟账号列表、额度和本机账号导入入口"></a> | <a href="docs/previews/codex-automation.png"><img src="docs/previews/codex-automation.png" width="350" alt="从账号菜单打开的独立 Codex 预热设置"></a> |
+
+| 显示与启动 | 刷新与网络 |
 | --- | --- |
 | <a href="docs/previews/display-startup.png"><img src="docs/previews/display-startup.png" width="350" alt="显示来源、菜单栏、登录启动和界面语言设置"></a> | <a href="docs/previews/refresh-network.png"><img src="docs/previews/refresh-network.png" width="350" alt="刷新间隔及代理设置"></a> |
 
-| 自动任务 | 关于 |
+| 自动任务 · WorkBuddy 签到 | 关于 |
 | --- | --- |
-| <a href="docs/previews/automation.png"><img src="docs/previews/automation.png" width="350" alt="Codex 预热、WorkBuddy 签到及系统通知设置"></a> | <a href="docs/previews/about.png"><img src="docs/previews/about.png" width="350" alt="MeterNest 关于页面与版本信息"></a> |
-
-## 安装与使用
-
-### macOS
-
-当前 DMG 面向 **Apple 芯片（arm64）**，声明的最低系统版本为 **macOS 13.0（Ventura）**。安装包的 `Info.plist` 和主程序的部署目标均为 13.0。
-
-使用 Homebrew 安装，或从 [GitHub Releases](https://github.com/mishkang/MeterNest/releases/latest) 下载 macOS ARM64 DMG。
-
-```sh
-brew install --cask mishkang/tap/meternest
-```
-
-手动安装步骤如下。
-
-1. 打开下载的 `MeterNest_<版本>_aarch64.dmg`。
-2. 将 `MeterNest.app` 拖入「应用程序」，再从「应用程序」启动。
-3. 安装完成后，在 Finder 中推出安装镜像。
-
-MeterNest 启动后常驻菜单栏。点击 M 图标打开额度速览，再次点击或按 Esc 收起。右键图标可以刷新数据、进入设置或退出应用。关闭设置窗口后，MeterNest 继续在后台运行。
+| <a href="docs/previews/automation.png"><img src="docs/previews/automation.png" width="350" alt="WorkBuddy 签到通知、每日自动签到和手动签到"></a> | <a href="docs/previews/about.png"><img src="docs/previews/about.png" width="350" alt="MeterNest 关于页面与版本信息"></a> |
 
 ## 额度速览
 
@@ -68,6 +69,7 @@ Codex 查询需要本机已安装并登录 Codex 客户端或 CLI。macOS 上的
 | 页面 | 主要选项 |
 | --- | --- |
 | 显示与启动 | Codex 与 WorkBuddy 默认都显示，至少保留一个。可独立控制公开动态和 WorkBuddy 积分与模型明细。登录时启动和图标旁数值默认关闭。 |
+| Codex 账号 | 添加、导入和切换账号。通过「⋯ → 自动任务」分别设置预热、系统唤醒和通知。 |
 | 刷新与网络 | 默认每 1 分钟刷新 Codex 额度，每 5 分钟刷新 WorkBuddy 积分，每 10 分钟刷新公开动态和模型配置。四个周期可以分别调整。 |
 | 自动任务 | 管理 WorkBuddy 自动签到和操作通知，也可以手动签到。 |
 
