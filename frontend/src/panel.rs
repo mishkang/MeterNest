@@ -11,6 +11,8 @@ use web_sys::Node;
 
 const PAGE_SIZE: usize = 3;
 const WINDOW_HEIGHT: f64 = 530.0;
+const MODEL_TOOLTIP_DELAY_MS: i32 = 350;
+type PendingTooltip = (i32, Closure<dyn FnMut()>);
 
 struct Panel {
     state: Value,
@@ -45,6 +47,7 @@ impl Default for Panel {
 }
 
 thread_local! { static PANEL: RefCell<Panel> = RefCell::new(Panel::default()); }
+thread_local! { static PENDING_TOOLTIP: RefCell<Option<PendingTooltip>> = const { RefCell::new(None) }; }
 
 fn enabled(state: &Value, provider: &str) -> bool {
     option_on(&state["enabledProviders"][provider])
@@ -316,6 +319,11 @@ fn next_page(page: usize, delta: &str) -> usize {
 }
 
 fn hide_tip() {
+    PENDING_TOOLTIP.with_borrow_mut(|pending| {
+        if let Some((timer, _)) = pending.take() {
+            window().clear_timeout_with_handle(timer);
+        }
+    });
     hidden(&id("panel-tooltip"), true);
 }
 fn show_tip(target: &El, text: &str) {
@@ -340,14 +348,12 @@ fn show_tip(target: &El, text: &str) {
     style(&tip, "left", &format!("{x}px"));
     style(&tip, "top", &format!("{}px", y.max(10.0)));
 }
-fn tooltip(target: &El, content: &str, clipped_only: bool) {
+fn clipped_tooltip(target: &El, content: &str) {
     let handler = {
         let target = target.clone();
         let content = content.to_owned();
         move || {
-            if !clipped_only
-                || id("panel-tooltip").hidden() && target.scroll_width() > target.client_width()
-            {
+            if id("panel-tooltip").hidden() && target.scroll_width() > target.client_width() {
                 show_tip(&target, &content);
             }
         }
@@ -357,10 +363,31 @@ fn tooltip(target: &El, content: &str, clipped_only: bool) {
         on(target, event, move |_| show());
     }
     on(target, "pointerleave", |_| hide_tip());
-    if !clipped_only {
-        on(target, "focus", move |_| handler());
-        on(target, "blur", |_| hide_tip());
-    }
+}
+
+fn model_tooltip(target: &El, content: &str) {
+    let show = {
+        let target = target.clone();
+        let content = content.to_owned();
+        move || show_tip(&target, &content)
+    };
+    let hover = show.clone();
+    on(target, "pointerenter", move |_| {
+        hide_tip();
+        let callback = Closure::<dyn FnMut()>::new(hover.clone());
+        if let Ok(timer) = window().set_timeout_with_callback_and_timeout_and_arguments_0(
+            callback.as_ref().unchecked_ref(),
+            MODEL_TOOLTIP_DELAY_MS,
+        ) {
+            PENDING_TOOLTIP.replace(Some((timer, callback)));
+        }
+    });
+    on(target, "pointerleave", |_| hide_tip());
+    on(target, "focus", move |_| {
+        hide_tip();
+        show();
+    });
+    on(target, "blur", |_| hide_tip());
 }
 
 impl Panel {
@@ -398,7 +425,7 @@ impl Panel {
             let summary = summary(record, &posts);
             if !summary.is_empty() {
                 let snippet = el("span", "record-summary", summary);
-                tooltip(&snippet, summary, true);
+                clipped_tooltip(&snippet, summary);
                 append(&copy, &[snippet]);
             }
             let arrow = el("span", "record-chevron", "");
@@ -664,7 +691,7 @@ impl Panel {
                 attr(&row, "data-description", &value.description);
                 row.set_tab_index(0);
                 attr(&row, "aria-describedby", "panel-tooltip");
-                tooltip(&row, &value.description, false);
+                model_tooltip(&row, &value.description);
             }
             let tags = el("div", "model-badges", "");
             for tag in value.badges {
@@ -976,9 +1003,7 @@ impl Panel {
         if feed {
             codex_parts.push(tr!("公开额度动态每 {0} 分钟", minutes("feed", 10)));
         }
-        let label = if windows() {
-            "本机账号"
-        } else if history {
+        let label = if history {
             "积分余额与明细"
         } else {
             "积分余额"
@@ -1189,9 +1214,6 @@ pub fn start() {
     on(&document(), "keydown", |event| {
         if key(&event) == "Escape" {
             hide_tip();
-            if windows() && !event.default_prevented() {
-                send("codex_monitor_hide", json!({}));
-            }
         }
     });
     click(&id("record-back"), || PANEL.with_borrow_mut(Panel::back));

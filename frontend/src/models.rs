@@ -6,12 +6,7 @@ use wasm_bindgen::JsCast;
 pub use meternest_model_rules::{Display, Model};
 
 pub fn items(state: &Value) -> Vec<Model> {
-    let data = &state["models"];
-    if data["catalog"].is_object() {
-        meternest_model_rules::normalize(&data["catalog"]).unwrap_or_default()
-    } else {
-        serde_json::from_value(data["items"].clone()).unwrap_or_default()
-    }
+    serde_json::from_value(state["models"]["items"].clone()).unwrap_or_default()
 }
 
 pub fn display(model: &Model, now: f64) -> Display {

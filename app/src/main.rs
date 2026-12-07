@@ -1,24 +1,19 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(not(target_os = "macos"))]
+compile_error!("MeterNest supports macOS only");
 
-#[cfg(target_os = "macos")]
 mod automations;
 mod bridge;
 mod constants;
 mod core;
 mod error;
 mod i18n;
-#[cfg_attr(target_os = "windows", path = "win/startup.rs")]
 mod login_startup;
-#[cfg(target_os = "macos")]
 mod macos;
 mod monitor;
-#[cfg(target_os = "macos")]
 mod paths;
 mod prefs;
 mod store;
 mod util;
-#[cfg(target_os = "windows")]
-mod win;
 mod windows;
 mod workbuddy;
 
@@ -26,19 +21,12 @@ mod desktop;
 
 use crate::core::{Core, CoreHandle, SettingsState};
 use crate::desktop::{AppHandle, Result};
-#[cfg(target_os = "macos")]
 use muda::Submenu;
 use muda::{Menu, MenuItem, PredefinedMenuItem};
 use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent};
 
 fn main() {
     let argv: Vec<String> = std::env::args().collect();
-    #[cfg(target_os = "windows")]
-    if let [_, flag, path] = argv.as_slice() {
-        if flag == "--register-shortcut" {
-            std::process::exit(i32::from(win::register_shortcut(path).is_err()));
-        }
-    }
     #[cfg(debug_assertions)]
     if argv.iter().any(|arg| arg == "--desktop-smoke") {
         if let Err(error) = desktop::run(desktop::smoke::launch, true) {
@@ -63,23 +51,15 @@ fn launch(app: &AppHandle, argv: Vec<String>, tray_only: bool) -> Result<()> {
             return Ok(());
         }
     };
-    #[cfg(target_os = "macos")]
     desktop::install_application_menu(application_menu()?);
     let (core, receiver) = build_core(app.clone(), util::is_packaged(), store);
     let handle = core.handle.clone();
     app.set_core(handle.clone());
     let login = login_startup::LoginStartup::new(util::is_packaged());
     let at_login = tray_only || login.was_opened_at_login(&argv);
-    #[cfg(target_os = "windows")]
-    unsafe {
-        use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
-        let id: Vec<u16> = constants::APP_ID.encode_utf16().chain([0]).collect();
-        SetCurrentProcessExplicitAppUserModelID(id.as_ptr());
-    }
     if let Err(error) = desktop::install_tray(tray_menu(i18n::resolve(&core.prefs()))?) {
         eprintln!("MeterNest: {error}");
     }
-    #[cfg(target_os = "macos")]
     {
         if core.packaged {
             macos::notifications::install(handle.clone());
@@ -90,14 +70,11 @@ fn launch(app: &AppHandle, argv: Vec<String>, tray_only: bool) -> Result<()> {
             macos::apply_tray_icon(&icons, mtm);
         }
     }
-    #[cfg(target_os = "windows")]
-    win::start_readout(app);
     std::thread::spawn(move || core::run_loop(core, receiver));
     handle.post_job(Box::new(move |core| {
         let ready = monitor::start(core, at_login);
         core.ready = ready;
         if ready {
-            #[cfg(target_os = "macos")]
             {
                 automations::scheduler::start(core);
                 automations::system_wake::sync(core);
@@ -120,18 +97,14 @@ fn launch(app: &AppHandle, argv: Vec<String>, tray_only: bool) -> Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
 fn startup_failure_dialog(error: &error::AppError) {
     eprintln!("MeterNest: {error}");
 }
-#[cfg(target_os = "windows")]
-use crate::win::{config_failure_dialog, failure_dialog, startup_failure_dialog};
 
 fn build_item(id: &str, label: &str) -> MenuItem {
     MenuItem::with_id(id, label, true, None)
 }
 
-#[cfg(target_os = "macos")]
 fn application_menu() -> Result<Menu> {
     let about = build_item("tray-about", "关于 MeterNest");
     let settings = MenuItem::with_id("tray-settings", "设置…", true, "Cmd+Comma".parse().ok());
@@ -168,15 +141,12 @@ fn tray_menu(language: &str) -> Result<Menu> {
     let refresh = build_item("tray-refresh", i18n::text(language, "刷新数据"));
     let settings = build_item("tray-settings", i18n::text(language, "设置"));
     let about = build_item("tray-about", i18n::text(language, "关于"));
-    #[cfg(target_os = "macos")]
     let quit = MenuItem::with_id(
         "tray-quit",
         i18n::text(language, "退出"),
         true,
         "Cmd+Q".parse().ok(),
     );
-    #[cfg(target_os = "windows")]
-    let quit = build_item("tray-quit", i18n::text(language, "退出"));
     Menu::with_items(&[
         &view,
         &refresh,
@@ -215,13 +185,10 @@ fn handle_tray_event(app: &AppHandle, event: TrayIconEvent) {
             button_state: MouseButtonState::Down,
             ..
         } => state.post_job(Box::new(|core| {
-            #[cfg(target_os = "macos")]
             monitor::hover::hide(core);
             monitor::hide_panel(core);
         })),
-        #[cfg(target_os = "macos")]
         TrayIconEvent::Enter { .. } => state.post_job(Box::new(monitor::hover::enter)),
-        #[cfg(target_os = "macos")]
         TrayIconEvent::Leave { .. } => state.post_job(Box::new(monitor::hover::hide)),
         _ => {}
     }
@@ -271,19 +238,15 @@ fn build_core(
         store.get("resetNotificationHistory"),
         store.get("resetFeedCache"),
     );
-    #[cfg(target_os = "macos")]
     let scheduler =
         automations::scheduler::Scheduler::new(preferences, store.get("automationHistory"));
-    #[cfg(target_os = "macos")]
     let wake = automations::system_wake::SystemWake::new(packaged);
     let core = Core {
         app,
         handle,
         store,
         monitor,
-        #[cfg(target_os = "macos")]
         scheduler,
-        #[cfg(target_os = "macos")]
         wake,
         settings: SettingsState {
             selected_page: "general".into(),
@@ -297,7 +260,6 @@ fn build_core(
     (core, rx)
 }
 
-#[cfg(target_os = "macos")]
 fn config_failure_dialog(error: &error::AppError) {
     let script = r#"on run argv
         display dialog (item 1 of argv) with title "MeterNest" buttons {"退出 MeterNest"} default button 1 with icon stop
@@ -309,7 +271,6 @@ fn config_failure_dialog(error: &error::AppError) {
 }
 
 /// Allow opening settings when the menu bar icon could not be created.
-#[cfg(target_os = "macos")]
 fn failure_dialog(_language: &str) -> i32 {
     let script = r#"display dialog "无法创建菜单栏图标。请检查菜单栏是否可用，然后重新启动 MeterNest。也可以先打开设置检查配置。" with title "MeterNest" buttons {"打开设置", "退出 MeterNest"} default button 1 cancel button 2 with icon stop"#;
     let output = std::process::Command::new("/usr/bin/osascript")

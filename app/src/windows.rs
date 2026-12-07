@@ -1,18 +1,13 @@
 use crate::core::Core;
 use crate::desktop::{AppHandle, View, WebviewWindow};
-#[cfg(target_os = "macos")]
 use crate::macos;
 
-#[cfg(target_os = "macos")]
 const PANEL_WIDTH: f64 = 344.0;
-#[cfg(target_os = "windows")]
-const PANEL_WIDTH: f64 = 360.0;
 pub const PANEL_HEIGHT: f64 = 530.0;
 // Transparent space for the CSS shadow. Keep in sync with panel.css.
 const PANEL_SHADOW_SIDE: f64 = 24.0;
 const PANEL_SHADOW_BOTTOM: f64 = 32.0;
 
-#[cfg(target_os = "macos")]
 pub fn position_panel(
     anchor: (f64, f64, f64, f64),
     area: macos::ScreenFrame,
@@ -45,7 +40,6 @@ pub fn position_panel(
 }
 
 /// hover.js positioning: tooltip kept in the work area near the anchor.
-#[cfg(target_os = "macos")]
 pub fn position_hover(
     anchor: (f64, f64, f64, f64),
     area: macos::ScreenFrame,
@@ -88,13 +82,10 @@ pub fn ensure_panel_window(core: &mut Core) -> bool {
         }
         return false;
     };
-    #[cfg(target_os = "macos")]
     if !macos::panel::attach(&window) {
         let _ = window.destroy();
         return false;
     }
-    #[cfg(target_os = "windows")]
-    let _ = window;
     core.monitor.panel_created = true;
     core.monitor.panel_loaded = false;
     true
@@ -138,7 +129,6 @@ pub fn ensure_settings_window(core: &mut Core) {
     }
 }
 
-#[cfg(target_os = "macos")]
 pub fn ensure_hover_window(core: &mut Core) -> bool {
     if core.monitor.hover.created {
         return true;
@@ -217,31 +207,15 @@ pub fn focused(app: &AppHandle, view: View, focused: bool) {
             }
         }));
     }
-    #[cfg(target_os = "windows")]
-    if view == View::Panel && !focused {
-        state.post_after(
-            75,
-            Box::new(|core| {
-                if core
-                    .app
-                    .get_webview_window("panel")
-                    .is_some_and(|window| !window.is_focused().unwrap_or(false))
-                {
-                    crate::monitor::hide_panel(core);
-                }
-            }),
-        );
-    }
 }
 
-#[cfg(target_os = "macos")]
 pub fn set_hover_bounds(window: &WebviewWindow, x: f64, y: f64, width: f64, height: f64) {
     use crate::desktop::{LogicalPosition, LogicalSize};
     let _ = window.set_size(LogicalSize::new(width, height));
     let _ = window.set_position(LogicalPosition::new(x, y));
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

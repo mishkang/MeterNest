@@ -87,7 +87,11 @@ async function attachClientIcons(root, models, io = fs) {
   if (!missing.length) return models
   try {
     const directory = path.join(root, 'renderer', 'assets')
-    const names = (await io.readdir(directory)).filter(name => /^contexts[-\w]*\.js$/.test(name)).slice(0, 8)
+    const assets = await io.readdir(directory)
+    // WorkBuddy can bundle the icon catalog with contexts or in its shared chunk.
+    const names = [/^contexts[-\w]*\.js$/, /^common[-\w]*\.js$/].flatMap(pattern =>
+      assets.filter(name => pattern.test(name)).slice(0, 8)
+    )
     for (const name of names) {
       const file = path.join(directory, name)
       const stat = await io.stat(file)
@@ -96,9 +100,10 @@ async function attachClientIcons(root, models, io = fs) {
       let read
       try { read = clientIconReader(source) } catch { continue }
       for (const model of missing) {
+        if (model.iconUrl) continue
         try { Object.assign(model, read(model)) } catch { /* Keep the generic fallback if a component changes syntax. */ }
       }
-      break
+      if (missing.every(model => model.iconUrl)) break
     }
   } catch { /* Client layout changes do not invalidate names, rates or model order. */ }
   return models

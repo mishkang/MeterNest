@@ -149,9 +149,6 @@ pub fn prop(object: &JsValue, name: &str) -> JsValue {
 pub fn global(name: &str) -> JsValue {
     prop(window().as_ref(), name)
 }
-pub fn windows() -> bool {
-    global("meterNestWindows").as_bool() == Some(true)
-}
 pub fn from_js(js: &JsValue) -> Value {
     JSON::stringify(js)
         .ok()

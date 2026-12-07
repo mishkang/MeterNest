@@ -62,9 +62,7 @@ impl Default for Settings {
 thread_local! { static SETTINGS: RefCell<Settings> = RefCell::new(Settings::default()); }
 
 fn pages() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
-    PAGES
-        .into_iter()
-        .filter(|(page, _, _)| *page != "automation" || !windows())
+    PAGES.into_iter()
 }
 fn set_check(name: &str, value: bool) {
     check(&id(name), value);
@@ -275,18 +273,6 @@ fn select_tab(name: &str) {
 
 fn render(value: &Value) {
     i18n::set(value["locale"].clone());
-    if windows() {
-        set_text(
-            &query("#language-options [data-value=system] span"),
-            tr!("跟随 Windows"),
-        );
-        text("refresh-workbuddy-title", tr!("WorkBuddy 账号"));
-        text("refresh-workbuddy-hint", tr!("读取本机账号版本"));
-        text(
-            "workbuddy-history-hint",
-            tr!("关闭后隐藏积分与模型，并停止读取模型缓存"),
-        );
-    }
     LANGUAGE.setting(str_val(&value["language"]));
     set_check("show-reset-feed", option_on(&value["showResetFeed"]));
     set_check(
@@ -333,9 +319,7 @@ fn render(value: &Value) {
     let version = str_val(&value["version"]);
     text("version", format!("MeterNest {version}"));
     text("about-version", tr!("版本 {0}", version));
-    if !windows() {
-        SETTINGS.with_borrow_mut(|settings| settings.render_automation(value));
-    }
+    SETTINGS.with_borrow_mut(|settings| settings.render_automation(value));
     disabled(&id("save"), false);
     let page = SETTINGS.with_borrow(|settings| {
         fallback(&settings.page, str_val(&value["initialPage"])).to_owned()
@@ -543,9 +527,6 @@ impl Settings {
     }
 
     fn sync_automation(&self) {
-        if windows() {
-            return;
-        }
         let codex = source("codex");
         let supported = option_on(&self.action["codex"]["windowSupported"]);
         disabled(&id("codex-reset"), !codex || !supported);
@@ -737,30 +718,23 @@ fn save() {
         };
         refresh.insert(name.into(), n.into());
     }
-    let automation = if windows() {
-        Value::Null
-    } else {
-        match automation_draft() {
-            Ok(draft) => draft,
-            Err(error) => {
-                text("status", error);
-                select_tab("automation");
-                return;
-            }
+    let automation = match automation_draft() {
+        Ok(draft) => draft,
+        Err(error) => {
+            text("status", error);
+            select_tab("automation");
+            return;
         }
     };
     disabled(&id("save"), true);
     text("status", tr!("正在保存…"));
-    let mut request = json!({
+    let request = json!({
         "language":value(&id("language")), "automation": automation,
         "showWorkBuddyHistory":is_checked("show-workbuddy-history"),"showResetFeed":is_checked("show-reset-feed"),
         "enabledProviders":sources(),"refreshMinutes":refresh,"openAtLogin":is_checked("startup"),
         "networkMode":value(&id("mode")),"proxyUrl":value(&id("proxy")),
         "showTrayValue":is_checked("tray-value"),"trayValueSource":value(&query("input[name=tray-source]:checked")),
     });
-    if windows() {
-        request.as_object_mut().unwrap().remove("automation");
-    }
     spawn_local(async move {
         let result: Result<_, JsValue> = async {
             let authorize =
@@ -792,11 +766,7 @@ fn save() {
 }
 
 fn preferred_height() -> f64 {
-    let pages = if windows() {
-        vec![id("general-settings"), id("network-settings")]
-    } else {
-        vec![id("automation-settings")]
-    };
+    let page = id("automation-settings");
     let actions = query(".actions");
     let was_hidden = actions.hidden();
     hidden(&actions, false);
@@ -805,16 +775,13 @@ fn preferred_height() -> f64 {
             + numeric_style(el, "margin-top")
             + numeric_style(el, "margin-bottom")
     };
-    let mut height = 0.0_f64;
-    for page in pages {
-        let was_hidden = page.hidden();
-        let zoom = page.style().get_property_value("zoom").unwrap_or_default();
-        hidden(&page, false);
-        style(&page, "zoom", "1");
-        height = height.max(outer(&page));
-        hidden(&page, was_hidden);
-        style(&page, "zoom", &zoom);
-    }
+    let page_was_hidden = page.hidden();
+    let zoom = page.style().get_property_value("zoom").unwrap_or_default();
+    hidden(&page, false);
+    style(&page, "zoom", "1");
+    let mut height = outer(&page);
+    hidden(&page, page_was_hidden);
+    style(&page, "zoom", &zoom);
     for el in [query(".settings-main"), query(".settings-sections")] {
         height += numeric_style(&el, "padding-top") + numeric_style(&el, "padding-bottom");
     }
@@ -865,12 +832,6 @@ fn observe_size() {
 pub fn start() {
     LANGUAGE.init();
     NETWORK.init();
-    if windows() {
-        hidden(&id("tab-automation"), true);
-        for item in all("[data-mac-automation]") {
-            hidden(&item, true);
-        }
-    }
     for (page, _, _) in pages() {
         let tab = id(&format!("tab-{page}"));
         click(&tab, move || select_tab(page));
@@ -915,91 +876,89 @@ pub fn start() {
         event.prevent_default();
         save();
     });
-    if !windows() {
-        for name in [
-            "codex-daily",
-            "codex-reset",
-            "codex-wake",
-            "workbuddy-daily",
-        ] {
-            on(&id(name), "change", |_| {
-                SETTINGS.with_borrow(Settings::sync_automation)
-            });
-        }
-        click(&id("add-time"), || {
-            let existing = time_values().unwrap_or_default();
-            if let Some(time) = (0..24)
-                .map(|h| format!("{:02}:00", (9 + h) % 24))
-                .find(|time| !existing.contains(time))
-            {
-                add_time(&time);
-            }
-            SETTINGS.with_borrow(Settings::sync_automation);
-            dirty();
-        });
-        click(&id("manage-wake"), || {
-            let action = SETTINGS.with_borrow_mut(|settings| {
-                if settings.busy {
-                    return None;
-                }
-                let action = if yes(&settings.wake["installed"]) {
-                    "uninstall"
-                } else {
-                    "install"
-                };
-                settings.busy = true;
-                settings.render_wake(settings.wake.clone());
-                Some(action)
-            });
-            let Some(action) = action else {
-                return;
-            };
-            spawn_local(async move {
-                let result = invoke("meternest_wake_manage", json!({"action":action})).await;
-                SETTINGS.with_borrow_mut(|settings| {
-                    settings.busy = false;
-                    match result {
-                        Ok(state) => {
-                            if action == "uninstall" {
-                                set_check("codex-wake", false);
-                            }
-                            settings.render_wake(state);
-                            settings.sync_automation();
-                        }
-                        Err(failure) => {
-                            text("wake-status", error(&failure));
-                            disabled(&id("manage-wake"), !yes(&settings.wake["available"]));
-                        }
-                    }
-                });
-            });
-        });
-        for provider in SOURCES {
-            click(&id(&format!("run-{provider}")), move || {
-                SETTINGS.with_borrow_mut(|settings| {
-                    let mut snapshot = settings.action.clone();
-                    let flag = if provider == "codex" { "checking" } else { "running" };
-                    snapshot[provider][flag] = true.into();
-                    settings.render_actions(snapshot);
-                });
-                spawn_local(async move {
-                    let result =
-                        invoke("meternest_automation_run", json!({"source":provider})).await;
-                    SETTINGS.with_borrow_mut(|settings| {
-                        let value = result.unwrap_or_else(|_| {
-                            let mut value = settings.action.clone();
-                            value[provider] = json!({"running":false,"message":tr!("操作未完成，请检查来源设置与登录状态后重试。")});
-                            value
-                        });
-                        settings.render_actions(value);
-                    });
-                });
-            });
-        }
-        listen("meternest-automation-updated", |value| {
-            SETTINGS.with_borrow_mut(|settings| settings.render_actions(value))
+    for name in [
+        "codex-daily",
+        "codex-reset",
+        "codex-wake",
+        "workbuddy-daily",
+    ] {
+        on(&id(name), "change", |_| {
+            SETTINGS.with_borrow(Settings::sync_automation)
         });
     }
+    click(&id("add-time"), || {
+        let existing = time_values().unwrap_or_default();
+        if let Some(time) = (0..24)
+            .map(|h| format!("{:02}:00", (9 + h) % 24))
+            .find(|time| !existing.contains(time))
+        {
+            add_time(&time);
+        }
+        SETTINGS.with_borrow(Settings::sync_automation);
+        dirty();
+    });
+    click(&id("manage-wake"), || {
+        let action = SETTINGS.with_borrow_mut(|settings| {
+            if settings.busy {
+                return None;
+            }
+            let action = if yes(&settings.wake["installed"]) {
+                "uninstall"
+            } else {
+                "install"
+            };
+            settings.busy = true;
+            settings.render_wake(settings.wake.clone());
+            Some(action)
+        });
+        let Some(action) = action else {
+            return;
+        };
+        spawn_local(async move {
+            let result = invoke("meternest_wake_manage", json!({"action":action})).await;
+            SETTINGS.with_borrow_mut(|settings| {
+                settings.busy = false;
+                match result {
+                    Ok(state) => {
+                        if action == "uninstall" {
+                            set_check("codex-wake", false);
+                        }
+                        settings.render_wake(state);
+                        settings.sync_automation();
+                    }
+                    Err(failure) => {
+                        text("wake-status", error(&failure));
+                        disabled(&id("manage-wake"), !yes(&settings.wake["available"]));
+                    }
+                }
+            });
+        });
+    });
+    for provider in SOURCES {
+        click(&id(&format!("run-{provider}")), move || {
+            SETTINGS.with_borrow_mut(|settings| {
+                let mut snapshot = settings.action.clone();
+                let flag = if provider == "codex" { "checking" } else { "running" };
+                snapshot[provider][flag] = true.into();
+                settings.render_actions(snapshot);
+            });
+            spawn_local(async move {
+                let result =
+                    invoke("meternest_automation_run", json!({"source":provider})).await;
+                SETTINGS.with_borrow_mut(|settings| {
+                    let value = result.unwrap_or_else(|_| {
+                        let mut value = settings.action.clone();
+                        value[provider] = json!({"running":false,"message":tr!("操作未完成，请检查来源设置与登录状态后重试。")});
+                        value
+                    });
+                    settings.render_actions(value);
+                });
+            });
+        });
+    }
+    listen("meternest-automation-updated", |value| {
+        SETTINGS.with_borrow_mut(|settings| settings.render_actions(value))
+    });
     listen("meternest-settings-navigate", |value| {
         select_tab(str_val(&value))
     });

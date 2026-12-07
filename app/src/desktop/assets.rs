@@ -2,9 +2,7 @@ use std::borrow::Cow;
 use wry::http::{Request, Response, StatusCode};
 
 pub const SCHEME: &str = "meternest";
-#[cfg(target_os = "windows")]
-pub const ORIGIN: &str = "http://meternest.localhost";
-#[cfg(target_os = "macos")]
+
 pub const ORIGIN: &str = "meternest://localhost";
 
 macro_rules! files {

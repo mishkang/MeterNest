@@ -150,18 +150,11 @@ pub fn jwt_decode(token: &str) -> serde_json::Value {
     serde_json::from_slice(&engine.decode(payload.as_bytes()).unwrap_or_default()).unwrap_or(serde_json::Value::Null)
 }
 
-
 /// Packaged (.app) detection: bundled builds live under Contents/MacOS.
-#[cfg(target_os = "macos")]
 pub fn is_packaged() -> bool {
     std::env::current_exe()
         .map(|exe| exe.to_string_lossy().contains(".app/Contents/MacOS/"))
         .unwrap_or(false)
-}
-
-#[cfg(target_os = "windows")]
-pub fn is_packaged() -> bool {
-    !cfg!(debug_assertions)
 }
 
 #[cfg(test)]

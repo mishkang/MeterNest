@@ -63,10 +63,7 @@ impl Store {
     }
 
     pub fn open() -> Result<Store, AppError> {
-        #[cfg(target_os = "macos")]
         let directory = dirs::home_dir().map(|home| home.join("Library/Application Support"));
-        #[cfg(target_os = "windows")]
-        let directory = dirs::data_local_dir();
         let directory = directory.ok_or_else(|| AppError::message("无法定位用户目录"))?;
         Self::open_at(directory.join("MeterNest/meternest.json"))
     }

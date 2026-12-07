@@ -1,6 +1,5 @@
 use super::codex_binary::find_codex;
 use super::data::normalize_account;
-#[cfg(target_os = "macos")]
 use crate::automations::{action_error, codex_client};
 use crate::error::AppError;
 use crate::util::now_ms;
@@ -54,7 +53,6 @@ pub struct CodexSession {
     pub revision: String,
 }
 
-#[cfg(target_os = "macos")]
 async fn read_codex_session() -> Option<CodexSession> {
     let credentials = codex_client::read_credentials().await.ok()?;
     Some(CodexSession { account_key: credentials.account_key, revision: credentials.revision })
@@ -62,25 +60,18 @@ async fn read_codex_session() -> Option<CodexSession> {
 
 /// Read the account and quota over the discovered Codex app-server protocol.
 pub async fn read_codex_with_account(proxy: &str) -> Result<(Value, Option<CodexSession>), AppError> {
-    #[cfg(target_os = "macos")]
     let before = read_codex_session().await;
     let started_at = now_ms();
     let mut quota = read_codex(proxy).await?;
     let completed_at = now_ms();
-    #[cfg(target_os = "macos")]
     let after = read_codex_session().await;
-    #[cfg(target_os = "macos")]
     if before != after {
         return Err(action_error("SESSION_CHANGED"));
     }
     quota["quotaSample"] = json!({ "startedAt": started_at, "completedAt": completed_at });
-    #[cfg(target_os = "macos")]
     return Ok((quota, after));
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
-    Ok((quota, None))
 }
 
-#[cfg(target_os = "macos")]
 pub async fn read_codex_for_account(proxy: &str, expected: &str) -> Result<Value, AppError> {
     let (quota, session) = read_codex_with_account(proxy).await?;
     if !session.is_some_and(|session| session.account_key == expected) {
@@ -109,8 +100,7 @@ async fn read_codex(proxy: &str) -> Result<Value, AppError> {
         }
     }
     let mut command = Command::new(&binary);
-    #[cfg(target_os = "windows")]
-    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+     // CREATE_NO_WINDOW
     let mut child: Child = command
         .arg("app-server")
         .current_dir(&home)

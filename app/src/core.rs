@@ -1,6 +1,4 @@
-#[cfg(target_os = "macos")]
 use crate::automations::scheduler::Scheduler;
-#[cfg(target_os = "macos")]
 use crate::automations::system_wake::SystemWake;
 use crate::monitor::Monitor;
 use crate::prefs::read_preferences;
@@ -48,9 +46,7 @@ pub struct Core {
     pub handle: CoreHandle,
     pub store: Store,
     pub monitor: Monitor,
-    #[cfg(target_os = "macos")]
     pub scheduler: Scheduler,
-    #[cfg(target_os = "macos")]
     pub wake: SystemWake,
     pub settings: SettingsState,
     pub ready: bool,
@@ -86,7 +82,6 @@ impl Core {
 }
 
 /// powerMonitor 'resume' + network recovery entry point.
-#[cfg(target_os = "macos")]
 pub fn on_system_resume(core: &mut Core, resumed_at: i64) {
     crate::automations::system_wake::resume(core, resumed_at);
     crate::automations::scheduler::on_power_resume(core);

@@ -94,16 +94,12 @@ pub fn codex_monitor_open(url: String, window: crate::desktop::WebviewWindow, st
             let _ = tx.send(Err(AppError::message("不允许打开此地址")));
             return;
         }
-        #[cfg(target_os = "macos")]
         let opened = crate::macos::open_url(&url);
-        #[cfg(target_os = "windows")]
-        let opened = crate::win::open_url(&url);
         let _ = tx.send(if opened { Ok(json!(true)) } else { Err(AppError::message("不允许打开此地址")) });
     })
     .map(|_| true)
 }
 
-#[cfg(target_os = "macos")]
 pub fn meternest_hover_ready(window: crate::desktop::WebviewWindow, state: CoreHandle) -> Result<bool, AppError> {
     let window_label = window.label().to_string();
     call(state, &window_label, &["hover"], move |core, tx| {
@@ -113,7 +109,6 @@ pub fn meternest_hover_ready(window: crate::desktop::WebviewWindow, state: CoreH
     .map(|_| true)
 }
 
-#[cfg(target_os = "macos")]
 pub fn meternest_hover_fit(width: f64, height: f64, window: crate::desktop::WebviewWindow, state: CoreHandle) -> Result<bool, AppError> {
     let window_label = window.label().to_string();
     call(state, &window_label, &["hover"], move |core, tx| {
@@ -130,7 +125,6 @@ fn settings_snapshot(core: &mut crate::core::Core) -> Value {
     value["version"] = json!(env!("CARGO_PKG_VERSION"));
     value["initialPage"] = json!(core.settings.selected_page);
     value["startupSupported"] = json!(core.packaged);
-    #[cfg(target_os = "macos")]
     {
     value["wakeState"] = crate::automations::system_wake::snapshot(core);
     value["automationState"] = crate::automations::scheduler::snapshot(core);
@@ -155,12 +149,10 @@ pub fn meternest_settings_save(value: Value, window: crate::desktop::WebviewWind
                 return;
             }
         };
-        #[cfg(target_os = "macos")]
         if validated["automation"]["codex"]["wake"].as_bool().unwrap_or(false) && !crate::automations::system_wake::snapshot(core).get("installed").and_then(Value::as_bool).unwrap_or(false) {
             let _ = tx.send(Err(AppError::message("请先授权安装系统唤醒组件")));
             return;
         }
-        #[cfg(target_os = "macos")]
         if validated["automation"]["codex"]["onReset"].as_bool().unwrap_or(false)
             && !crate::automations::scheduler::codex_window_supported(core)
         {
@@ -193,7 +185,6 @@ pub fn meternest_settings_save(value: Value, window: crate::desktop::WebviewWind
         crate::monitor::update_provider_settings(core);
         crate::monitor::update_tray_title(core);
         crate::monitor::update_refresh_settings(core);
-        #[cfg(target_os = "macos")]
         {
             crate::automations::scheduler::update_settings(core);
             crate::automations::system_wake::sync(core);
@@ -202,7 +193,6 @@ pub fn meternest_settings_save(value: Value, window: crate::desktop::WebviewWind
     })
 }
 
-#[cfg(target_os = "macos")]
 pub async fn meternest_notification_authorize(window: crate::desktop::WebviewWindow) -> Result<bool, AppError> {
     if window.label() != "settings" {
         return Err(AppError::message("无权执行此操作"));
@@ -222,9 +212,7 @@ pub fn meternest_settings_fit(height: f64, window: crate::desktop::WebviewWindow
             return;
         }
         if let Some(settings) = core.app.get_webview_window("settings") {
-            #[cfg(target_os = "windows")]
-            crate::win::fit_settings(&settings, height);
-            #[cfg(target_os = "macos")]
+
             if let Err(error) = crate::macos::fit_settings(&settings, height) {
                 let _ = tx.send(Err(error));
                 return;
@@ -243,7 +231,6 @@ fn meternest_settings_ready(window: WebviewWindow) -> Result<Value, AppError> {
     Ok(json!(true))
 }
 
-#[cfg(target_os = "macos")]
 pub fn meternest_wake_manage(action: String, window: crate::desktop::WebviewWindow, state: CoreHandle) -> Result<Value, AppError> {
     let window_label = window.label().to_string();
     if window_label != "settings" {
@@ -283,7 +270,6 @@ pub fn meternest_wake_manage(action: String, window: crate::desktop::WebviewWind
     rx.recv().map_err(|_| AppError::message("应用已退出"))?
 }
 
-#[cfg(target_os = "macos")]
 pub fn meternest_automation_state(window: crate::desktop::WebviewWindow, state: CoreHandle) -> Result<Value, AppError> {
     let window_label = window.label().to_string();
     call(state, &window_label, &["settings"], move |core, tx| {
@@ -294,7 +280,6 @@ pub fn meternest_automation_state(window: crate::desktop::WebviewWindow, state: 
     })
 }
 
-#[cfg(target_os = "macos")]
 pub fn meternest_automation_run(source: String, window: crate::desktop::WebviewWindow, state: CoreHandle) -> Result<Value, AppError> {
     if source != "codex" && source != "workbuddy" {
         return Err(AppError::message("无效的任务来源"));
@@ -305,7 +290,6 @@ pub fn meternest_automation_run(source: String, window: crate::desktop::WebviewW
         let _ = tx.send(Ok(value));
     })
 }
-
 
 pub fn dispatch(window: WebviewWindow, command: &str, args: Value) -> Result<Value, AppError> {
     let state = window.app_handle().core().cloned().ok_or_else(||AppError::message("应用尚未就绪"))?;
@@ -322,17 +306,11 @@ pub fn dispatch(window: WebviewWindow, command: &str, args: Value) -> Result<Val
         "meternest_settings_save" => meternest_settings_save(args["value"].clone(),window,state),
         "meternest_settings_ready" => meternest_settings_ready(window),
         "meternest_settings_fit" => meternest_settings_fit(num("height")?,window,state).map(|ok|json!(ok)),
-        #[cfg(target_os = "macos")]
         "meternest_hover_ready" => meternest_hover_ready(window,state).map(|ok|json!(ok)),
-        #[cfg(target_os = "macos")]
         "meternest_hover_fit" => meternest_hover_fit(num("width")?,num("height")?,window,state).map(|ok|json!(ok)),
-        #[cfg(target_os = "macos")]
         "meternest_notification_authorize" => state.runtime.block_on(meternest_notification_authorize(window)).map(|ok|json!(ok)),
-        #[cfg(target_os = "macos")]
         "meternest_automation_state" => meternest_automation_state(window,state),
-        #[cfg(target_os = "macos")]
         "meternest_automation_run" => meternest_automation_run(string("source")?,window,state),
-        #[cfg(target_os = "macos")]
         "meternest_wake_manage" => meternest_wake_manage(string("action")?,window,state),
         _ => Err(AppError::message("未知的窗口请求")),
     }

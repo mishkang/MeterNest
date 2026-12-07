@@ -34,7 +34,6 @@ fn run(app: &AppHandle) {
         network.click();
         return typeof state.version === 'string' && network.getAttribute('aria-selected') === 'true';
     "#));
-    #[cfg(target_os = "macos")]
     let result = result
         .and_then(|_| verify_settings_reopen(app))
         .and_then(|_| verify_settings_save_bounds(app));
@@ -50,7 +49,6 @@ fn run(app: &AppHandle) {
     }
 }
 
-#[cfg(target_os = "macos")]
 fn verify_settings_save_bounds(app: &AppHandle) -> Result<(), String> {
     use tao::platform::macos::WindowExtMacOS;
 
@@ -109,7 +107,6 @@ fn verify_settings_save_bounds(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
 fn verify_settings_reopen(app: &AppHandle) -> Result<(), String> {
     use tao::platform::macos::WindowExtMacOS;
 

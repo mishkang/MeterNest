@@ -1,7 +1,6 @@
 pub mod codex_binary;
 pub mod data;
 pub mod feed;
-#[cfg(target_os = "macos")]
 pub mod hover;
 pub mod local_client;
 pub mod reset_notifications;
@@ -10,18 +9,14 @@ pub mod tray_title;
 
 use crate::core::Core;
 use crate::error::AppError;
-#[cfg(target_os = "macos")]
 use crate::macos;
 use crate::monitor::data::{decode_feed_cache, encode_feed_cache, feed_error, merge_records, SOURCES};
-#[cfg(target_os = "macos")]
 use crate::monitor::hover::{hover_update, HoverState};
 use crate::monitor::local_client::read_codex_with_account;
 use crate::monitor::reset_notifications::{FeedNotification, FeedStage, ResetNotifications};
-#[cfg(target_os = "macos")]
 use crate::monitor::tray_title::hover_summary;
 use crate::monitor::tray_title::tray_value_title;
 use crate::util::{now_ms, to_iso};
-#[cfg(target_os = "macos")]
 use crate::workbuddy::standalone::StandaloneClient;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -57,7 +52,6 @@ pub struct Monitor {
     pub state: Value,
     pub(crate) codex_quota_session: Option<local_client::CodexSession>,
     notifications: ResetNotifications,
-    #[cfg(target_os = "macos")]
     pub hover: HoverState,
 }
 
@@ -117,7 +111,6 @@ impl Monitor {
             state,
             codex_quota_session: None,
             notifications: ResetNotifications::new(notification_history, cached_records),
-            #[cfg(target_os = "macos")]
             hover: HoverState::default(),
         };
         // Cached public feed records display immediately.
@@ -188,9 +181,7 @@ pub fn publish(core: &mut Core) {
             let _ = panel.emit("codex-monitor-updated", &state);
         }
     }
-    #[cfg(target_os = "macos")]
     crate::automations::scheduler::on_quota_update(core, state.clone());
-    #[cfg(target_os = "macos")]
     hover_update(core, hover_summary(&state, crate::i18n::resolve(&core.prefs())));
     update_tray_title(core);
 }
@@ -201,9 +192,7 @@ pub fn update_tray_title(core: &mut Core) {
     }
     let prefs = core.prefs();
     let title = tray_value_title(&core.monitor.state, &prefs);
-    #[cfg(target_os = "windows")]
-    crate::win::update_value(core, &title);
-    #[cfg(target_os = "macos")]
+
     let _ = core.app.run_on_main_thread(move || {
         if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
             if title.is_empty() {
@@ -353,7 +342,6 @@ pub fn update_provider_settings(core: &mut Core) {
         let fallback = if enabled(core, "codex") { "codex" } else { "workbuddy" };
         core.monitor.state["provider"] = json!(fallback);
     }
-    #[cfg(target_os = "macos")]
     crate::monitor::hover::hide(core);
     resize_panel(core);
     publish(core);
@@ -384,41 +372,24 @@ pub fn refresh_models(core: &mut Core, force: bool) -> Value {
     publish(core);
     core.monitor.models_pending = true;
     let handle = core.handle.clone();
-    #[cfg(target_os = "macos")]
     let app = core.app.clone();
     handle.clone().spawn_task(async move {
-        #[cfg(target_os = "macos")]
         let result: Result<Vec<Value>, AppError> = async {
             let mut client = StandaloneClient::new(app.clone());
             client.models().await
         }
         .await;
-        #[cfg(target_os = "windows")]
-        let result = crate::workbuddy::windows_local::models().await;
         handle.post_job(Box::new(move |core: &mut Core| {
             let valid = valid_request(core, "workbuddy", epoch) && enabled(core, "models");
             core.monitor.models_pending = false;
             if valid {
                 match result {
-                    #[cfg(target_os = "macos")]
                     Ok(models) => {
                         core.monitor.state["models"]["items"] = Value::Array(models);
                         core.monitor.state["models"]["error"] = json!("");
                         core.monitor.state["models"]["updatedAt"] = json!(to_iso(now_ms()));
                     }
-                    #[cfg(target_os = "windows")]
-                    Ok((catalog, modified)) => {
-                        core.monitor.state["models"]["catalog"] = catalog;
-                        core.monitor.state["models"]["error"] = json!("");
-                        core.monitor.state["models"]["updatedAt"] = json!(modified);
-                    }
-                    #[cfg(target_os = "windows")]
-                    Err(error) => {
-                        core.monitor.state["models"]["catalog"] = Value::Null;
-                        core.monitor.state["models"]["updatedAt"] = Value::Null;
-                        core.monitor.state["models"]["error"] = json!(error.message);
-                    }
-                    #[cfg(target_os = "macos")]
+
                     Err(error) => {
                         let clear = matches!(error.code.as_str(), "AUTH_REQUIRED" | "AUTH_EXPIRED" | "SESSION_CHANGED" | "UNSUPPORTED_ACCOUNT");
                         if clear {
@@ -445,7 +416,6 @@ pub fn refresh_models(core: &mut Core, force: bool) -> Value {
     snapshot(core)
 }
 
-#[cfg(target_os = "macos")]
 pub fn refresh_workbuddy_after_checkin(core: &mut Core) {
     if core.monitor.workbuddy_pending {
         core.monitor.workbuddy_refresh_after_checkin = true;
@@ -466,18 +436,14 @@ pub fn refresh_workbuddy(core: &mut Core, force: bool) -> Value {
         return snapshot(core);
     }
     let epoch = epoch_of(core, "workbuddy");
-    #[cfg(target_os = "macos")]
     let include_details = core.monitor.show_workbuddy_history;
     core.monitor.state["workbuddy"]["loading"] = json!(true);
     publish(core);
     core.monitor.workbuddy_pending = true;
     let handle = core.handle.clone();
-    #[cfg(target_os = "macos")]
     let app = core.app.clone();
     handle.clone().spawn_task(async move {
-        #[cfg(target_os = "windows")]
-        let read = crate::workbuddy::windows_local::credits;
-        #[cfg(target_os = "macos")]
+
         // One retry per query for transient failures, never a login refresh.
         let read = || async {
             let mut client = StandaloneClient::new(app.clone());
@@ -506,15 +472,11 @@ pub fn refresh_workbuddy(core: &mut Core, force: bool) -> Value {
                 match result {
                     Ok(crate::workbuddy::WorkBuddyResult::Credits(account)) => {
                         core.monitor.workbuddy_failures = 0;
-                        #[cfg(target_os = "windows")]
-                        let (updated_at, error) = (Value::Null, crate::workbuddy::windows_local::BALANCE_UNAVAILABLE);
                         core.monitor.state["workbuddy"]["account"] = account;
-                        #[cfg(target_os = "macos")]
                         let (updated_at, error) = (json!(to_iso(now_ms())), "");
                         core.monitor.state["workbuddy"]["error"] = json!(error);
                         core.monitor.state["workbuddy"]["updatedAt"] = updated_at;
                     }
-                    #[cfg(target_os = "macos")]
                     Ok(_) => {}
                     Err(error) => {
                         if TRANSIENT_ERRORS.contains(&error.code.as_str()) {
@@ -528,10 +490,7 @@ pub fn refresh_workbuddy(core: &mut Core, force: bool) -> Value {
                         let message = if let Some(text) = crate::workbuddy::message(&error.code) {
                             text.to_string()
                         } else {
-                            #[cfg(target_os = "windows")]
-                            { error.message.clone() }
-                            #[cfg(target_os = "macos")]
-                            { "积分暂不可读，请先在本机启动 WorkBuddy 并登录，再刷新。若仍失败，可能是网络异常或客户端接口已变化。".to_string() }
+                            "积分暂不可读，请先在本机启动 WorkBuddy 并登录，再刷新。若仍失败，可能是网络异常或客户端接口已变化。".to_string()
                         };
                         if !cached {
                             core.monitor.state["workbuddy"]["account"] = json!(null);
@@ -758,7 +717,6 @@ fn show_reset_notifications(core: &Core, notifications: Vec<FeedNotification>, _
     if notifications.is_empty() {
         return;
     }
-    #[cfg(target_os = "macos")]
     if !core.packaged {
         return;
     }
@@ -776,7 +734,6 @@ fn show_reset_notifications(core: &Core, notifications: Vec<FeedNotification>, _
         (title, body)
     }).collect::<Vec<_>>();
 
-    #[cfg(target_os = "macos")]
     {
         let handle = core.handle.clone();
         if let Err(error) = macos::notifications::request_authorization(&core.app, move |granted| {
@@ -792,14 +749,6 @@ fn show_reset_notifications(core: &Core, notifications: Vec<FeedNotification>, _
         }
     }
 
-    #[cfg(target_os = "windows")]
-    {
-        for (title, body) in messages {
-            if let Err(error) = crate::desktop::notify(&core.app,&title,&body) {
-                eprintln!("MeterNest: could not submit public quota notification: {error}");
-            }
-        }
-    }
 }
 
 pub fn open_feed_from_notification(core: &mut Core) {
@@ -847,7 +796,6 @@ pub fn refresh_source(core: &mut Core, provider: &str) -> Value {
 }
 
 pub fn show_panel(core: &mut Core) {
-    #[cfg(target_os = "macos")]
     crate::monitor::hover::hide(core);
     if core.monitor.disposed {
         return;
@@ -859,13 +807,7 @@ pub fn show_panel(core: &mut Core) {
     resize_panel(core);
     core.monitor.panel_visible = true;
     if let Some(panel) = core.app.get_webview_window("panel") {
-        #[cfg(target_os = "macos")]
         macos::panel::show(&panel);
-        #[cfg(target_os = "windows")]
-        {
-            let _ = panel.show();
-            let _ = panel.set_focus();
-        }
     }
     if core.monitor.panel_loaded {
         if let Some(panel) = core.app.get_webview_window("panel") {
@@ -874,7 +816,6 @@ pub fn show_panel(core: &mut Core) {
     }
     let provider = core.monitor.state.get("provider").and_then(Value::as_str).unwrap_or("codex").to_string();
     let _ = select_provider(core, &provider, false);
-    #[cfg(target_os = "macos")]
     {
         let handle = core.handle.clone();
         let _ = core.app.run_on_main_thread(move || { crate::macos::power::register_escape(handle); });
@@ -887,19 +828,13 @@ pub fn hide_panel(core: &mut Core) {
         return;
     }
     core.monitor.panel_visible = false;
-    #[cfg(target_os = "macos")]
     {
         let _ = core.app.run_on_main_thread(crate::macos::power::unregister_escape);
         macos::panel::hide(&core.app);
     }
-    #[cfg(target_os = "windows")]
-    if let Some(panel) = core.app.get_webview_window("panel") {
-        let _ = panel.hide();
-    }
 }
 
 pub fn toggle(core: &mut Core) {
-    #[cfg(target_os = "macos")]
     crate::monitor::hover::hide(core);
     if core.monitor.disposed {
         return;
@@ -912,7 +847,6 @@ pub fn toggle(core: &mut Core) {
 }
 
 pub fn on_tray_left_press(core: &mut Core) {
-    #[cfg(target_os = "macos")]
     crate::monitor::hover::hide(core);
     if core.monitor.panel_visible {
         hide_panel(core);
@@ -927,7 +861,6 @@ pub fn on_tray_left_release(core: &mut Core) {
     }
 }
 
-#[cfg(target_os = "macos")]
 fn cursor_point(app: &crate::desktop::AppHandle) -> Option<(f64, f64)> {
     use std::sync::mpsc::channel;
     let (tx, rx) = channel();
@@ -951,10 +884,7 @@ pub fn resize_panel(core: &mut Core) {
     } else {
         crate::windows::PANEL_HEIGHT
     };
-    #[cfg(target_os = "windows")]
-    crate::win::position_panel(&core.app, height);
-    #[cfg(target_os = "macos")]
-    {
+
     let fallback_area = macos::ScreenFrame { x: 0.0, y: 0.0, width: 1440.0, height: 900.0, frame_x: 0.0, frame_y: 0.0, frame_width: 1440.0, frame_height: 900.0 };
     let (mut anchor, area) = match screen_geometry(&core.app) {
         Some(value) => value,
@@ -966,10 +896,8 @@ pub fn resize_panel(core: &mut Core) {
     }
     let bounds = crate::windows::position_panel(anchor, area, height);
     macos::panel::set_bounds(&core.app, bounds);
-    }
 }
 
-#[cfg(target_os = "macos")]
 fn screen_geometry(app: &crate::desktop::AppHandle) -> Option<((f64, f64, f64, f64), macos::ScreenFrame)> {
     use std::sync::mpsc::channel;
     let (tx, rx) = channel();
@@ -985,7 +913,6 @@ fn screen_geometry(app: &crate::desktop::AppHandle) -> Option<((f64, f64, f64, f
     rx.recv().ok()?
 }
 
-#[cfg(target_os = "macos")]
 pub fn on_escape_key(core: &mut Core) {
     if core.monitor.panel_visible {
         hide_panel(core);
@@ -1043,13 +970,10 @@ pub fn dispose(core: &mut Core) {
     }
     core.monitor.disposed = true;
     core.monitor.timer_gen += 1;
-    #[cfg(target_os = "macos")]
     crate::monitor::hover::dispose(core);
-    #[cfg(target_os = "macos")]
     let _ = core.app.run_on_main_thread(crate::macos::power::unregister_escape);
     if core.monitor.panel_created {
         if let Some(panel) = core.app.get_webview_window("panel") {
-            #[cfg(target_os = "macos")]
             macos::panel::dispose(&panel);
             let _ = panel.destroy();
         }
@@ -1058,7 +982,6 @@ pub fn dispose(core: &mut Core) {
     core.monitor.panel_visible = false;
     core.monitor.feed_groups.clear();
 }
-
 
 #[cfg(test)]
 mod tests {

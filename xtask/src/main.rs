@@ -133,47 +133,6 @@ fn release() -> Result<PathBuf> {
     Ok(directory)
 }
 
-fn build_windows() -> Result<()> {
-    build_ui()?;
-    const TARGET: &str = "x86_64-pc-windows-msvc";
-    let mut command = cargo();
-    if !cfg!(target_os = "windows") || std::env::var_os("METERNEST_WINDOWS_RUNNER").is_some() {
-        command.arg("xwin");
-    }
-    execute(command.args([
-        "build",
-        "--locked",
-        "--release",
-        "--target",
-        TARGET,
-        "-p",
-        "meternest",
-    ]))?;
-    let version = package_version()?;
-    let stage = target_directory().join(TARGET).join("release");
-    let package = stage.join(format!("MeterNest_{version}_x64-setup.exe"));
-    let make_nsis = std::env::var_os("METERNEST_MAKENSIS").unwrap_or_else(|| "makensis".into());
-    execute(
-        Command::new(make_nsis)
-            .current_dir(root())
-            .arg(format!("-DPRODUCT_VERSION={version}"))
-            .arg(format!(
-                "-DAPP_BINARY={}",
-                stage.join("meternest.exe").display()
-            ))
-            .arg(format!(
-                "-DAPP_ICON={}",
-                root().join("app/icons/icon.ico").display()
-            ))
-            .arg(format!("-DINSTALLER={}", package.display()))
-            .arg(root().join("xtask/assets/windows.nsi")),
-    )?;
-    let destination = release()?.join(package.file_name().ok_or("Missing installer name")?);
-    fs::copy(package, &destination)?;
-    println!("{}", destination.display());
-    Ok(())
-}
-
 #[cfg(target_os = "macos")]
 fn build_mac(bump_version: bool) -> Result<()> {
     if !cfg!(target_arch = "aarch64") {
@@ -216,8 +175,7 @@ fn main() -> Result<()> {
         }
         ["mac"] => build_mac(false),
         ["mac", "--bump"] => build_mac(true),
-        ["win"] => build_windows(),
-        _ => Err("Usage: cargo run -p xtask -- <ui|prepare|dev|mac [--bump]|win>".into()),
+        _ => Err("Usage: cargo run -p xtask -- <ui|prepare|dev|mac [--bump]>".into()),
     }
 }
 

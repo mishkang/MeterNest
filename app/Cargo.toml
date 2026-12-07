@@ -1,13 +1,10 @@
 [package]
 name = "meternest"
-version = "0.9.2"
+version = "0.9.3"
 description = "MeterNest · Codex 与 WorkBuddy 菜单栏额度仪表"
 authors = ["MeterNest"]
 license = "UNLICENSED"
 edition = "2021"
-
-[build-dependencies]
-embed-resource = "3"
 
 [dependencies]
 meternest-model-rules = { path = "../model-rules" }
@@ -65,18 +62,3 @@ objc2-app-kit = { version = "0.3", features = [
   "NSView",
   "NSFont",
 ] }
-
-[target.'cfg(target_os = "windows")'.dependencies]
-winreg = "0.56"
-windows = { version = "0.62", features = ["Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_WinRT", "Win32_Storage_EnhancedStorage", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_Accessibility", "Data_Xml_Dom", "UI_Notifications", "Foundation"] }
-windows-sys = { version = "0.61", features = [
-  "Win32_Globalization",
-  "Win32_Graphics_Gdi",
-  "Win32_System_LibraryLoader",
-  "Win32_System_Threading",
-  "Win32_Security",
-  "Win32_UI_HiDpi",
-  "Win32_UI_Shell",
-  "Win32_UI_WindowsAndMessaging",
-] }
-

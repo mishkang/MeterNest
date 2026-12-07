@@ -177,7 +177,7 @@ pub fn validate_automation(value: Value) -> Result<Value, String> {
 
 // settings.js
 pub fn defaults() -> Value {
-    let default_network_mode = if cfg!(target_os = "windows") { "direct" } else { "proxy" };
+    let default_network_mode = "proxy";
     json!({
         "language": "system",
         "showResetFeed": true,

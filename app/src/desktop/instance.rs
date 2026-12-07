@@ -1,5 +1,4 @@
 // The primary process owns the activation channel for its lifetime.
-#[cfg(target_os = "macos")]
 mod platform {
     use std::fs::{File, OpenOptions};
     use std::io;
@@ -97,66 +96,4 @@ mod platform {
     }
 }
 
-#[cfg(target_os = "windows")]
-mod platform {
-    use std::io;
-    use std::ptr::{null, null_mut};
-    use windows_sys::{
-        core::w,
-        Win32::{
-            Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, WAIT_OBJECT_0},
-            System::Threading::{
-                CreateEventW, CreateMutexW, SetEvent, WaitForSingleObject, INFINITE,
-            },
-        },
-    };
-
-    struct Handle(HANDLE);
-    impl Drop for Handle {
-        fn drop(&mut self) {
-            unsafe {
-                CloseHandle(self.0);
-            }
-        }
-    }
-
-    pub struct Primary {
-        _mutex: Handle,
-        event: Handle,
-    }
-    impl Primary {
-        pub fn listen(&self, event: impl Fn() + Send + 'static) {
-            let handle = self.event.0 as usize;
-            std::thread::spawn(move || {
-                while unsafe { WaitForSingleObject(handle as HANDLE, INFINITE) } == WAIT_OBJECT_0 {
-                    event();
-                }
-            });
-        }
-    }
-
-    pub fn open(tray_only: bool) -> io::Result<Option<Primary>> {
-        let event = unsafe { CreateEventW(null(), 0, 0, w!("Local\\MeterNestNativeActivation")) };
-        if event.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        let event = Handle(event);
-        let mutex = unsafe { CreateMutexW(null(), 0, w!("Local\\MeterNestNativeInstance")) };
-        if mutex == null_mut() {
-            return Err(io::Error::last_os_error());
-        }
-        let exists = unsafe { GetLastError() == ERROR_ALREADY_EXISTS };
-        let mutex = Handle(mutex);
-        if exists {
-            if !tray_only && unsafe { SetEvent(event.0) } == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            return Ok(None);
-        }
-        Ok(Some(Primary {
-            _mutex: mutex,
-            event,
-        }))
-    }
-}
 pub use platform::open;

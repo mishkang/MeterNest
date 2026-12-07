@@ -1,10 +1,5 @@
-#[cfg(any(target_os = "windows", test))]
-pub mod windows_local;
-#[cfg(target_os = "macos")]
 pub mod data;
-#[cfg(target_os = "macos")]
 pub mod ipc_client;
-#[cfg(target_os = "macos")]
 pub mod standalone;
 
 pub const MESSAGES: [(&str, &str); 7] = [
@@ -28,15 +23,11 @@ pub fn failure(code: &str) -> crate::error::AppError {
 #[derive(Debug, Clone)]
 pub enum WorkBuddyResult {
     Credits(Value),
-    #[cfg(target_os = "macos")]
     Models(Vec<serde_json::Value>),
-    #[cfg(target_os = "macos")]
     Identity { account_key: String },
-    #[cfg(target_os = "macos")]
     Checkin { account_key: String, outcome: String, credit: Option<f64>, streak: Option<f64> },
 }
 
 use serde_json::Value;
 
-#[cfg(target_os = "macos")]
 mod query;

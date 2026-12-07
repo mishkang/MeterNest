@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=MeterNest
-Comment=View Codex quota and public quota news
-Exec=/usr/bin/meternest
-Icon=meternest
-Terminal=false
-Categories=Utility;

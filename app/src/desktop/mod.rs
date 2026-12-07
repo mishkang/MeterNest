@@ -2,8 +2,6 @@ mod assets;
 mod instance;
 #[cfg(debug_assertions)]
 pub mod smoke;
-#[cfg(target_os = "windows")]
-mod toast;
 
 use crate::core::CoreHandle;
 use crate::error::AppError;
@@ -19,21 +17,14 @@ use tao::window::{Window, WindowBuilder};
 use tray_icon::{Icon, TrayIcon, TrayIconEvent};
 use wry::{WebView, WebViewBuilder};
 
-#[cfg(target_os = "macos")]
 pub use tao::dpi::LogicalPosition;
 pub use tao::dpi::{LogicalSize, Position, Size};
-#[cfg(target_os = "windows")]
-pub use tao::dpi::{PhysicalPosition, PhysicalSize};
 pub type Result<T> = std::result::Result<T, AppError>;
-
-#[cfg(target_os = "windows")]
-pub use toast::show as notify;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum View {
     Panel,
     Settings,
-    #[cfg(target_os = "macos")]
     Hover,
 }
 impl View {
@@ -41,7 +32,6 @@ impl View {
         match label {
             "panel" => Some(Self::Panel),
             "settings" => Some(Self::Settings),
-            #[cfg(target_os = "macos")]
             "hover" => Some(Self::Hover),
             _ => None,
         }
@@ -51,7 +41,6 @@ impl View {
         match self {
             Self::Panel => "panel",
             Self::Settings => "settings",
-            #[cfg(target_os = "macos")]
             Self::Hover => "hover",
         }
     }
@@ -59,7 +48,6 @@ impl View {
         match self {
             Self::Panel => "/codex-monitor/panel.html",
             Self::Settings => "/settings/index.html",
-            #[cfg(target_os = "macos")]
             Self::Hover => "/codex-monitor/hover.html",
         }
     }
@@ -75,27 +63,18 @@ struct HostedWindow {
 struct Ui {
     windows: HashMap<View, HostedWindow>,
     tray: Option<TrayIcon>,
-    #[cfg(target_os = "macos")]
     application_menu: Option<muda::Menu>,
-    #[cfg(target_os = "macos")]
     settings_position: Option<objc2_foundation::NSRect>,
-    #[cfg(target_os = "windows")]
-    settings_position: Option<PhysicalPosition<i32>>,
 }
 
 impl Ui {
     fn close_window(&mut self, view: View) {
-        #[cfg(target_os = "macos")]
         if view == View::Settings {
             use tao::platform::macos::WindowExtMacOS;
             if let Some(host) = self.windows.get(&view) {
                 let native = host.window.ns_window().cast::<objc2_app_kit::NSWindow>();
                 self.settings_position = unsafe { native.as_ref() }.map(|window| window.frame());
             }
-        }
-        #[cfg(target_os = "windows")]
-        if view == View::Settings {
-            self.settings_position = self.windows.get(&view).and_then(|host| host.window.outer_position().ok());
         }
         self.windows.remove(&view);
     }
@@ -121,8 +100,6 @@ struct AppState {
     runtime: tokio::runtime::Handle,
     app_thread: std::thread::ThreadId,
     core: OnceLock<CoreHandle>,
-    #[cfg(target_os = "windows")]
-    pub readout: crate::win::Readout,
 }
 
 #[derive(Clone)]
@@ -144,10 +121,6 @@ impl AppHandle {
     }
     pub fn runtime(&self) -> &tokio::runtime::Handle {
         &self.0.runtime
-    }
-    #[cfg(target_os = "windows")]
-    pub fn readout(&self) -> &crate::win::Readout {
-        &self.0.readout
     }
 
     pub fn run_on_main_thread(&self, f: impl FnOnce() + Send + 'static) -> Result<()> {
@@ -267,20 +240,6 @@ impl WebviewWindow {
         })
     }
 
-    #[cfg(target_os = "windows")]
-    pub fn show(&self) -> Result<()> {
-        self.on_window(|w| {
-            w.window.set_visible(true);
-            Ok(())
-        })
-    }
-    #[cfg(target_os = "windows")]
-    pub fn hide(&self) -> Result<()> {
-        self.on_window(|w| {
-            w.window.set_visible(false);
-            Ok(())
-        })
-    }
     pub fn set_focus(&self) -> Result<()> {
         self.on_window(|w| {
             w.window.set_focus();
@@ -317,22 +276,7 @@ impl WebviewWindow {
             Ok(())
         })
     }
-    #[cfg(target_os = "windows")]
-    pub fn inner_size(&self) -> Result<PhysicalSize<u32>> {
-        self.on_window(|w| Ok(w.window.inner_size()))
-    }
-    #[cfg(target_os = "windows")]
-    pub fn outer_size(&self) -> Result<PhysicalSize<u32>> {
-        self.on_window(|w| Ok(w.window.outer_size()))
-    }
-    #[cfg(target_os = "windows")]
-    pub fn outer_position(&self) -> Result<PhysicalPosition<i32>> {
-        self.on_window(|w| w.window.outer_position().map_err(failed))
-    }
-    #[cfg(target_os = "windows")]
-    pub fn scale_factor(&self) -> Result<f64> {
-        self.on_window(|w| Ok(w.window.scale_factor()))
-    }
+
     pub fn destroy(&self) -> Result<()> {
         let (view, generation) = (self.view, self.generation);
         self.app.on_ui(move |ui| {
@@ -346,7 +290,6 @@ impl WebviewWindow {
             Ok(())
         })
     }
-    #[cfg(target_os = "macos")]
     pub fn with_native_view(
         &self,
         f: impl FnOnce(*mut std::ffi::c_void, *mut std::ffi::c_void) + Send + 'static,
@@ -362,14 +305,8 @@ impl WebviewWindow {
             Ok(())
         })
     }
-    #[cfg(target_os = "macos")]
     pub fn set_ignore_cursor_events(&self, ignore: bool) -> Result<()> {
         self.on_window(move |w| w.window.set_ignore_cursor_events(ignore).map_err(failed))
-    }
-    #[cfg(target_os = "windows")]
-    pub fn hwnd(&self) -> Result<isize> {
-        use tao::platform::windows::WindowExtWindows;
-        self.on_window(|w| Ok(w.window.hwnd()))
     }
 }
 
@@ -383,51 +320,7 @@ impl Tray {
             Ok(())
         })
     }
-    #[cfg(target_os = "windows")]
-    pub fn rect(&self) -> Option<tray_icon::Rect> {
-        self.0
-            .on_ui(|ui| Ok(ui.tray.as_ref().and_then(TrayIcon::rect)))
-            .ok()
-            .flatten()
-    }
-    #[cfg(target_os = "windows")]
-    pub fn set_tooltip(&self, title: impl Into<String>) -> Result<()> {
-        let title = title.into();
-        self.0.on_ui(move |ui| match &ui.tray {
-            Some(tray) => tray.set_tooltip(Some(title)).map_err(failed),
-            None => Ok(()),
-        })
-    }
-    #[cfg(target_os = "windows")]
-    pub fn set_visible(&self, visible: bool) -> Result<()> {
-        self.0.on_ui(move |ui| match &ui.tray {
-            Some(tray) => tray.set_visible(visible).map_err(failed),
-            None => Ok(()),
-        })
-    }
-    #[cfg(target_os = "windows")]
-    pub fn set_icon(&self, rgba: Option<(Vec<u8>, u32, u32)>) -> Result<()> {
-        self.0.on_ui(move |ui| match &ui.tray {
-            Some(tray) => {
-                let icon = if let Some((pixels, width, height)) = rgba {
-                    Icon::from_rgba(pixels, width, height).map_err(failed)?
-                } else {
-                    app_icon()?
-                };
-                tray.set_icon(Some(icon)).map_err(failed)
-            }
-            None => Ok(()),
-        })
-    }
-    #[cfg(target_os = "windows")]
-    pub fn hwnd(&self) -> Result<isize> {
-        self.0.on_ui(|ui| {
-            Ok(ui
-                .tray
-                .as_ref()
-                .map_or(0, |tray| tray.window_handle() as isize))
-        })
-    }
+
 }
 
 pub fn app_icon() -> Result<Icon> {
@@ -481,18 +374,10 @@ fn create_window(
         .with_transparent(!settings)
         .with_focused(false)
         .with_focusable(matches!(view, View::Panel | View::Settings));
-    #[cfg(target_os = "windows")]
-    {
-        use tao::platform::windows::WindowBuilderExtWindows;
-        window_builder = window_builder
-            .with_skip_taskbar(!settings)
-            .with_always_on_top(!settings);
-    }
     if settings {
         window_builder = window_builder.with_background_color((245, 247, 250, 255));
     }
     let window = window_builder.build(target).map_err(failed)?;
-    #[cfg(target_os = "macos")]
     {
         use tao::platform::macos::WindowExtMacOS;
         let owner = window.ns_window().cast::<objc2_app_kit::NSWindow>();
@@ -504,12 +389,6 @@ fn create_window(
             } else {
                 owner.setHasShadow(false);
             }
-        }
-    }
-    #[cfg(target_os = "windows")]
-    if settings {
-        if let Some(position) = UI.with_borrow(|ui| ui.settings_position) {
-            window.set_outer_position(position);
         }
     }
     let access = WebviewWindow {
@@ -590,9 +469,7 @@ pub fn run(start: impl FnOnce(&AppHandle) -> Result<()> + 'static, tray_only: bo
         Some(listener) => listener,
         None => return Ok(()),
     };
-    #[allow(unused_mut)]
     let mut event_loop = EventLoopBuilder::<Message>::with_user_event().build();
-    #[cfg(target_os = "macos")]
     {
         use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
         event_loop.set_activation_policy(ActivationPolicy::Accessory);
@@ -606,8 +483,6 @@ pub fn run(start: impl FnOnce(&AppHandle) -> Result<()> + 'static, tray_only: bo
         runtime: runtime.handle().clone(),
         app_thread: std::thread::current().id(),
         core: OnceLock::new(),
-        #[cfg(target_os = "windows")]
-        readout: crate::win::Readout::default(),
     }));
     listener.listen({
         let proxy = proxy.clone();
@@ -649,12 +524,9 @@ pub fn run(start: impl FnOnce(&AppHandle) -> Result<()> + 'static, tray_only: bo
             }
             Event::UserEvent(Message::Quit(code)) if !quitting => {
                 quitting = true;
-                #[cfg(target_os = "windows")]
-                crate::win::dispose_readout(&app);
                 let handle = app.clone();
                 if let Some(core) = app.core() {
                     core.post_job(Box::new(move |core| {
-                        #[cfg(target_os = "macos")]
                         {
                             crate::automations::system_wake::dispose(core);
                             crate::automations::scheduler::dispose(core);
@@ -716,7 +588,6 @@ pub fn install_tray(menu: muda::Menu) -> Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
 pub fn install_application_menu(menu: muda::Menu) {
     menu.init_for_nsapp();
     UI.with_borrow_mut(|ui| ui.application_menu = Some(menu));
