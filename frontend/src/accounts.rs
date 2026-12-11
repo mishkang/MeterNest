@@ -146,6 +146,19 @@ fn render_quota(container: &El, quota: &Value) {
     if let Some(count) = quota["resetCredits"].as_i64() {
         append(container, &[el("span", "", tr!("可用重置次数：{0}", count))]);
     }
+    let now = js_sys::Date::now();
+    let next_recovery = windows.iter()
+        .filter_map(|window| window["resetsAt"].as_f64())
+        .map(|seconds| seconds * 1000.0)
+        .filter(|time| time.is_finite() && *time > now)
+        .min_by(f64::total_cmp);
+    if let Some(at) = next_recovery {
+        let date = crate::i18n::date_format(at, &[
+            ("month", "2-digit"), ("day", "2-digit"), ("hour", "2-digit"),
+            ("minute", "2-digit"), ("second", "2-digit"), ("hourCycle", "h23"),
+        ]);
+        append(container, &[el("span", "", tr!("额度恢复：{0}", date))]);
+    }
     if let Some(sampled) = quota["sampledAt"].as_f64().filter(|_| !windows.is_empty() || quota["resetCredits"].is_number()) {
         if get_attr(container, "data-active") != "true" || yes(&quota["cached"]) {
             let date = crate::i18n::date_format(sampled, &[("month", "numeric"), ("day", "numeric"), ("hour", "2-digit"), ("minute", "2-digit")]);

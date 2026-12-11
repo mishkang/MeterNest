@@ -25,6 +25,8 @@
           <section aria-labelledby="sources-label">
             <label class="setting-row"><span class="row-copy"><strong>Codex</strong><small>套餐额度与窗口恢复时间</small></span><input id="source-codex" type="checkbox" checked></label>
             <label class="setting-row sub-row"><span class="row-copy"><strong>最近额度动态</strong><small>关闭后隐藏动态，并停止获取与动态通知</small></span><input id="show-reset-feed" type="checkbox" checked></label>
+            <label class="setting-row"><span class="row-copy"><strong>Claude Code</strong><small>本机账号与剩余额度</small></span><input id="source-claude" type="checkbox" checked></label>
+            <label class="setting-row sub-row"><span class="row-copy"><strong>最近额度动态</strong><small>从 AI 哨兵获取 Claude Code 公开额度动态</small></span><input id="show-claude-feed" type="checkbox" checked></label>
             <label class="setting-row"><span class="row-copy"><strong>WorkBuddy</strong><small>账号与总剩余积分</small></span><input id="source-workbuddy" type="checkbox" checked></label>
             <label class="setting-row sub-row"><span class="row-copy"><strong>积分与模型</strong><small id="workbuddy-history-hint">关闭后停止获取明细与模型，总积分继续更新</small></span><input id="show-workbuddy-history" type="checkbox" checked></label>
           </section>
@@ -69,8 +71,10 @@
           <div class="group-heading"><h2 id="refresh-label">自动刷新间隔</h2><span class="group-note">最少 1 分钟</span></div>
           <section class="refresh-inputs" role="group" aria-labelledby="refresh-label">
             <label class="setting-row" for="refresh-codex"><span>Codex 额度</span><span class="interval"><input id="refresh-codex" type="number" min="1" step="1" inputmode="numeric" required value="1"><span>分钟</span></span></label>
+            <label class="setting-row" for="refresh-claude"><span>Claude Code 额度</span><span class="interval"><input id="refresh-claude" type="number" min="1" step="1" inputmode="numeric" required value="10"><span>分钟</span></span></label>
             <label class="setting-row" for="refresh-workbuddy"><span class="row-copy"><strong id="refresh-workbuddy-title">WorkBuddy 积分</strong><small id="refresh-workbuddy-hint">刷新积分余额和已开启的积分明细</small></span><span class="interval"><input id="refresh-workbuddy" type="number" min="1" step="1" inputmode="numeric" required value="5" aria-describedby="refresh-workbuddy-hint"><span>分钟</span></span></label>
             <label class="setting-row" for="refresh-feed"><span class="row-copy"><strong>Codex 公开额度动态</strong><small id="refresh-feed-hint">刷新 Codex Reset FM 的公开重置消息</small></span><span class="interval"><input id="refresh-feed" type="number" min="1" step="1" inputmode="numeric" required value="10" aria-describedby="refresh-feed-hint"><span>分钟</span></span></label>
+            <label class="setting-row" for="refresh-claudeFeed"><span class="row-copy"><strong>Claude Code 公开额度动态</strong><small>从 AI 哨兵获取 Claude Code 公开额度动态</small></span><span class="interval"><input id="refresh-claudeFeed" type="number" min="1" step="1" inputmode="numeric" required value="10"><span>分钟</span></span></label>
             <label class="setting-row" for="refresh-models"><span class="row-copy"><strong>WorkBuddy 模型倍率与优惠</strong><small id="refresh-models-hint">更新「模型」页的模型列表、积分倍率和限时优惠</small></span><span class="interval"><input id="refresh-models" type="number" min="1" step="1" inputmode="numeric" required value="10" aria-describedby="refresh-models-hint"><span>分钟</span></span></label>
           </section>
           <p class="section-note">隐藏的来源或动态会暂停更新，原有间隔保留。</p>

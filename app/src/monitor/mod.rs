@@ -1,5 +1,6 @@
 pub(crate) mod codex_quota;
 pub mod codex_binary;
+pub mod claude;
 pub mod data;
 pub mod feed;
 pub mod hover;
@@ -35,13 +36,14 @@ pub struct Monitor {
     pub compact_heights: HashMap<String, i64>,
     pub network: bool,
     pub timer_gen: u64,
-    pub pending: bool,
-    pub pending_parts: u8,
     pub workbuddy_pending: bool,
     workbuddy_refresh_after_checkin: bool,
     pub models_pending: bool,
     pub workbuddy_failures: u32,
     feed_failures: usize,
+    feed_pending: bool,
+    claude_pending: bool,
+    claude_feed_pending: bool,
     pub enabled_providers: Value,
     pub show_reset_feed: bool,
     pub show_workbuddy_history: bool,
@@ -54,6 +56,7 @@ pub struct Monitor {
     pub(crate) codex_quota_session: Option<local_client::CodexSession>,
     codex_flight: Option<codex_quota::Flight>,
     codex_sample_proxy: Option<String>,
+    startup_codex_quota: Option<(local_client::CodexSession, Value, i64)>,
     notifications: ResetNotifications,
     pub hover: HoverState,
 }
@@ -65,9 +68,11 @@ impl Monitor {
         let show_reset_feed = prefs.get("showResetFeed").and_then(Value::as_bool).unwrap_or(true);
         let show_workbuddy_history = prefs.get("showWorkBuddyHistory").and_then(Value::as_bool).unwrap_or(true);
         let refresh_minutes = crate::prefs::normalize_refresh_minutes(prefs.get("refreshMinutes").cloned().unwrap_or(Value::Null));
-        let provider = if enabled_providers.get("codex").and_then(Value::as_bool).unwrap_or(true) { "codex" } else { "workbuddy" };
+        let provider = first_provider(&enabled_providers);
         let state = json!({
             "showResetFeed": show_reset_feed,
+            "showClaudeFeed": prefs["showClaudeFeed"],
+            "claude": {"account":null,"records":[],"loading":false,"accountError":"","feedLoading":false,"sources":[]},
             "showWorkBuddyHistory": show_workbuddy_history,
             "enabledProviders": enabled_providers.clone(),
             "refreshMinutes": refresh_minutes.clone(),
@@ -96,17 +101,18 @@ impl Monitor {
             compact_heights: HashMap::new(),
             network: false,
             timer_gen: 0,
-            pending: false,
-            pending_parts: 0,
             workbuddy_pending: false,
             workbuddy_refresh_after_checkin: false,
             models_pending: false,
             workbuddy_failures: 0,
             feed_failures: 0,
+            feed_pending: false,
+            claude_pending: false,
+            claude_feed_pending: false,
             enabled_providers,
             show_reset_feed,
             show_workbuddy_history,
-            provider_epoch: HashMap::from([("codex".into(), 0), ("workbuddy".into(), 0), ("feed".into(), 0)]),
+            provider_epoch: HashMap::from([("codex".into(), 0), ("workbuddy".into(), 0), ("feed".into(), 0), ("claude".into(), 0), ("claudeFeed".into(), 0)]),
             refresh_minutes,
             last_refresh_at: HashMap::from([("codex".into(), None), ("feed".into(), None), ("workbuddy".into(), None), ("models".into(), None)]),
             next_refresh_at: HashMap::from([("codex".into(), None), ("feed".into(), None), ("workbuddy".into(), None), ("models".into(), None)]),
@@ -115,6 +121,7 @@ impl Monitor {
             codex_quota_session: None,
             codex_flight: None,
             codex_sample_proxy: None,
+            startup_codex_quota: None,
             notifications: ResetNotifications::new(notification_history, cached_records),
             hover: HoverState::default(),
         };
@@ -130,6 +137,10 @@ impl Monitor {
     }
 }
 
+fn first_provider(providers: &Value) -> &'static str {
+    ["codex", "claude", "workbuddy"].into_iter().find(|name| providers[name] == true).unwrap_or("codex")
+}
+
 fn epoch_of(core: &Core, provider: &str) -> u64 {
     *core.monitor.provider_epoch.get(provider).unwrap_or(&0)
 }
@@ -143,8 +154,8 @@ fn enabled(core: &Core, provider: &str) -> bool {
         "models" => {
             monitor.enabled_providers.get("workbuddy").and_then(Value::as_bool).unwrap_or(false) && monitor.show_workbuddy_history
         }
-        "codex" => monitor.enabled_providers.get("codex").and_then(Value::as_bool).unwrap_or(false),
-        "workbuddy" => monitor.enabled_providers.get("workbuddy").and_then(Value::as_bool).unwrap_or(false),
+        "claudeFeed" => monitor.enabled_providers["claude"] == true && monitor.state["showClaudeFeed"] == true,
+        "codex" | "workbuddy" | "claude" => monitor.enabled_providers[provider] == true,
         _ => false,
     }
 }
@@ -165,6 +176,8 @@ pub(crate) fn interval_of(core: &Core, provider: &str) -> i64 {
 
 pub fn snapshot(core: &Core) -> Value {
     let mut state = core.monitor.state.clone();
+    state["loading"] = state["accountLoading"].clone();
+    apply_startup_codex_quota(&mut state, core.monitor.startup_codex_quota.as_ref());
     let now = now_ms();
     if let Some(records) = state["records"].as_array_mut() {
         for record in records {
@@ -186,7 +199,7 @@ pub fn publish(core: &mut Core) {
             let _ = panel.emit("codex-monitor-updated", &state);
         }
     }
-    crate::automations::scheduler::on_quota_update(core, state.clone());
+    crate::automations::scheduler::on_quota_update(core, core.monitor.state.clone());
     hover_update(core, hover_summary(&state, crate::i18n::resolve(&core.prefs())));
     update_tray_title(core);
 }
@@ -196,7 +209,9 @@ pub fn update_tray_title(core: &mut Core) {
         return;
     }
     let prefs = core.prefs();
-    let title = tray_value_title(&core.monitor.state, &prefs);
+    let mut state = core.monitor.state.clone();
+    apply_startup_codex_quota(&mut state, core.monitor.startup_codex_quota.as_ref());
+    let title = tray_value_title(&state, &prefs);
 
     let _ = core.app.run_on_main_thread(move || {
         if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
@@ -207,12 +222,6 @@ pub fn update_tray_title(core: &mut Core) {
             }
         }
     });
-}
-
-fn set_state_flag(state: &mut Value, key: &str, value: Value) {
-    if state.get(key).map(|existing| existing != &value).unwrap_or(true) {
-        state[key] = value;
-    }
 }
 
 /// One deadline timer for both providers; manual refresh moves only that
@@ -226,9 +235,11 @@ fn schedule_refresh(core: &mut Core) {
     let now = now_ms();
     let mut deadlines: Vec<i64> = Vec::new();
     let codex_enabled = core.monitor.enabled_providers.get("codex").and_then(Value::as_bool).unwrap_or(false);
-    if codex_enabled && !core.monitor.pending && !core.codex_switching {
-        deadlines.push(core.monitor.next_refresh_at.get("codex").copied().flatten().unwrap_or(now));
-        if enabled(core, "feed") {
+    if codex_enabled && !core.codex_switching {
+        if core.monitor.codex_flight.is_none() {
+            deadlines.push(core.monitor.next_refresh_at.get("codex").copied().flatten().unwrap_or(now));
+        }
+        if enabled(core, "feed") && !core.monitor.feed_pending {
             deadlines.push(core.monitor.next_refresh_at.get("feed").copied().flatten().unwrap_or(now));
         }
     }
@@ -238,6 +249,12 @@ fn schedule_refresh(core: &mut Core) {
     }
     if enabled(core, "models") && !core.monitor.models_pending {
         deadlines.push(core.monitor.next_refresh_at.get("models").copied().flatten().unwrap_or(now));
+    }
+    if enabled(core, "claude") && !core.monitor.claude_pending {
+        deadlines.push(core.monitor.next_refresh_at.get("claude").copied().flatten().unwrap_or(now));
+    }
+    if enabled(core, "claudeFeed") && !core.monitor.claude_feed_pending {
+        deadlines.push(core.monitor.next_refresh_at.get("claudeFeed").copied().flatten().unwrap_or(now));
     }
     if deadlines.is_empty() {
         return;
@@ -260,7 +277,7 @@ pub fn update_refresh_settings(core: &mut Core) {
     let prefs = core.prefs();
     let next = crate::prefs::normalize_refresh_minutes(prefs.get("refreshMinutes").cloned().unwrap_or(Value::Null));
     let mut changed = false;
-    for provider in ["codex", "workbuddy", "feed", "models"] {
+    for provider in ["codex", "workbuddy", "feed", "models", "claude", "claudeFeed"] {
         let value = next.get(provider).and_then(Value::as_i64).unwrap_or(10);
         if core.monitor.refresh_minutes.get(provider).and_then(Value::as_i64) != Some(value) {
             changed = true;
@@ -289,6 +306,25 @@ pub fn update_provider_settings(core: &mut Core) {
     let next_feed = prefs.get("showResetFeed").and_then(Value::as_bool).unwrap_or(true);
     let next_history = prefs.get("showWorkBuddyHistory").and_then(Value::as_bool).unwrap_or(true);
     let mut changed = false;
+    let next_claude_feed = prefs["showClaudeFeed"] == true;
+    let claude_changed = next["claude"] != core.monitor.enabled_providers["claude"];
+    if claude_changed {
+        changed = true;
+        *core.monitor.provider_epoch.get_mut("claude").unwrap() += 1;
+        core.monitor.next_refresh_at.remove("claude");
+        core.monitor.state["claude"]["loading"] = json!(false);
+    }
+    if claude_changed || core.monitor.state["showClaudeFeed"] != next_claude_feed {
+        changed = true;
+        *core.monitor.provider_epoch.get_mut("claudeFeed").unwrap() += 1;
+        core.monitor.next_refresh_at.remove("claudeFeed");
+        core.monitor.state["showClaudeFeed"] = json!(next_claude_feed);
+        core.monitor.state["claude"]["feedLoading"] = json!(false);
+        if !next_claude_feed {
+            core.monitor.state["claude"]["records"] = json!([]);
+            core.monitor.state["claude"]["sources"] = json!([]);
+        }
+    }
     if next_feed != core.monitor.show_reset_feed {
         changed = true;
         *core.monitor.provider_epoch.get_mut("feed").unwrap() += 1;
@@ -344,7 +380,7 @@ pub fn update_provider_settings(core: &mut Core) {
     core.monitor.state["enabledProviders"] = core.monitor.enabled_providers.clone();
     let provider = core.monitor.state.get("provider").and_then(Value::as_str).unwrap_or("codex").to_string();
     if !enabled(core, &provider) {
-        let fallback = if enabled(core, "codex") { "codex" } else { "workbuddy" };
+        let fallback = first_provider(&core.monitor.enabled_providers);
         core.monitor.state["provider"] = json!(fallback);
     }
     crate::monitor::hover::hide(core);
@@ -358,6 +394,7 @@ pub fn update_provider_settings(core: &mut Core) {
 pub fn refresh_background(core: &mut Core) {
     refresh_provider(core, "codex", false);
     refresh_provider(core, "workbuddy", false);
+    refresh_provider(core, "claude", false);
     refresh_models(core, false);
 }
 
@@ -527,6 +564,72 @@ pub fn refresh_workbuddy(core: &mut Core, force: bool) -> Value {
     snapshot(core)
 }
 
+fn refresh_claude(core: &mut Core, force: bool) {
+    let due = |key| force || now_ms() >= core.monitor.next_refresh_at.get(key).copied().flatten().unwrap_or(0);
+    let usage_due = !core.monitor.claude_pending && due("claude");
+    let feed_due = enabled(core, "claudeFeed") && !core.monitor.claude_feed_pending && due("claudeFeed");
+    if usage_due {
+        core.monitor.claude_pending = true;
+        core.monitor.state["claude"]["loading"] = json!(true);
+        let epoch = epoch_of(core, "claude");
+        let handle = core.handle.clone();
+        handle.clone().spawn_task(async move {
+            let account = claude::fetch_account(force).await;
+            handle.post_job(Box::new(move |core| {
+                core.monitor.claude_pending = false;
+                if valid_request(core, "claude", epoch) {
+                    let data = &mut core.monitor.state["claude"];
+                    data["loading"] = json!(false);
+                    let (account, error) = match account {
+                        Ok(account) => (account, ""),
+                        Err(error) => (Value::Null, error),
+                    };
+                    data["accountError"] = json!(error);
+                    data["account"] = account;
+                    record_claude_refresh(core, "claude");
+                }
+                schedule_refresh(core);
+            }));
+        });
+    }
+    if feed_due {
+        core.monitor.claude_feed_pending = true;
+        core.monitor.state["claude"]["feedLoading"] = json!(true);
+        let epoch = epoch_of(core, "claudeFeed");
+        let handle = core.handle.clone();
+        let proxy = core.proxy_url();
+        handle.clone().spawn_task(async move {
+            let records = claude::fetch_feed(&proxy).await;
+            handle.post_job(Box::new(move |core| {
+                core.monitor.claude_feed_pending = false;
+                if valid_request(core, "claudeFeed", epoch) {
+                    let data = &mut core.monitor.state["claude"];
+                    data["feedLoading"] = json!(false);
+                    let ok = records.is_some();
+                    if let Some(records) = records {
+                        data["records"] = json!(records);
+                        data["feedUpdatedAt"] = json!(to_iso(now_ms()));
+                    }
+                    data["sources"] = json!([{"name":"AI 哨兵","url":claude::FEED_URL,"ok":ok}]);
+                    record_claude_refresh(core, "claudeFeed");
+                }
+                schedule_refresh(core);
+            }));
+        });
+    }
+    if usage_due || feed_due {
+        publish(core);
+    }
+}
+
+fn record_claude_refresh(core: &mut Core, key: &str) {
+    let now = now_ms();
+    let next = now.saturating_add(interval_of(core, key));
+    core.monitor.last_refresh_at.insert(key.to_owned(), Some(now));
+    core.monitor.next_refresh_at.insert(key.to_owned(), Some(next));
+    publish(core);
+}
+
 pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
     if core.monitor.disposed || !core.monitor.network {
         return snapshot(core);
@@ -537,37 +640,37 @@ pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
     if provider == "workbuddy" {
         return refresh_workbuddy(core, force);
     }
-    if core.monitor.pending || core.codex_switching {
+    if provider == "claude" {
+        refresh_claude(core, force);
         return snapshot(core);
     }
-    let usage_due = force
-        || core.monitor.next_refresh_at.get("codex").copied().flatten().is_none()
-        || now_ms() >= core.monitor.next_refresh_at.get("codex").copied().flatten().unwrap_or(0);
-    let feed_due = enabled(core, "feed")
-        && (force
-            || core.monitor.next_refresh_at.get("feed").copied().flatten().is_none()
-            || now_ms() >= core.monitor.next_refresh_at.get("feed").copied().flatten().unwrap_or(0));
+    if core.codex_switching {
+        return snapshot(core);
+    }
+    let time = now_ms();
+    let usage_due = (force || core.monitor.codex_flight.is_none()) && (force
+        || time >= core.monitor.next_refresh_at.get("codex").copied().flatten().unwrap_or(0));
+    let feed_due = enabled(core, "feed") && !core.monitor.feed_pending
+        && (force || time >= core.monitor.next_refresh_at.get("feed").copied().flatten().unwrap_or(0));
     if !usage_due && !feed_due {
         return snapshot(core);
     }
     let feed_epoch = epoch_of(core, "feed");
-    core.monitor.pending = true;
-    core.monitor.pending_parts = (if usage_due { 1 } else { 0 }) + (if feed_due { 1 } else { 0 });
-    set_state_flag(&mut core.monitor.state, "loading", json!(true));
-    set_state_flag(&mut core.monitor.state, "accountLoading", json!(usage_due));
-    set_state_flag(&mut core.monitor.state, "feedLoading", json!(feed_due));
-    publish(core);
+    if feed_due {
+        core.monitor.feed_pending = true;
+        core.monitor.state["feedLoading"] = json!(true);
+    }
     if usage_due {
         codex_quota::refresh(core);
     }
+    publish(core);
     if feed_due {
         let handle = core.handle.clone();
         let proxy = core.proxy_url();
         handle.clone().spawn_task(async move {
-            let mut results: Vec<Result<Vec<Value>, AppError>> = Vec::new();
-            for source in SOURCES.iter() {
-                results.push(crate::monitor::feed::fetch_source(source, &proxy).await);
-            }
+            let results = futures::future::join_all(
+                SOURCES.iter().map(|source| crate::monitor::feed::fetch_source(source, &proxy))
+            ).await;
             handle.post_job(Box::new(move |core: &mut Core| {
                 let valid = valid_request(core, "feed", feed_epoch);
                 let mut retry_delay = None;
@@ -626,32 +729,25 @@ pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
                     core.monitor.state["sources"] = Value::Array(sources);
                     retry_delay = feed::retry_delay(&mut core.monitor.feed_failures, transient_failure);
                 }
+                core.monitor.feed_pending = false;
                 core.monitor.state["feedLoading"] = json!(false);
-                finish_pending_part(core, "feed", Some((feed_epoch, retry_delay)));
+                finish_feed_refresh(core, feed_epoch, retry_delay);
             }));
         });
     }
     snapshot(core)
 }
 
-fn finish_pending_part(core: &mut Core, provider: &str, schedule: Option<(u64, Option<i64>)>) {
-    if let Some((_, retry_delay)) = schedule.filter(|(epoch, _)| valid_request(core, provider, *epoch)) {
+fn finish_feed_refresh(core: &mut Core, epoch: u64, retry_delay: Option<i64>) {
+    let provider = "feed";
+    if valid_request(core, provider, epoch) {
         let now = now_ms();
         let normal_interval = interval_of(core, provider);
         let delay = retry_delay.map_or(normal_interval, |retry| retry.min(normal_interval));
         core.monitor.last_refresh_at.insert(provider.to_string(), Some(now));
         core.monitor.next_refresh_at.insert(provider.to_string(), Some(now.saturating_add(delay)));
     }
-    if core.monitor.pending_parts > 0 {
-        core.monitor.pending_parts -= 1;
-    }
-    if core.monitor.pending_parts == 0 {
-        core.monitor.pending = false;
-        core.monitor.state["loading"] = json!(false);
-        publish(core);
-    } else {
-        publish(core);
-    }
+    publish(core);
     schedule_refresh(core);
 }
 
@@ -670,6 +766,7 @@ pub fn codex_login_change_finished(core: &mut Core, changed: bool) {
 impl Monitor {
     fn clear_codex_quota(&mut self) {
         self.codex_quota_session = None;
+        self.startup_codex_quota = None;
         self.codex_sample_proxy = None;
         self.state["account"] = Value::Null;
         self.state["updatedAt"] = Value::Null;
@@ -684,11 +781,50 @@ impl Monitor {
     }
 }
 
+fn apply_startup_codex_quota(state: &mut Value, cache: Option<&(local_client::CodexSession, Value, i64)>) {
+    if state["account"].is_null() {
+        if let Some((_, account, sampled_at)) = cache {
+            state["account"] = account.clone();
+            state["updatedAt"] = json!(to_iso(*sampled_at));
+            state["accountFromStartupCache"] = json!(true);
+        }
+    }
+}
+
+fn restore_startup_codex_quota(core: &mut Core) {
+    if !enabled(core, "codex") || !crate::codex_accounts::quota::has_saved_quota(&core.store) {
+        return;
+    }
+    let epoch = epoch_of(core, "codex");
+    let handle = core.handle.clone();
+    handle.clone().spawn_task(async move {
+        let Some(session) = local_client::read_codex_session().await else { return };
+        handle.post_job(Box::new(move |core| {
+            if !valid_request(core, "codex", epoch) || core.codex_switching
+                || !core.monitor.state["account"].is_null()
+                || core.monitor.state["accountError"] != ""
+            {
+                return;
+            }
+            if let Some((account, at)) = crate::codex_accounts::quota::startup_view(&core.store, &session.account_key) {
+                core.monitor.startup_codex_quota = Some((session, account, at));
+                publish(core);
+            }
+        }));
+    });
+}
+
+impl Monitor {
+    fn visible_codex_session(&self) -> Option<&local_client::CodexSession> {
+        self.codex_quota_session.as_ref().or_else(|| self.startup_codex_quota.as_ref().map(|(session, _, _)| session))
+    }
+}
+
 fn check_panel_codex_login(core: &mut Core) {
     if !core.monitor.network || core.codex_switching || !enabled(core, "codex") {
         return;
     }
-    let Some(session) = core.monitor.codex_quota_session.as_ref() else { return };
+    let Some(session) = core.monitor.visible_codex_session() else { return };
     let previous = session.account_key.clone();
     let revision = session.revision.clone();
     let epoch = epoch_of(core, "codex");
@@ -700,7 +836,7 @@ fn check_panel_codex_login(core: &mut Core) {
         }
         handle.post_job(Box::new(move |core| {
             if !core.codex_switching && valid_request(core, "codex", epoch)
-                && core.monitor.codex_quota_session.as_ref().is_some_and(|session|
+                && core.monitor.visible_codex_session().is_some_and(|session|
                     session.account_key == previous && session.revision == revision
                 )
             {
@@ -778,7 +914,7 @@ pub fn select_provider(core: &mut Core, provider: &str, force: bool) -> Result<V
     if core.monitor.disposed || !core.monitor.network {
         return Ok(snapshot(core));
     }
-    if provider != "codex" && provider != "workbuddy" {
+    if !matches!(provider, "codex" | "claude" | "workbuddy") {
         return Err(AppError::message("不支持的额度来源"));
     }
     if !enabled(core, provider) {
@@ -797,7 +933,7 @@ pub fn refresh(core: &mut Core, provider: &str) -> Value {
     if provider == "models" {
         return refresh_models(core, true);
     }
-    if provider == "workbuddy" || provider == "codex" {
+    if matches!(provider, "codex" | "claude" | "workbuddy") {
         let _ = select_provider(core, provider, true);
     }
     snapshot(core)
@@ -886,7 +1022,11 @@ pub fn resize_panel(core: &mut Core) {
         return;
     }
     let provider = core.monitor.state.get("provider").and_then(Value::as_str).unwrap_or("codex").to_string();
-    let compact = if provider == "codex" { !core.monitor.show_reset_feed } else { !core.monitor.show_workbuddy_history };
+    let compact = match provider.as_ref() {
+        "codex" => !core.monitor.show_reset_feed,
+        "claude" => core.monitor.state["showClaudeFeed"] != true,
+        _ => !core.monitor.show_workbuddy_history,
+    };
     let default_height = if enabled(core, "codex") && enabled(core, "workbuddy") { 400 } else { 360 };
     let height = if compact {
         core.monitor.compact_heights.get(&provider).copied().map(|h| h as f64).unwrap_or(default_height as f64)
@@ -932,12 +1072,16 @@ pub fn fit_panel_height(core: &mut Core, provider: &str, height: f64) -> Result<
     if !(240.0..=crate::windows::PANEL_HEIGHT).contains(&height) {
         return Err(AppError::message("额度窗口尺寸无效"));
     }
-    if !matches!(provider, "codex" | "workbuddy")
+    if !matches!(provider, "codex" | "claude" | "workbuddy")
         || core.monitor.state["provider"].as_str() != Some(provider)
     {
         return Ok(false);
     }
-    let compact = if provider == "codex" { !core.monitor.show_reset_feed } else { !core.monitor.show_workbuddy_history };
+    let compact = match provider.as_ref() {
+        "codex" => !core.monitor.show_reset_feed,
+        "claude" => core.monitor.state["showClaudeFeed"] != true,
+        _ => !core.monitor.show_workbuddy_history,
+    };
     let height = height.ceil();
     if compact {
         let previous = core.monitor.compact_heights.get(provider).copied().unwrap_or(0);
@@ -958,12 +1102,13 @@ pub fn start(core: &mut Core, delay_initial_query: bool) -> bool {
     }
     core.monitor.network = true;
     core.monitor.started = true;
+    restore_startup_codex_quota(core);
     update_tray_title(core);
     if delay_initial_query {
         // Register the tray immediately, but let login-time networking/proxies
         // settle before any automatic query.
         let first_query_at = now_ms() + 10000;
-        for provider in ["codex", "feed", "workbuddy", "models"] {
+        for provider in ["codex", "feed", "claude", "claudeFeed", "workbuddy", "models"] {
             core.monitor.next_refresh_at.insert(provider.to_string(), Some(first_query_at));
         }
         schedule_refresh(core);
@@ -1001,6 +1146,7 @@ mod tests {
         let updated_at = to_iso(now_ms());
         let cache = json!({
             "version": 1,
+            "source": SOURCES[0].id,
             "updatedAt": updated_at,
             "events": [{
                 "id": "sample-reset", "tool": "codex", "type": "usage_reset",

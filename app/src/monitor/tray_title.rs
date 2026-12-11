@@ -14,6 +14,9 @@ pub fn tray_value_title(state: &Value, preferences: &Value) -> String {
             .cloned()
             .unwrap_or_default(),
     );
+    if enabled["codex"] != true && enabled["workbuddy"] != true {
+        return String::new();
+    }
     let source = preferences.get("trayValueSource").and_then(Value::as_str).unwrap_or("codex");
     if enabled_tray_source(source, &enabled) == "workbuddy" {
         let workbuddy = state.get("workbuddy").cloned().unwrap_or(Value::Null);
@@ -75,7 +78,7 @@ pub fn hover_summary(state: &Value, language: &str) -> Value {
             "codex".to_string(),
             Value::String(match remaining {
                 Some(value) if value.is_finite() => {
-                    let suffix = if !account_error.is_empty() { " · 上次结果" } else { "" };
+                    let suffix = if !account_error.is_empty() || state["accountFromStartupCache"] == true { " · 上次结果" } else { "" };
                     format(language, "剩余 {0}%{1}", &[&value.to_string(), text(language, suffix)])
                 }
                 _ => {

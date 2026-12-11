@@ -49,7 +49,35 @@ fn summarize(account: &Value, sampled_at: i64) -> Value {
             "windowDurationMins":window["windowDurationMins"],
             "resetsAt":window["resetsAt"],
         })).collect::<Vec<_>>();
-    json!({"sampledAt":sampled_at,"resetCredits":account["resetCredits"],"windows":windows})
+    json!({
+        "sampledAt":sampled_at,"resetCredits":account["resetCredits"],"windows":windows,
+        "plan":account["plan"],"buckets":account["buckets"]
+    })
+}
+
+pub fn has_saved_quota(store: &Store) -> bool {
+    store.get(QUOTAS).as_object().is_some_and(|map| !map.is_empty())
+}
+
+pub fn startup_view(store: &Store, account_key: &str) -> Option<(Value, i64)> {
+    let quotas = store.get(QUOTAS);
+    let quota = quotas.get(account_key)?;
+    let sampled_at = quota["sampledAt"].as_i64().filter(|at| *at > 0)?;
+    let metadata = crate::codex_accounts::saved_accounts(store.codex_accounts_path()).ok()
+        .and_then(|accounts| accounts.as_array()?.iter().find(|row| row["id"] == account_key).cloned());
+    let fallback = metadata.as_ref().unwrap_or(&Value::Null);
+    let buckets = quota["buckets"].as_array().filter(|list| !list.is_empty()).cloned()
+        .or_else(|| {
+            let windows = quota["windows"].as_array()?;
+            let mut windows = windows.iter().filter(|window| window["remainingPercent"].is_number());
+            Some(vec![json!({"id":"codex","primary":windows.next()?, "secondary":windows.next()})])
+        })?;
+    let field = |name: &str, legacy: &str| quota[name].as_str().filter(|s| !s.is_empty())
+        .or_else(|| fallback[legacy].as_str()).unwrap_or("");
+    Some((json!({
+        "status":"ready","identity":field("identity","email"),"plan":field("plan","plan"),
+        "resetCredits":quota["resetCredits"],"buckets":buckets,
+    }), sampled_at))
 }
 
 pub fn remember(store: &mut Store, id: &str, account: &Value, sampled_at: i64) -> Value {
@@ -137,5 +165,11 @@ mod tests {
         assert_eq!(catalog["accounts"][1]["quota"]["windows"], json!([]));
         assert!(catalog["detected"][0].get("quota").is_none());
         assert!(first.get("identity").is_none());
+        let (preview, sampled_at) = startup_view(&store, "one").unwrap();
+        assert_eq!(sampled_at, 10);
+        assert_eq!(preview["buckets"][1]["primary"]["remainingPercent"], 95);
+        assert!(preview.get("quotaSample").is_none());
+        assert!(startup_view(&store, "two").is_none());
+        assert!(startup_view(&store, "unknown").is_none());
     }
 }

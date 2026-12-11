@@ -1,4 +1,3 @@
-use super::data::parse_feed;
 use super::data::Source;
 use crate::error::AppError;
 use serde_json::Value;
@@ -68,7 +67,8 @@ pub async fn fetch_source(source: &Source, proxy: &str) -> Result<Vec<Value>, Ap
         body.extend_from_slice(&chunk);
     }
     let text = String::from_utf8_lossy(&body).to_string();
-    let records = parse_feed(&text, source).map_err(|_| AppError::new("FEED_FORMAT", "数据格式已变化"))?;
+    let records = super::data::parse_feed(&text, source)
+        .map_err(|_| AppError::new("FEED_FORMAT", "数据格式已变化"))?;
     if records.is_empty() {
         return Err(AppError::new("FEED_EMPTY", "来源暂未提供记录"));
     }

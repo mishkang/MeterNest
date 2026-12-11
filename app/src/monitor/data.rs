@@ -1,13 +1,8 @@
 use super::reset_notifications::FeedStage;
 use crate::error::AppError;
 use crate::util::{parse_time, to_iso};
-use once_cell::sync::Lazy;
-use regex::Regex;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
-
-static SCRIPT_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)<script\b([^>]*)>([\s\S]*?)</script>").unwrap());
-static FEED_ID_ATTR_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(?i)\bid\s*=\s*["']reset-feed-data["']"#).unwrap());
 
 pub struct Source {
     pub id: &'static str,
@@ -55,20 +50,16 @@ fn safe_link(value: &Value) -> Option<String> {
 }
 
 pub fn parse_feed(body: &str, source: &Source) -> Result<Vec<Value>, AppError> {
-    for captures in SCRIPT_RE.captures_iter(body) {
-        let attributes = captures.get(1).map(|m| m.as_str()).unwrap_or("");
-        if !FEED_ID_ATTR_RE.is_match(attributes) {
-            continue;
-        }
-        let embedded = captures.get(2).map(|m| m.as_str()).unwrap_or("");
-        let data: Value = serde_json::from_str(embedded.trim()).map_err(|_| AppError::message("数据格式已变化"))?;
-        let events = data.get("events").cloned().unwrap_or(Value::Null);
-        return parse_events(&events, source);
-    }
-    Err(AppError::message("数据格式已变化"))
+    static SCRIPT: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+        regex::Regex::new(r#"(?is)<script\b[^>]*\bid\s*=\s*["']reset-feed-data["'][^>]*>(.*?)</script>"#).unwrap()
+    });
+    let body = SCRIPT.captures(body).and_then(|m| m.get(1))
+        .ok_or_else(|| AppError::message("数据格式已变化"))?;
+    let data: Value = serde_json::from_str(body.as_str()).map_err(|_| AppError::message("数据格式已变化"))?;
+    parse_events(&data["events"], source)
 }
 
-fn parse_events(events: &Value, source: &Source) -> Result<Vec<Value>, AppError> {
+pub(super) fn parse_events(events: &Value, source: &Source) -> Result<Vec<Value>, AppError> {
     let list = events.as_array().ok_or_else(|| AppError::message("数据格式已变化"))?;
     let mut records = Vec::new();
     for event in list {
@@ -233,12 +224,12 @@ pub fn encode_feed_cache(records: &[Value], updated_at: &str) -> Value {
             })
         })
         .collect();
-    json!({ "version": 1, "updatedAt": updated_at, "events": events })
+    json!({ "version": 1, "source": SOURCES[0].id, "updatedAt": updated_at, "events": events })
 }
 
 pub fn decode_feed_cache(value: Value, now: i64) -> Option<(Vec<Value>, String)> {
     let version = value.get("version").and_then(Value::as_i64);
-    if version != Some(1) {
+    if version != Some(1) || value["source"] != SOURCES[0].id {
         return None;
     }
     let updated_at = value.get("updatedAt").and_then(Value::as_str)?;

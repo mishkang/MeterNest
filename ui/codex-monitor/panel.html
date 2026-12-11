@@ -11,6 +11,7 @@
   <header id="overview-header"><h1>额度速览<span class="live-dot"></span></h1><button id="refresh" title="刷新数据">刷新</button></header>
   <nav class="provider-tabs" role="tablist" aria-label="额度来源">
     <button id="tab-codex" role="tab" aria-selected="true" aria-controls="codex-content" data-provider="codex">Codex</button>
+    <button id="tab-claude" role="tab" aria-selected="false" aria-controls="claude-content" tabindex="-1" data-provider="claude">Claude Code</button>
     <button id="tab-workbuddy" role="tab" aria-selected="false" aria-controls="workbuddy-content" tabindex="-1" data-provider="workbuddy">WorkBuddy</button>
   </nav>
   <main>
@@ -23,7 +24,7 @@
     <section id="reset-history" class="history" aria-labelledby="history-title">
       <div class="section-heading">
         <h2 id="history-title" tabindex="-1">最近额度动态</h2>
-        <div class="feed-actions"><span id="feed-status" class="badge pending" tabindex="0" hidden>!</span><button class="link" data-url="https://codex-reset.pro/">查看全部 ↗</button></div>
+        <div class="feed-actions"><span id="feed-status" class="badge pending" tabindex="0" hidden>!</span><button class="link" id="feed-home" data-url="https://codex-reset.pro/">查看全部 ↗</button></div>
       </div>
       <div id="records" class="history-rows" aria-live="polite"><p class="empty">正在读取记录…</p></div>
       <div class="history-pagination">
@@ -32,6 +33,13 @@
         <button type="button" id="record-next" data-record-page="1">下一页</button>
       </div>
     </section>
+    </div>
+    <div id="claude-content" class="provider-content" role="tabpanel" aria-labelledby="tab-claude" hidden>
+      <section class="account-card" aria-labelledby="claude-title">
+        <div class="account-heading"><h2 id="claude-title">本机账号</h2><span id="claude-identity" class="muted">Claude Code</span><span id="claude-plan" class="badge" hidden></span></div>
+        <div id="claude-usage" aria-live="polite"></div>
+        <div class="account-foot"><p id="claude-time" class="footnote"></p></div>
+      </section>
     </div>
     <div id="workbuddy-content" class="provider-content" role="tabpanel" aria-labelledby="tab-workbuddy" hidden>
       <section class="account-card" aria-labelledby="workbuddy-title">
@@ -59,7 +67,7 @@
 
     </div>
   </main>
-  <footer id="overview-footer"><p id="codex-refresh-summary"></p><p id="workbuddy-refresh-summary" hidden></p></footer>
+  <footer id="overview-footer"><p id="codex-refresh-summary"></p><p id="workbuddy-refresh-summary" hidden></p><p id="claude-refresh-summary" hidden></p></footer>
   <section id="record-detail" aria-labelledby="record-detail-title" hidden>
     <div class="detail-navigation">
       <button type="button" class="link" id="record-back"><span class="back-chevron" aria-hidden="true"></span><span>返回列表</span></button>

@@ -22,6 +22,9 @@ struct Panel {
     record_page: usize,
     revision: u64,
     record_id: Option<String>,
+    public_details: std::collections::HashMap<String, Value>,
+    public_detail_pending: HashSet<String>,
+    public_detail_errors: HashSet<String>,
     old_scroll: i32,
     expanded: HashSet<String>,
     model_fingerprint: String,
@@ -38,6 +41,9 @@ impl Default for Panel {
             record_page: 1,
             revision: 0,
             record_id: None,
+            public_details: Default::default(),
+            public_detail_pending: HashSet::new(),
+            public_detail_errors: HashSet::new(),
             old_scroll: 0,
             expanded: HashSet::new(),
             model_fingerprint: String::new(),
@@ -136,6 +142,53 @@ fn update_time(at: &Value, loading: bool, error: &Value) -> String {
     )
 }
 
+fn quota_row(quota: &Value, label: &str) -> El {
+    let percent = number(&quota["remainingPercent"]);
+    let class_name = if percent <= 15.0 { "quota low" } else if quota["key"] == "fable" { "quota fable" } else { "quota" };
+    let row = el("div", class_name, "");
+    let heading = el("div", "quota-heading", "");
+    append(&heading, &[el("span", "", label), el("strong", "", tr!("{0}% 剩余", percent))]);
+    let track = el("div", "track", "");
+    let fill = el("div", "fill", "");
+    style(&fill, "width", &format!("{percent}%"));
+    append(&track, &[fill]);
+    append(&row, &[heading, track]);
+    let time = &quota["resetsAt"];
+    if !time.is_null() {
+        let recovery = el("div", "quota-time", tr!("恢复：{0}{1}", date(time, true), remaining(time)));
+        attr(&recovery, "title", date(time, false));
+        append(&row, &[recovery]);
+    }
+    row
+}
+
+fn render_claude(data: &Value) {
+    let account = &data["account"];
+    let identity = str_val(&account["identity"]);
+    text("claude-identity", fallback(identity, "Claude Code"));
+    let plan = str_val(&account["plan"]);
+    text("claude-plan", plan);
+    hidden(&id("claude-plan"), plan.is_empty());
+    let usage = id("claude-usage");
+    clear(&usage);
+    let quotas = seq(&account["windows"]);
+    if quotas.is_empty() {
+        let message = if yes(&data["loading"]) { tr!("正在读取额度…") }
+            else { i18n::message(str_val(&data["accountError"])) };
+        append(&usage, &[el("p", "empty", message)]);
+    }
+    for quota in quotas {
+        let label = match str_val(&quota["key"]) {
+            "five_hour" => duration(&json!(300)),
+            "seven_day" => duration(&json!(10080)),
+            "fable" => tr!("Fable 周额度"),
+            _ => continue,
+        };
+        append(&usage, &[quota_row(quota, &label)]);
+    }
+    set_text(&id("claude-time"), update_time(&account["updatedAt"], yes(&data["loading"]), &data["accountError"]));
+}
+
 fn render_usage(state: &Value) {
     let container = id("usage");
     clear(&container);
@@ -181,37 +234,7 @@ fn render_usage(state: &Value) {
             .into_iter()
             .filter(|q| q.is_object())
         {
-            let percent = number(&quota["remainingPercent"]);
-            let row = el(
-                "div",
-                if percent <= 15.0 {
-                    "quota low"
-                } else {
-                    "quota"
-                },
-                "",
-            );
-            let heading = el("div", "quota-heading", "");
-            append(
-                &heading,
-                &[
-                    el("span", "", duration(&quota["windowDurationMins"])),
-                    el("strong", "", tr!("{0}% 剩余", percent)),
-                ],
-            );
-            let track = el("div", "track", "");
-            let fill = el("div", "fill", "");
-            style(&fill, "width", &format!("{percent}%"));
-            append(&track, &[fill]);
-            let time = &quota["resetsAt"];
-            let recovery = el(
-                "div",
-                "quota-time",
-                tr!("恢复：{0}{1}", date(time, true), remaining(time)),
-            );
-            attr(&recovery, "title", date(time, false));
-            append(&row, &[heading, track, recovery]);
-            append(&container, &[row]);
+            append(&container, &[quota_row(quota, &duration(&quota["windowDurationMins"]))]);
         }
     }
     text(
@@ -224,16 +247,15 @@ fn render_usage(state: &Value) {
     );
     let time = id("usage-time");
     attr(&time, "title", date(&state["updatedAt"], false));
-    set_text(
-        &time,
-        update_time(
-            &state["updatedAt"],
-            state["accountLoading"]
-                .as_bool()
-                .unwrap_or(yes(&state["loading"])),
-            &state["accountError"],
-        ),
+    let mut updated = update_time(
+        &state["updatedAt"],
+        state["accountLoading"].as_bool().unwrap_or(yes(&state["loading"])),
+        &state["accountError"],
     );
+    if yes(&state["accountFromStartupCache"]) {
+        updated.push_str(&tr!(" · 上次结果"));
+    }
+    set_text(&time, updated);
 }
 
 fn record_posts(record: &Value) -> Vec<Value> {
@@ -260,18 +282,15 @@ fn record_posts(record: &Value) -> Vec<Value> {
     }
     posts
 }
-fn summary<'a>(record: &'a Value, posts: &'a [Value]) -> &'a str {
-    let written = str_val(&record["summary"]).trim();
-    if !written.is_empty() {
-        return written;
+fn codex_summary<'a>(record: &'a Value, posts: &'a [Value]) -> &'a str {
+    let summary = str_val(&record["summary"]).trim();
+    if !summary.is_empty() {
+        return summary;
     }
-    posts
-        .iter()
-        .rev()
-        .map(|p| str_val(&p["translation"]).trim())
-        .find(|value| !value.is_empty())
-        .unwrap_or("")
+    posts.iter().rev().map(|post| str_val(&post["translation"]).trim())
+        .find(|text| !text.is_empty()).unwrap_or("")
 }
+
 fn info(record: &Value, posts: &[Value]) -> String {
     let at = posts
         .iter()
@@ -295,11 +314,38 @@ fn info(record: &Value, posts: &[Value]) -> String {
     )
 }
 fn badge(record: &Value) -> &'static str {
+    if record["stageLabel"] == "已完成" {
+        return "badge done";
+    }
     match str_val(&record["stage"]) {
         "rolling_out" => "badge",
         "completed" => "badge done",
         _ => "badge pending",
     }
+}
+
+fn append_public_facts(messages: &El, detail: &Value) {
+    let facts = seq(&detail["facts"]);
+    let sources: Vec<_> = seq(&detail["sources"]).iter().filter_map(Value::as_str).collect();
+    if facts.is_empty() && sources.is_empty() {
+        return;
+    }
+    let card = el("li", "record-message", "");
+    let fields = el("dl", "public-facts", "");
+    for fact in facts {
+        append(&fields, &[
+            el("dt", "", tr!(str_val(&fact["label"]))),
+            el("dd", "", str_val(&fact["value"])),
+        ]);
+    }
+    if !sources.is_empty() {
+        append(&fields, &[
+            el("dt", "", tr!("来源")),
+            el("dd", "", sources.join(" · ")),
+        ]);
+    }
+    append(&card, &[fields]);
+    append(messages, &[card]);
 }
 
 fn pagination(prefix: &str, length: usize, page: usize) -> usize {
@@ -391,7 +437,12 @@ fn model_tooltip(target: &El, content: &str) {
 }
 
 impl Panel {
+    fn active_feed<'a>(&self, state: &'a Value) -> &'a Value {
+        if self.provider == "claude" { &state["claude"] } else { state }
+    }
+
     fn render_records(&mut self, state: &Value) {
+        let state = self.active_feed(state);
         hide_tip();
         let list = id("records");
         let focused = document()
@@ -418,12 +469,26 @@ impl Panel {
                 &copy,
                 &[heading, el("span", "record-meta", info(record, &posts))],
             );
-            let stage = tr!(str_val(&record["stageLabel"]));
+            let status = if self.provider == "claude" {
+                self.public_details.get(&record_id)
+                    .filter(|detail| !str_val(&detail["stageLabel"]).is_empty())
+                    .unwrap_or(record)
+            } else {
+                record
+            };
+            let stage = tr!(str_val(&status["stageLabel"]));
             if !stage.is_empty() {
-                append(&copy, &[el("span", &format!("record-stage {}", badge(record)), stage)]);
+                append(&copy, &[el("span", &format!("record-stage {}", badge(status)), stage)]);
             }
-            let summary = summary(record, &posts);
-            if !summary.is_empty() {
+            if self.provider == "claude" {
+                self.load_public_detail(record);
+            }
+            let summary = if self.provider == "claude" {
+                self.public_details.get(&record_id).map(|detail| str_val(&detail["summary"]))
+            } else {
+                Some(codex_summary(record, &posts))
+            };
+            if let Some(summary) = summary.filter(|text| !text.is_empty()) {
                 let snippet = el("span", "record-summary", summary);
                 clipped_tooltip(&snippet, summary);
                 append(&copy, &[snippet]);
@@ -486,8 +551,36 @@ impl Panel {
         attr(&status, "aria-label", &message);
     }
 
+    fn load_public_detail(&mut self, record: &Value) {
+        let key = str_val(&record["id"]).to_owned();
+        if self.public_details.contains_key(&key) || self.public_detail_errors.contains(&key)
+            || !self.public_detail_pending.insert(key.clone())
+        {
+            return;
+        }
+        let provider = self.provider.clone();
+        let record = record.clone();
+        spawn_local(async move {
+            let result = invoke("public_feed_detail", json!({"id":key,"provider":provider})).await;
+            PANEL.with_borrow_mut(|ui| {
+                ui.public_detail_pending.remove(&key);
+                match result {
+                    Ok(detail) => { ui.public_details.insert(key.clone(), detail); }
+                    Err(_) => { ui.public_detail_errors.insert(key.clone()); }
+                }
+                if ui.provider == provider {
+                    if ui.record_id.as_deref() == Some(key.as_str()) {
+                        ui.render_detail(&record);
+                    } else if ui.record_id.is_none() {
+                        ui.render_records(&ui.state.clone());
+                    }
+                }
+            });
+        });
+    }
+
     fn open_record(&mut self, key: &str) {
-        let Some(record) = records(&self.state)
+        let Some(record) = records(self.active_feed(&self.state))
             .iter()
             .find(|r| r["id"] == key)
             .cloned()
@@ -496,13 +589,48 @@ impl Panel {
         };
         self.old_scroll = ov().scroll_top();
         self.record_id = Some(key.into());
+        if self.provider == "claude" {
+            self.public_detail_errors.remove(key);
+            self.load_public_detail(&record);
+        }
         self.render_detail(&record);
         self.show_detail(true);
         id("record-detail-body").set_scroll_top(0);
         focus(&id("record-back"));
     }
 
+    fn render_claude_detail(&self, record: &Value) {
+        let details = self.public_details.get(str_val(&record["id"]));
+        let detail = details.unwrap_or(record);
+        text("record-detail-title", str_val(&detail["title"]));
+        let stage = id("record-detail-stage");
+        let label = str_val(&detail["stageLabel"]);
+        stage.set_class_name(badge(detail));
+        set_text(&stage, tr!(label));
+        hidden(&stage, label.is_empty());
+        text("record-detail-info", date(&record["updatedAt"], true));
+        let desc = id("record-detail-summary");
+        set_text(&desc, details.map_or("", |item| str_val(&item["summary"])));
+        hidden(&desc, details.is_none());
+        let original = id("record-original");
+        hidden(&original, false);
+        attr(&original, "data-url", str_val(&record["link"]));
+        let messages = id("record-messages");
+        clear(&messages);
+        if details.is_none() {
+            append(&messages, &[el("li", "muted", if self.public_detail_errors.contains(str_val(&record["id"])) {
+                tr!("暂未读取到完整动态，请查看原文。")
+            } else { tr!("正在读取详情…") })]);
+            return;
+        }
+        append_public_facts(&messages, detail);
+    }
+
     fn render_detail(&self, record: &Value) {
+        if self.provider == "claude" {
+            self.render_claude_detail(record);
+            return;
+        }
         let posts = record_posts(record);
         text("record-detail-title", str_val(&record["title"]));
         let stage = id("record-detail-stage");
@@ -512,7 +640,7 @@ impl Panel {
         hidden(&stage, label.is_empty());
         text("record-detail-info", info(record, &posts));
         let desc = id("record-detail-summary");
-        let summary = summary(record, &posts);
+        let summary = codex_summary(record, &posts);
         set_text(&desc, summary);
         hidden(&desc, summary.is_empty());
         let original = id("record-original");
@@ -632,7 +760,7 @@ impl Panel {
     fn back(&mut self) {
         let previous = self.record_id.take();
         let state = self.state.clone();
-        if let Some(index) = records(&state)
+        if let Some(index) = records(self.active_feed(&state))
             .iter()
             .position(|r| r["id"].as_str() == previous.as_deref())
         {
@@ -976,31 +1104,36 @@ impl Panel {
         hide_tip();
         let codex = enabled(&state, "codex");
         let workbuddy = enabled(&state, "workbuddy");
+        let claude = enabled(&state, "claude");
         if !enabled(&state, &self.provider) {
             self.reset_provider();
             let candidate = str_val(&state["provider"]);
             self.provider =
-                if matches!(candidate, "codex" | "workbuddy") && enabled(&state, candidate) {
+                if matches!(candidate, "codex" | "claude" | "workbuddy") && enabled(&state, candidate) {
                     candidate
                 } else if codex {
                     "codex"
+                } else if claude {
+                    "claude"
                 } else {
                     "workbuddy"
                 }
                 .into();
             self.revision += 1;
         }
-        let feed = codex && option_on(&state["showResetFeed"]);
+        let claude_active = self.provider == "claude";
+        let feed = if claude_active { claude && option_on(&state["showClaudeFeed"]) }
+            else { codex && option_on(&state["showResetFeed"]) };
         let history = option_on(&state["showWorkBuddyHistory"]);
         let work = self.provider == "workbuddy";
-        class(&body(), "single-provider", !(codex && workbuddy));
+        class(&body(), "single-provider", [codex, claude, workbuddy].into_iter().filter(|on| *on).count() < 2);
         let minutes = |provider: &str, fallback| {
             state["refreshMinutes"][provider]
                 .as_u64()
                 .unwrap_or(fallback)
         };
         let mut codex_parts = vec![tr!("本机额度每 {0} 分钟", minutes("codex", 1))];
-        if feed {
+        if option_on(&state["showResetFeed"]) {
             codex_parts.push(tr!("公开额度动态每 {0} 分钟", minutes("feed", 10)));
         }
         let label = if history {
@@ -1013,8 +1146,13 @@ impl Panel {
             work_parts.push(tr!("模型倍率与优惠每 {0} 分钟", minutes("models", 10)));
         }
         let align = feed && workbuddy && history;
+        let mut claude_parts = vec![tr!("本机额度每 {0} 分钟", minutes("claude", 10))];
+        if option_on(&state["showClaudeFeed"]) {
+            claude_parts.push(tr!("公开额度动态每 {0} 分钟", minutes("claudeFeed", 10)));
+        }
         for (provider, parts, active) in [
-            ("codex", codex_parts, !work),
+            ("codex", codex_parts, !work && !claude_active),
+            ("claude", claude_parts, claude_active),
             ("workbuddy", work_parts, work),
         ] {
             let summary = id(&format!("{provider}-refresh-summary"));
@@ -1022,7 +1160,15 @@ impl Panel {
             hidden(&summary, !active && !align);
             flag(&summary, "aria-hidden", !active);
         }
-        hidden(&id("reset-history"), !feed);
+        let public_history = id("reset-history");
+        let target = id(if claude_active { "claude-content" } else { "codex-content" });
+        if public_history.parent_element().map(|parent| parent.id()).as_deref() != Some(target.id().as_str()) {
+            append(&target, &[public_history.clone()]);
+        }
+        attr(&id("feed-home"), "data-url", if claude_active {
+            "https://airesetalert.com/claude-code/"
+        } else { "https://codex-reset.pro/" });
+        hidden(&public_history, !feed);
         let scroll = ov().scroll_top();
         let loading = if work {
             yes(&state[if self.period == "models" {
@@ -1030,12 +1176,15 @@ impl Panel {
             } else {
                 "workbuddy"
             }]["loading"])
+        } else if claude_active {
+            yes(&state["claude"]["loading"])
         } else {
-            yes(&state["loading"])
+            state["accountLoading"].as_bool().unwrap_or(yes(&state["loading"]))
         };
         disabled(&id("refresh"), loading);
         text("refresh", tr!(if loading { "读取中…" } else { "刷新" }));
-        hidden(&id("codex-content"), work);
+        hidden(&id("codex-content"), work || claude_active);
+        hidden(&id("claude-content"), !claude_active);
         hidden(&id("workbuddy-content"), !work);
         for tab in all("[data-provider]") {
             let provider = get_attr(&tab, "data-provider");
@@ -1046,6 +1195,7 @@ impl Panel {
             tab.set_tab_index(if active { 0 } else { -1 });
         }
         render_usage(&state);
+        render_claude(&state["claude"]);
         if feed {
             self.render_records(&state);
         } else {
@@ -1054,7 +1204,7 @@ impl Panel {
         }
         self.render_workbuddy(&state);
         let detail = if !work && feed {
-            records(&state)
+            records(self.active_feed(&state))
                 .iter()
                 .find(|r| r["id"].as_str() == self.record_id.as_deref())
         } else {
@@ -1112,39 +1262,38 @@ impl Panel {
         if ov().hidden() {
             return;
         }
-        let cards = [
-            query("#codex-content .account-card"),
-            query("#workbuddy-content .account-card"),
-        ];
-        let feet = [query("#codex-content .account-foot"), id("workbuddy-time")];
-        for item in cards.iter().chain(&feet) {
-            style(item, "min-height", "");
+        let groups: Vec<_> = ["codex", "claude", "workbuddy"].into_iter()
+            .filter(|provider| enabled(&self.state, provider))
+            .map(|provider| id(&format!("{provider}-content")))
+            .collect();
+        let cards: Vec<_> = groups.iter()
+            .map(|group| group.query_selector(".account-card").unwrap().unwrap().unchecked_into::<El>())
+            .collect();
+        let feet: Vec<_> = groups.iter()
+            .map(|group| group.query_selector(".account-foot, #workbuddy-time").unwrap().unwrap().unchecked_into::<El>())
+            .collect();
+        let saved_visibility: Vec<_> = groups.iter().map(|group| group.hidden()).collect();
+        for group in &groups {
+            hidden(group, false);
         }
-        if enabled(&self.state, "codex") && enabled(&self.state, "workbuddy") {
-            let groups = [id("codex-content"), id("workbuddy-content")];
-            let saved = [groups[0].hidden(), groups[1].hidden()];
-            for group in &groups {
-                hidden(group, false);
+        for elements in [&feet, &cards] {
+            for element in elements {
+                style(element, "min-height", "");
             }
-            for elements in [&feet, &cards] {
-                let height = elements[0]
-                    .get_bounding_client_rect()
-                    .height()
-                    .max(elements[1].get_bounding_client_rect().height())
-                    .ceil();
-                for element in elements {
-                    style(element, "min-height", &format!("{height}px"));
-                }
+            let height = elements.iter().map(|el| el.get_bounding_client_rect().height())
+                .fold(0.0, f64::max).ceil();
+            for element in elements {
+                style(element, "min-height", &format!("{height}px"));
             }
-            for (group, hide) in groups.iter().zip(saved) {
-                hidden(group, hide);
-            }
+        }
+        for (group, hide) in groups.iter().zip(saved_visibility) {
+            hidden(group, hide);
         }
         if !has_class(&body(), "compact-view") {
             return;
         }
         let provider = self.provider.clone();
-        let card = cards[usize::from(provider == "workbuddy")].clone();
+        let card = query(&format!("#{provider}-content .account-card"));
         let callback = Closure::once_into_js(move || {
             let overview = ov();
             if overview.hidden() {
@@ -1256,6 +1405,7 @@ pub fn start() {
             let next = match key.as_str() {
                 "Home" => 0,
                 "End" => tabs.len() - 1,
+                "ArrowLeft" => (selected + tabs.len() - 1) % tabs.len(),
                 _ => (selected + 1) % tabs.len(),
             };
             let provider = get_attr(&tabs[next], "data-provider");

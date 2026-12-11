@@ -28,9 +28,13 @@ pub(crate) fn check(
 }
 
 pub(super) fn refresh(core: &mut Core) {
-    enqueue(core, Request { account: None, since: None, reply: Box::new(|core, _| {
-        finish_pending_part(core, "codex", None);
-    }) });
+    if core.monitor.codex_flight.as_ref().is_some_and(|flight| {
+        flight.epoch == epoch_of(core, "codex") && flight.proxy == core.proxy_url()
+            && flight.requests.iter().any(|request| request.account.is_none())
+    }) {
+        return;
+    }
+    enqueue(core, Request { account: None, since: None, reply: Box::new(|_, _| {}) });
 }
 
 fn fresh_sample(account: &Value, since: i64) -> bool {
@@ -132,6 +136,7 @@ fn apply_result(core: &mut Core, result: &ReadResult, proxy: String) {
     core.monitor.next_refresh_at.insert("codex".into(), Some(sampled_at.saturating_add(if retry { 1_000 } else { interval })));
     match result {
         Ok((account, session)) => {
+            core.monitor.startup_codex_quota = None;
             if account["status"] == "unavailable" {
                 let id = session.as_ref().map(|session| session.account_key.as_str());
                 crate::codex_accounts::quota::log_failure(
@@ -158,10 +163,14 @@ fn apply_result(core: &mut Core, result: &ReadResult, proxy: String) {
             );
             let cached = core.monitor.can_keep_codex_quota(error);
             if !cached {
+                let preview = core.monitor.startup_codex_quota.take().filter(|(session, _, _)| {
+                    retryable_codex_error(error) && error.account_identity.as_deref() == Some(session.account_key.as_str())
+                });
                 core.monitor.clear_codex_quota();
+                core.monitor.startup_codex_quota = preview;
             }
             let message = local_client::codex_failure_message(error);
-            core.monitor.state["accountError"] = json!(if cached {
+            core.monitor.state["accountError"] = json!(if cached || core.monitor.startup_codex_quota.is_some() {
                 format!("{message} 显示上次成功结果，当前额度尚未确认。")
             } else { message });
         }
