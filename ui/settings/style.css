@@ -72,3 +72,8 @@ input[type=checkbox]{appearance:none;flex-shrink:0;position:relative;width:29px;
 
 #settings:has(#codex-automation-settings:not([hidden])) .settings-sections{overflow-y:auto}
 #back-to-codex-accounts{margin-bottom:12px}
+
+/* Clip the shaded final row to the card's inner border curve. */
+section[aria-labelledby="sources-label"] {
+  overflow: hidden;
+}

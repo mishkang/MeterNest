@@ -65,30 +65,6 @@ pub fn codex_monitor_hide(window: crate::desktop::WebviewWindow, state: CoreHand
     .map(|_| true)
 }
 
-fn public_feed_detail(id: String, provider: String, window: WebviewWindow, state: CoreHandle) -> Result<Value, AppError> {
-    call(state, window.label(), &["panel"], move |core, tx| {
-        let (enabled, rows) = match provider.as_str() {
-            "claude" => (core.monitor.enabled_providers["claude"] == true
-                && core.monitor.state["showClaudeFeed"] == true, &core.monitor.state["claude"]["records"]),
-            _ => (false, &Value::Null),
-        };
-        let allowed = enabled && rows.as_array().is_some_and(|rows| {
-            rows.iter().any(|row| row["id"].as_str() == Some(id.as_str()))
-        });
-        if !allowed {
-            let _ = tx.send(Err(AppError::message("该动态暂不可用")));
-            return;
-        }
-        let proxy = core.proxy_url();
-        let path = id;
-        core.handle.spawn_task(async move {
-            let result = monitor::claude::fetch_detail(&path, &proxy).await
-                .ok_or_else(|| AppError::message("暂未读取到完整动态，请查看原文。"));
-            let _ = tx.send(result);
-        });
-    })
-}
-
 pub fn codex_monitor_open(url: String, window: crate::desktop::WebviewWindow, state: CoreHandle) -> Result<bool, AppError> {
     let window_label = window.label().to_string();
     call(state, &window_label, &["panel"], move |core, tx| {
@@ -112,12 +88,6 @@ pub fn codex_monitor_open(url: String, window: crate::desktop::WebviewWindow, st
                 if let Some(posts) = record.get("posts").and_then(Value::as_array) {
                     allowed.extend(posts.iter().filter_map(|post| post["url"].as_str()).map(str::to_owned));
                 }
-            }
-        }
-        if core.monitor.enabled_providers["claude"] == true && core.monitor.state["showClaudeFeed"] == true {
-            allowed.push(crate::monitor::claude::FEED_URL.to_owned());
-            if let Some(records) = core.monitor.state["claude"]["records"].as_array() {
-                allowed.extend(records.iter().filter_map(|record| record["link"].as_str()).map(str::to_owned));
             }
         }
         if !allowed.contains(&url) {
@@ -432,7 +402,6 @@ pub fn dispatch(window: WebviewWindow, command: &str, args: Value) -> Result<Val
         "codex_monitor_refresh" => codex_monitor_refresh(string("provider")?,window,state),
         "codex_monitor_fit" => codex_monitor_fit(string("provider")?,num("height")?,window,state).map(|ok|json!(ok)),
         "codex_monitor_hide" => codex_monitor_hide(window,state).map(|ok|json!(ok)),
-        "public_feed_detail" => public_feed_detail(string("id")?, string("provider")?, window, state),
         "codex_monitor_open" => codex_monitor_open(string("url")?,window,state).map(|ok|json!(ok)),
         "meternest_codex_accounts" => {
             use crate::codex_accounts::Operation;

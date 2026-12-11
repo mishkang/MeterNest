@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 // provider-settings.js
 pub fn default_enabled_providers() -> Value {
-    json!({ "codex": true, "claude": true, "workbuddy": true })
+    json!({ "codex": true, "workbuddy": true })
 }
 
 pub fn normalize_enabled_providers(value: Value) -> Value {
@@ -14,14 +14,10 @@ pub fn validate_enabled_providers(value: Value) -> Result<Value, String> {
     let enabled = |key| value.get(key).and_then(Value::as_bool).ok_or_else(|| "显示来源设置无效".to_string());
     let codex = enabled("codex")?;
     let workbuddy = enabled("workbuddy")?;
-    let claude = match value.get("claude") {
-        Some(_) => enabled("claude")?,
-        None => true,
-    };
-    if !(codex || workbuddy || claude) {
-        return Err("至少保留一个显示来源".to_string());
+    if !(codex || workbuddy) {
+        return Ok(json!({"codex":true,"workbuddy":false}));
     }
-    Ok(json!({"codex":codex,"claude":claude,"workbuddy":workbuddy}))
+    Ok(json!({"codex":codex,"workbuddy":workbuddy}))
 }
 
 pub fn enabled_tray_source(source: &str, enabled: &Value) -> String {
@@ -35,8 +31,8 @@ pub fn enabled_tray_source(source: &str, enabled: &Value) -> String {
 }
 
 // refresh-intervals.js
-pub const DEFAULT_REFRESH_MINUTES: [(&str, i64); 6] =
-    [("codex", 1), ("workbuddy", 5), ("feed", 10), ("models", 10), ("claude", 10), ("claudeFeed", 10)];
+pub const DEFAULT_REFRESH_MINUTES: [(&str, i64); 4] =
+    [("codex", 1), ("workbuddy", 5), ("feed", 10), ("models", 10)];
 
 fn is_minutes(value: &Value) -> bool {
     match value {
@@ -65,7 +61,7 @@ pub fn validate_refresh_minutes(value: Value) -> Result<Value, String> {
         return Err("刷新间隔必须是不小于 1 的正整数（分钟）".to_string());
     }
     for (key, _) in DEFAULT_REFRESH_MINUTES {
-        if matches!(key, "models" | "claude" | "claudeFeed") && value.get(key).is_none() {
+        if key == "models" && value.get(key).is_none() {
             continue;
         }
         let item = value.get(key).cloned().unwrap_or(Value::Null);
@@ -175,7 +171,6 @@ pub fn defaults() -> Value {
     json!({
         "language": "system",
         "showResetFeed": true,
-        "showClaudeFeed": true,
         "showWorkBuddyHistory": true,
         "openAtLogin": false,
         "networkMode": default_network_mode,
@@ -235,7 +230,7 @@ pub fn validate_settings(value: &Value) -> Result<Value, String> {
             if !show_tray_value_valid(value) || tray_value_source.is_empty() {
                 return Err("菜单栏显示设置无效".to_string());
             }
-            if ["showResetFeed", "showClaudeFeed"].iter().any(|key| value.get(*key).is_some_and(|item| !item.is_boolean())) {
+            if value.get("showResetFeed").is_some_and(|item| !item.is_boolean()) {
                 return Err("额度动态显示设置无效".to_string());
             }
             if value.get("showWorkBuddyHistory").map(|item| !item.is_boolean()).unwrap_or(false) {
@@ -258,7 +253,6 @@ pub fn validate_settings(value: &Value) -> Result<Value, String> {
             Ok(json!({
                 "language": language,
                 "showResetFeed": show_reset_feed,
-                "showClaudeFeed": value.get("showClaudeFeed").and_then(Value::as_bool).unwrap_or(true),
                 "showWorkBuddyHistory": show_workbuddy_history,
                 "openAtLogin": login,
                 "networkMode": mode,
@@ -287,7 +281,7 @@ pub fn read_preferences(saved: &Value) -> Value {
     if let Some(object) = saved.as_object() {
         for (key, value) in object {
             match key.as_str() {
-                "showResetFeed" | "showClaudeFeed" | "showWorkBuddyHistory" => {
+                "showResetFeed" | "showWorkBuddyHistory" => {
                     merged[key] = json!(value.as_bool() != Some(false));
                 }
                 "openAtLogin" | "showTrayValue" => {
@@ -334,28 +328,4 @@ pub fn read_preferences(saved: &Value) -> Value {
     merged["refreshMinutes"] = normalize_refresh_minutes(merged.get("refreshMinutes").cloned().unwrap_or(Value::Null));
     merged["automation"] = normalize_automation(merged.get("automation").cloned().unwrap_or(Value::Null));
     merged
-}
-
-#[cfg(test)]
-mod claude_preferences_tests {
-    use super::*;
-
-    #[test]
-    fn claude_refresh_intervals_are_independent_and_backward_compatible() {
-        let old = json!({"codex":2,"workbuddy":3,"feed":10,"models":30});
-        let defaults = validate_refresh_minutes(old).unwrap();
-        assert_eq!(defaults["claude"], 10);
-        assert_eq!(defaults["claudeFeed"], 10);
-
-        let mut settings = super::defaults();
-        settings["enabledProviders"] = json!({"codex":false,"workbuddy":false,"claude":true});
-        settings["showClaudeFeed"] = json!(false);
-        settings["refreshMinutes"]["claude"] = json!(3);
-        settings["refreshMinutes"]["claudeFeed"] = json!(17);
-        let saved = validate_settings(&settings).unwrap();
-        let restored = read_preferences(&saved);
-        assert_eq!(restored["enabledProviders"], settings["enabledProviders"]);
-        assert_eq!(restored["showClaudeFeed"], false);
-        assert_eq!(restored["refreshMinutes"], settings["refreshMinutes"]);
-    }
 }

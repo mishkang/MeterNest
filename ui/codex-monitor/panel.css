@@ -39,7 +39,7 @@ button:disabled { opacity: .55; cursor: default; }
   color: var(--blue);
 }
 .provider-note { color: var(--muted); margin: 12px 3px; font-size: 12px; }
-#workbuddy-identity, #claude-identity { overflow-wrap: anywhere; margin: 3px 0 7px; }
+#workbuddy-identity { overflow-wrap: anywhere; margin: 3px 0 7px; }
 .credit-balance { display: flex; align-items: baseline; gap: 8px; margin: 8px 0; }
 .credit-balance strong { display: block; font-size: 32px; color: var(--blue); font-variant-numeric: tabular-nums; letter-spacing: -.7px; font-weight: 500; }
 .credit-categories { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 6px 0 3px; }
@@ -86,7 +86,7 @@ footer p { margin: 0; font-size: 10px; }
 .account-card { display: flex; flex-direction: column; min-height: 144px; padding: 8px 12px 6px; }
 .account-heading { display: flex; align-items: baseline; gap: 7px; }
 .account-heading h2 { flex-shrink: 0; font-size: 12px; font-weight: 500; }
-.account-heading #identity, .account-heading #workbuddy-identity, .account-heading #claude-identity { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: 11px; }
+.account-heading #identity, .account-heading #workbuddy-identity { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: 11px; }
 .account-heading .badge { align-self: flex-start; }
 .quota { margin: 2px 0 1px; }
 .quota .track { margin: 1px 0; }
@@ -208,23 +208,3 @@ body.compact-view #overview-footer { margin-top: 8px; padding-top: 10px; }
 #workbuddy-usage { margin-bottom: 5px; }
 
 #refresh { padding: 3px 10px; font-size: 12px; }
-
-/* Let the shorter cards give their existing data more room within the shared height. */
-#claude-usage, #workbuddy-usage {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-#claude-usage { gap: 4px; margin-block: 4px; }
-#claude-content { --claude-meter: light-dark(#416a9e, #93bbee); --fable-meter: light-dark(#687585, #aab6c5); }
-#claude-content .quota:not(.low) :is(.fill, strong) { color: var(--claude-meter); }
-#claude-content .quota:not(.low) .fill { background: var(--claude-meter); }
-#claude-content .quota.fable:not(.low) strong { color: var(--fable-meter); }
-#claude-content .quota.fable:not(.low) .fill { background: var(--fable-meter); }
-#usage:has(> .quota:only-child) .track { height: 6px; margin-block: 4px; }
-#workbuddy-usage .credit-categories {
-  border-top: 1px solid var(--border);
-  padding-top: 7px;
-  margin-top: 5px;
-}

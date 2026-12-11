@@ -1,11 +1,4 @@
 {
-  "未找到 Claude Code 命令行工具（claude）。": ["Claude Code CLI (claude) was not found.", "La commande Claude Code (claude) est introuvable.", "Claude Code CLI（claude）が見つかりません。", "Claude Code CLI(claude)를 찾을 수 없습니다.", "找不到 Claude Code 命令列工具（claude）。"],
-  "Fable 周额度": ["Fable weekly limit", "Limite hebdomadaire Fable", "Fable の週間上限", "Fable 주간 한도", "Fable 週額度"],
-  "本机账号与剩余额度": ["Local account and remaining usage", "Compte local et quota restant", "ローカルアカウントと残りの利用枠", "로컬 계정 및 남은 한도", "本機帳號與剩餘額度"],
-  "从 AI 哨兵获取 Claude Code 公开额度动态": ["Claude Code public quota updates from AI Reset Alert", "Actualités publiques des quotas Claude Code via AI Reset Alert", "AI Reset Alert の Claude Code 利用枠ニュース", "AI Reset Alert의 Claude Code 공개 한도 소식", "從 AI 哨兵取得 Claude Code 公開額度動態"],
-  "Claude Code 额度": ["Claude Code usage limits", "Quotas Claude Code", "Claude Code の利用枠", "Claude Code 사용량 한도", "Claude Code 額度"],
-  "Claude Code 公开额度动态": ["Claude Code public quota updates", "Actualités publiques des quotas Claude Code", "Claude Code の公開利用枠ニュース", "Claude Code 공개 한도 소식", "Claude Code 公開額度動態"],
-  "暂未读取到 Claude Code 额度，请确认本机已安装并登录 Claude Code。": ["Claude Code usage is unavailable. Check that Claude Code is installed and signed in.", "Quota Claude Code indisponible. Vérifiez que Claude Code est installé et connecté.", "Claude Code の利用枠を取得できません。インストールとログインを確認してください。", "Claude Code 한도를 읽을 수 없습니다. 설치 및 로그인 상태를 확인하세요.", "暫未讀取到 Claude Code 額度，請確認本機已安裝並登入 Claude Code。"],
   "无法启动 MeterNest。": ["MeterNest couldn't start.", "MeterNest n’a pas pu démarrer.", "MeterNest を起動できません。", "MeterNest를 시작할 수 없습니다.", "無法啟動 MeterNest。"],
   "无法读取 MeterNest 的配置。请检查 %LOCALAPPDATA%\\MeterNest 的权限。": ["MeterNest couldn't read its settings. Check the permissions for %LOCALAPPDATA%\\MeterNest.", "MeterNest n’a pas pu lire ses réglages. Vérifiez les autorisations de %LOCALAPPDATA%\\MeterNest.", "MeterNest の設定を読み込めません。%LOCALAPPDATA%\\MeterNest のアクセス権を確認してください。", "MeterNest 설정을 읽을 수 없습니다. %LOCALAPPDATA%\\MeterNest의 권한을 확인하세요.", "無法讀取 MeterNest 的設定。請檢查 %LOCALAPPDATA%\\MeterNest 的權限。"],
   "无法创建系统托盘图标。点击确定打开设置。": ["Couldn't create the system tray icon. Click OK to open Settings.", "Impossible de créer l’icône de la zone de notification. Cliquez sur OK pour ouvrir les réglages.", "通知領域のアイコンを作成できません。［OK］をクリックして設定を開いてください。", "시스템 트레이 아이콘을 만들 수 없습니다. 확인을 눌러 설정을 여세요.", "無法建立系統匣圖示。按一下「確定」以開啟設定。"],

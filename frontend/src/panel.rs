@@ -22,9 +22,6 @@ struct Panel {
     record_page: usize,
     revision: u64,
     record_id: Option<String>,
-    public_details: std::collections::HashMap<String, Value>,
-    public_detail_pending: HashSet<String>,
-    public_detail_errors: HashSet<String>,
     old_scroll: i32,
     expanded: HashSet<String>,
     model_fingerprint: String,
@@ -41,9 +38,6 @@ impl Default for Panel {
             record_page: 1,
             revision: 0,
             record_id: None,
-            public_details: Default::default(),
-            public_detail_pending: HashSet::new(),
-            public_detail_errors: HashSet::new(),
             old_scroll: 0,
             expanded: HashSet::new(),
             model_fingerprint: String::new(),
@@ -160,33 +154,6 @@ fn quota_row(quota: &Value, label: &str) -> El {
         append(&row, &[recovery]);
     }
     row
-}
-
-fn render_claude(data: &Value) {
-    let account = &data["account"];
-    let identity = str_val(&account["identity"]);
-    text("claude-identity", fallback(identity, "Claude Code"));
-    let plan = str_val(&account["plan"]);
-    text("claude-plan", plan);
-    hidden(&id("claude-plan"), plan.is_empty());
-    let usage = id("claude-usage");
-    clear(&usage);
-    let quotas = seq(&account["windows"]);
-    if quotas.is_empty() {
-        let message = if yes(&data["loading"]) { tr!("正在读取额度…") }
-            else { i18n::message(str_val(&data["accountError"])) };
-        append(&usage, &[el("p", "empty", message)]);
-    }
-    for quota in quotas {
-        let label = match str_val(&quota["key"]) {
-            "five_hour" => duration(&json!(300)),
-            "seven_day" => duration(&json!(10080)),
-            "fable" => tr!("Fable 周额度"),
-            _ => continue,
-        };
-        append(&usage, &[quota_row(quota, &label)]);
-    }
-    set_text(&id("claude-time"), update_time(&account["updatedAt"], yes(&data["loading"]), &data["accountError"]));
 }
 
 fn render_usage(state: &Value) {
@@ -324,30 +291,6 @@ fn badge(record: &Value) -> &'static str {
     }
 }
 
-fn append_public_facts(messages: &El, detail: &Value) {
-    let facts = seq(&detail["facts"]);
-    let sources: Vec<_> = seq(&detail["sources"]).iter().filter_map(Value::as_str).collect();
-    if facts.is_empty() && sources.is_empty() {
-        return;
-    }
-    let card = el("li", "record-message", "");
-    let fields = el("dl", "public-facts", "");
-    for fact in facts {
-        append(&fields, &[
-            el("dt", "", tr!(str_val(&fact["label"]))),
-            el("dd", "", str_val(&fact["value"])),
-        ]);
-    }
-    if !sources.is_empty() {
-        append(&fields, &[
-            el("dt", "", tr!("来源")),
-            el("dd", "", sources.join(" · ")),
-        ]);
-    }
-    append(&card, &[fields]);
-    append(messages, &[card]);
-}
-
 fn pagination(prefix: &str, length: usize, page: usize) -> usize {
     let total = length.div_ceil(PAGE_SIZE).max(1);
     let page = page.clamp(1, total);
@@ -437,12 +380,7 @@ fn model_tooltip(target: &El, content: &str) {
 }
 
 impl Panel {
-    fn active_feed<'a>(&self, state: &'a Value) -> &'a Value {
-        if self.provider == "claude" { &state["claude"] } else { state }
-    }
-
     fn render_records(&mut self, state: &Value) {
-        let state = self.active_feed(state);
         hide_tip();
         let list = id("records");
         let focused = document()
@@ -469,25 +407,11 @@ impl Panel {
                 &copy,
                 &[heading, el("span", "record-meta", info(record, &posts))],
             );
-            let status = if self.provider == "claude" {
-                self.public_details.get(&record_id)
-                    .filter(|detail| !str_val(&detail["stageLabel"]).is_empty())
-                    .unwrap_or(record)
-            } else {
-                record
-            };
-            let stage = tr!(str_val(&status["stageLabel"]));
+            let stage = tr!(str_val(&record["stageLabel"]));
             if !stage.is_empty() {
-                append(&copy, &[el("span", &format!("record-stage {}", badge(status)), stage)]);
+                append(&copy, &[el("span", &format!("record-stage {}", badge(record)), stage)]);
             }
-            if self.provider == "claude" {
-                self.load_public_detail(record);
-            }
-            let summary = if self.provider == "claude" {
-                self.public_details.get(&record_id).map(|detail| str_val(&detail["summary"]))
-            } else {
-                Some(codex_summary(record, &posts))
-            };
+            let summary = Some(codex_summary(record, &posts));
             if let Some(summary) = summary.filter(|text| !text.is_empty()) {
                 let snippet = el("span", "record-summary", summary);
                 clipped_tooltip(&snippet, summary);
@@ -551,36 +475,8 @@ impl Panel {
         attr(&status, "aria-label", &message);
     }
 
-    fn load_public_detail(&mut self, record: &Value) {
-        let key = str_val(&record["id"]).to_owned();
-        if self.public_details.contains_key(&key) || self.public_detail_errors.contains(&key)
-            || !self.public_detail_pending.insert(key.clone())
-        {
-            return;
-        }
-        let provider = self.provider.clone();
-        let record = record.clone();
-        spawn_local(async move {
-            let result = invoke("public_feed_detail", json!({"id":key,"provider":provider})).await;
-            PANEL.with_borrow_mut(|ui| {
-                ui.public_detail_pending.remove(&key);
-                match result {
-                    Ok(detail) => { ui.public_details.insert(key.clone(), detail); }
-                    Err(_) => { ui.public_detail_errors.insert(key.clone()); }
-                }
-                if ui.provider == provider {
-                    if ui.record_id.as_deref() == Some(key.as_str()) {
-                        ui.render_detail(&record);
-                    } else if ui.record_id.is_none() {
-                        ui.render_records(&ui.state.clone());
-                    }
-                }
-            });
-        });
-    }
-
     fn open_record(&mut self, key: &str) {
-        let Some(record) = records(self.active_feed(&self.state))
+        let Some(record) = records(&self.state)
             .iter()
             .find(|r| r["id"] == key)
             .cloned()
@@ -589,48 +485,13 @@ impl Panel {
         };
         self.old_scroll = ov().scroll_top();
         self.record_id = Some(key.into());
-        if self.provider == "claude" {
-            self.public_detail_errors.remove(key);
-            self.load_public_detail(&record);
-        }
         self.render_detail(&record);
         self.show_detail(true);
         id("record-detail-body").set_scroll_top(0);
         focus(&id("record-back"));
     }
 
-    fn render_claude_detail(&self, record: &Value) {
-        let details = self.public_details.get(str_val(&record["id"]));
-        let detail = details.unwrap_or(record);
-        text("record-detail-title", str_val(&detail["title"]));
-        let stage = id("record-detail-stage");
-        let label = str_val(&detail["stageLabel"]);
-        stage.set_class_name(badge(detail));
-        set_text(&stage, tr!(label));
-        hidden(&stage, label.is_empty());
-        text("record-detail-info", date(&record["updatedAt"], true));
-        let desc = id("record-detail-summary");
-        set_text(&desc, details.map_or("", |item| str_val(&item["summary"])));
-        hidden(&desc, details.is_none());
-        let original = id("record-original");
-        hidden(&original, false);
-        attr(&original, "data-url", str_val(&record["link"]));
-        let messages = id("record-messages");
-        clear(&messages);
-        if details.is_none() {
-            append(&messages, &[el("li", "muted", if self.public_detail_errors.contains(str_val(&record["id"])) {
-                tr!("暂未读取到完整动态，请查看原文。")
-            } else { tr!("正在读取详情…") })]);
-            return;
-        }
-        append_public_facts(&messages, detail);
-    }
-
     fn render_detail(&self, record: &Value) {
-        if self.provider == "claude" {
-            self.render_claude_detail(record);
-            return;
-        }
         let posts = record_posts(record);
         text("record-detail-title", str_val(&record["title"]));
         let stage = id("record-detail-stage");
@@ -760,7 +621,7 @@ impl Panel {
     fn back(&mut self) {
         let previous = self.record_id.take();
         let state = self.state.clone();
-        if let Some(index) = records(self.active_feed(&state))
+        if let Some(index) = records(&state)
             .iter()
             .position(|r| r["id"].as_str() == previous.as_deref())
         {
@@ -1104,29 +965,24 @@ impl Panel {
         hide_tip();
         let codex = enabled(&state, "codex");
         let workbuddy = enabled(&state, "workbuddy");
-        let claude = enabled(&state, "claude");
         if !enabled(&state, &self.provider) {
             self.reset_provider();
             let candidate = str_val(&state["provider"]);
             self.provider =
-                if matches!(candidate, "codex" | "claude" | "workbuddy") && enabled(&state, candidate) {
+                if matches!(candidate, "codex" | "workbuddy") && enabled(&state, candidate) {
                     candidate
                 } else if codex {
                     "codex"
-                } else if claude {
-                    "claude"
                 } else {
                     "workbuddy"
                 }
                 .into();
             self.revision += 1;
         }
-        let claude_active = self.provider == "claude";
-        let feed = if claude_active { claude && option_on(&state["showClaudeFeed"]) }
-            else { codex && option_on(&state["showResetFeed"]) };
+        let feed = codex && option_on(&state["showResetFeed"]);
         let history = option_on(&state["showWorkBuddyHistory"]);
         let work = self.provider == "workbuddy";
-        class(&body(), "single-provider", [codex, claude, workbuddy].into_iter().filter(|on| *on).count() < 2);
+        class(&body(), "single-provider", !(codex && workbuddy));
         let minutes = |provider: &str, fallback| {
             state["refreshMinutes"][provider]
                 .as_u64()
@@ -1146,13 +1002,8 @@ impl Panel {
             work_parts.push(tr!("模型倍率与优惠每 {0} 分钟", minutes("models", 10)));
         }
         let align = feed && workbuddy && history;
-        let mut claude_parts = vec![tr!("本机额度每 {0} 分钟", minutes("claude", 10))];
-        if option_on(&state["showClaudeFeed"]) {
-            claude_parts.push(tr!("公开额度动态每 {0} 分钟", minutes("claudeFeed", 10)));
-        }
         for (provider, parts, active) in [
-            ("codex", codex_parts, !work && !claude_active),
-            ("claude", claude_parts, claude_active),
+            ("codex", codex_parts, !work),
             ("workbuddy", work_parts, work),
         ] {
             let summary = id(&format!("{provider}-refresh-summary"));
@@ -1160,15 +1011,7 @@ impl Panel {
             hidden(&summary, !active && !align);
             flag(&summary, "aria-hidden", !active);
         }
-        let public_history = id("reset-history");
-        let target = id(if claude_active { "claude-content" } else { "codex-content" });
-        if public_history.parent_element().map(|parent| parent.id()).as_deref() != Some(target.id().as_str()) {
-            append(&target, &[public_history.clone()]);
-        }
-        attr(&id("feed-home"), "data-url", if claude_active {
-            "https://airesetalert.com/claude-code/"
-        } else { "https://codex-reset.pro/" });
-        hidden(&public_history, !feed);
+        hidden(&id("reset-history"), !feed);
         let scroll = ov().scroll_top();
         let loading = if work {
             yes(&state[if self.period == "models" {
@@ -1176,15 +1019,12 @@ impl Panel {
             } else {
                 "workbuddy"
             }]["loading"])
-        } else if claude_active {
-            yes(&state["claude"]["loading"])
         } else {
             state["accountLoading"].as_bool().unwrap_or(yes(&state["loading"]))
         };
         disabled(&id("refresh"), loading);
         text("refresh", tr!(if loading { "读取中…" } else { "刷新" }));
-        hidden(&id("codex-content"), work || claude_active);
-        hidden(&id("claude-content"), !claude_active);
+        hidden(&id("codex-content"), work);
         hidden(&id("workbuddy-content"), !work);
         for tab in all("[data-provider]") {
             let provider = get_attr(&tab, "data-provider");
@@ -1195,7 +1035,6 @@ impl Panel {
             tab.set_tab_index(if active { 0 } else { -1 });
         }
         render_usage(&state);
-        render_claude(&state["claude"]);
         if feed {
             self.render_records(&state);
         } else {
@@ -1204,7 +1043,7 @@ impl Panel {
         }
         self.render_workbuddy(&state);
         let detail = if !work && feed {
-            records(self.active_feed(&state))
+            records(&state)
                 .iter()
                 .find(|r| r["id"].as_str() == self.record_id.as_deref())
         } else {
@@ -1262,7 +1101,7 @@ impl Panel {
         if ov().hidden() {
             return;
         }
-        let groups: Vec<_> = ["codex", "claude", "workbuddy"].into_iter()
+        let groups: Vec<_> = ["codex", "workbuddy"].into_iter()
             .filter(|provider| enabled(&self.state, provider))
             .map(|provider| id(&format!("{provider}-content")))
             .collect();

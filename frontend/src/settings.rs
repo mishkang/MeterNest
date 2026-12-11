@@ -8,14 +8,12 @@ use wasm_bindgen::{closure::Closure, JsCast, JsValue};
 use wasm_bindgen_futures::spawn_local;
 use web_sys::{FocusEvent, HtmlInputElement, Node};
 
-const SOURCES: [&str; 3] = ["codex", "claude", "workbuddy"];
+const SOURCES: [&str; 2] = ["codex", "workbuddy"];
 const AUTOMATION_SOURCES: [&str; 2] = ["codex", "workbuddy"];
-const INTERVALS: [(&str, &str); 6] = [
+const INTERVALS: [(&str, &str); 4] = [
     ("codex", "codex"),
     ("workbuddy", "workbuddy"),
     ("feed", "codex"),
-    ("claude", "claude"),
-    ("claudeFeed", "claude"),
     ("models", "workbuddy"),
 ];
 const PAGES: [(&str, &str, &str); 5] = [
@@ -233,7 +231,7 @@ fn source(provider: &str) -> bool {
     is_checked(&format!("source-{provider}"))
 }
 fn sources() -> Value {
-    json!({"codex":source("codex"),"claude":source("claude"),"workbuddy":source("workbuddy")})
+    json!({"codex":source("codex"),"workbuddy":source("workbuddy")})
 }
 
 fn sync_sources() {
@@ -250,14 +248,12 @@ fn sync_sources() {
     disabled(&id("tray-value"), !tray_available);
     disabled(&id("tray-source"), !tray_available || !is_checked("tray-value"));
     disabled(&id("show-reset-feed"), !source("codex"));
-    disabled(&id("show-claude-feed"), !source("claude"));
     disabled(&id("show-workbuddy-history"), !source("workbuddy"));
     for (name, provider) in INTERVALS {
         disabled(
             &id(&format!("refresh-{name}")),
             !source(provider)
                 || name == "feed" && !is_checked("show-reset-feed")
-                || name == "claudeFeed" && !is_checked("show-claude-feed")
                 || name == "models" && !is_checked("show-workbuddy-history"),
         );
     }
@@ -306,7 +302,6 @@ fn render(value: &Value) {
     i18n::set(value["locale"].clone());
     LANGUAGE.setting(str_val(&value["language"]));
     set_check("show-reset-feed", option_on(&value["showResetFeed"]));
-    set_check("show-claude-feed", option_on(&value["showClaudeFeed"]));
     set_check(
         "show-workbuddy-history",
         option_on(&value["showWorkBuddyHistory"]),
@@ -753,7 +748,6 @@ fn save() {
     let request = json!({
         "language":value(&id("language")), "automation": automation,
         "showWorkBuddyHistory":is_checked("show-workbuddy-history"),"showResetFeed":is_checked("show-reset-feed"),
-        "showClaudeFeed":is_checked("show-claude-feed"),
         "enabledProviders":sources(),"refreshMinutes":refresh,"openAtLogin":is_checked("startup"),
         "networkMode":value(&id("mode")),"proxyUrl":value(&id("proxy")),
         "showTrayValue":is_checked("tray-value"),"trayValueSource":value(&query("input[name=tray-source]:checked")),
@@ -997,7 +991,7 @@ pub fn start() {
             SETTINGS.with_borrow(Settings::sync_automation);
         });
     }
-    for name in ["tray-value", "show-reset-feed", "show-claude-feed", "show-workbuddy-history"] {
+    for name in ["tray-value", "show-reset-feed", "show-workbuddy-history"] {
         on(&id(name), "change", |_| sync_sources());
     }
     on(&id("settings"), "input", |_| dirty());

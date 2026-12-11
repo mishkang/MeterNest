@@ -1,6 +1,5 @@
 pub(crate) mod codex_quota;
 pub mod codex_binary;
-pub mod claude;
 pub mod data;
 pub mod feed;
 pub mod hover;
@@ -42,8 +41,6 @@ pub struct Monitor {
     pub workbuddy_failures: u32,
     feed_failures: usize,
     feed_pending: bool,
-    claude_pending: bool,
-    claude_feed_pending: bool,
     pub enabled_providers: Value,
     pub show_reset_feed: bool,
     pub show_workbuddy_history: bool,
@@ -71,8 +68,6 @@ impl Monitor {
         let provider = first_provider(&enabled_providers);
         let state = json!({
             "showResetFeed": show_reset_feed,
-            "showClaudeFeed": prefs["showClaudeFeed"],
-            "claude": {"account":null,"records":[],"loading":false,"accountError":"","feedLoading":false,"sources":[]},
             "showWorkBuddyHistory": show_workbuddy_history,
             "enabledProviders": enabled_providers.clone(),
             "refreshMinutes": refresh_minutes.clone(),
@@ -107,12 +102,10 @@ impl Monitor {
             workbuddy_failures: 0,
             feed_failures: 0,
             feed_pending: false,
-            claude_pending: false,
-            claude_feed_pending: false,
             enabled_providers,
             show_reset_feed,
             show_workbuddy_history,
-            provider_epoch: HashMap::from([("codex".into(), 0), ("workbuddy".into(), 0), ("feed".into(), 0), ("claude".into(), 0), ("claudeFeed".into(), 0)]),
+            provider_epoch: HashMap::from([("codex".into(), 0), ("workbuddy".into(), 0), ("feed".into(), 0)]),
             refresh_minutes,
             last_refresh_at: HashMap::from([("codex".into(), None), ("feed".into(), None), ("workbuddy".into(), None), ("models".into(), None)]),
             next_refresh_at: HashMap::from([("codex".into(), None), ("feed".into(), None), ("workbuddy".into(), None), ("models".into(), None)]),
@@ -138,7 +131,7 @@ impl Monitor {
 }
 
 fn first_provider(providers: &Value) -> &'static str {
-    ["codex", "claude", "workbuddy"].into_iter().find(|name| providers[name] == true).unwrap_or("codex")
+    ["codex", "workbuddy"].into_iter().find(|name| providers[name] == true).unwrap_or("codex")
 }
 
 fn epoch_of(core: &Core, provider: &str) -> u64 {
@@ -154,8 +147,7 @@ fn enabled(core: &Core, provider: &str) -> bool {
         "models" => {
             monitor.enabled_providers.get("workbuddy").and_then(Value::as_bool).unwrap_or(false) && monitor.show_workbuddy_history
         }
-        "claudeFeed" => monitor.enabled_providers["claude"] == true && monitor.state["showClaudeFeed"] == true,
-        "codex" | "workbuddy" | "claude" => monitor.enabled_providers[provider] == true,
+        "codex" | "workbuddy" => monitor.enabled_providers[provider] == true,
         _ => false,
     }
 }
@@ -250,12 +242,6 @@ fn schedule_refresh(core: &mut Core) {
     if enabled(core, "models") && !core.monitor.models_pending {
         deadlines.push(core.monitor.next_refresh_at.get("models").copied().flatten().unwrap_or(now));
     }
-    if enabled(core, "claude") && !core.monitor.claude_pending {
-        deadlines.push(core.monitor.next_refresh_at.get("claude").copied().flatten().unwrap_or(now));
-    }
-    if enabled(core, "claudeFeed") && !core.monitor.claude_feed_pending {
-        deadlines.push(core.monitor.next_refresh_at.get("claudeFeed").copied().flatten().unwrap_or(now));
-    }
     if deadlines.is_empty() {
         return;
     }
@@ -277,7 +263,7 @@ pub fn update_refresh_settings(core: &mut Core) {
     let prefs = core.prefs();
     let next = crate::prefs::normalize_refresh_minutes(prefs.get("refreshMinutes").cloned().unwrap_or(Value::Null));
     let mut changed = false;
-    for provider in ["codex", "workbuddy", "feed", "models", "claude", "claudeFeed"] {
+    for provider in ["codex", "workbuddy", "feed", "models"] {
         let value = next.get(provider).and_then(Value::as_i64).unwrap_or(10);
         if core.monitor.refresh_minutes.get(provider).and_then(Value::as_i64) != Some(value) {
             changed = true;
@@ -306,25 +292,6 @@ pub fn update_provider_settings(core: &mut Core) {
     let next_feed = prefs.get("showResetFeed").and_then(Value::as_bool).unwrap_or(true);
     let next_history = prefs.get("showWorkBuddyHistory").and_then(Value::as_bool).unwrap_or(true);
     let mut changed = false;
-    let next_claude_feed = prefs["showClaudeFeed"] == true;
-    let claude_changed = next["claude"] != core.monitor.enabled_providers["claude"];
-    if claude_changed {
-        changed = true;
-        *core.monitor.provider_epoch.get_mut("claude").unwrap() += 1;
-        core.monitor.next_refresh_at.remove("claude");
-        core.monitor.state["claude"]["loading"] = json!(false);
-    }
-    if claude_changed || core.monitor.state["showClaudeFeed"] != next_claude_feed {
-        changed = true;
-        *core.monitor.provider_epoch.get_mut("claudeFeed").unwrap() += 1;
-        core.monitor.next_refresh_at.remove("claudeFeed");
-        core.monitor.state["showClaudeFeed"] = json!(next_claude_feed);
-        core.monitor.state["claude"]["feedLoading"] = json!(false);
-        if !next_claude_feed {
-            core.monitor.state["claude"]["records"] = json!([]);
-            core.monitor.state["claude"]["sources"] = json!([]);
-        }
-    }
     if next_feed != core.monitor.show_reset_feed {
         changed = true;
         *core.monitor.provider_epoch.get_mut("feed").unwrap() += 1;
@@ -394,7 +361,6 @@ pub fn update_provider_settings(core: &mut Core) {
 pub fn refresh_background(core: &mut Core) {
     refresh_provider(core, "codex", false);
     refresh_provider(core, "workbuddy", false);
-    refresh_provider(core, "claude", false);
     refresh_models(core, false);
 }
 
@@ -564,72 +530,6 @@ pub fn refresh_workbuddy(core: &mut Core, force: bool) -> Value {
     snapshot(core)
 }
 
-fn refresh_claude(core: &mut Core, force: bool) {
-    let due = |key| force || now_ms() >= core.monitor.next_refresh_at.get(key).copied().flatten().unwrap_or(0);
-    let usage_due = !core.monitor.claude_pending && due("claude");
-    let feed_due = enabled(core, "claudeFeed") && !core.monitor.claude_feed_pending && due("claudeFeed");
-    if usage_due {
-        core.monitor.claude_pending = true;
-        core.monitor.state["claude"]["loading"] = json!(true);
-        let epoch = epoch_of(core, "claude");
-        let handle = core.handle.clone();
-        handle.clone().spawn_task(async move {
-            let account = claude::fetch_account(force).await;
-            handle.post_job(Box::new(move |core| {
-                core.monitor.claude_pending = false;
-                if valid_request(core, "claude", epoch) {
-                    let data = &mut core.monitor.state["claude"];
-                    data["loading"] = json!(false);
-                    let (account, error) = match account {
-                        Ok(account) => (account, ""),
-                        Err(error) => (Value::Null, error),
-                    };
-                    data["accountError"] = json!(error);
-                    data["account"] = account;
-                    record_claude_refresh(core, "claude");
-                }
-                schedule_refresh(core);
-            }));
-        });
-    }
-    if feed_due {
-        core.monitor.claude_feed_pending = true;
-        core.monitor.state["claude"]["feedLoading"] = json!(true);
-        let epoch = epoch_of(core, "claudeFeed");
-        let handle = core.handle.clone();
-        let proxy = core.proxy_url();
-        handle.clone().spawn_task(async move {
-            let records = claude::fetch_feed(&proxy).await;
-            handle.post_job(Box::new(move |core| {
-                core.monitor.claude_feed_pending = false;
-                if valid_request(core, "claudeFeed", epoch) {
-                    let data = &mut core.monitor.state["claude"];
-                    data["feedLoading"] = json!(false);
-                    let ok = records.is_some();
-                    if let Some(records) = records {
-                        data["records"] = json!(records);
-                        data["feedUpdatedAt"] = json!(to_iso(now_ms()));
-                    }
-                    data["sources"] = json!([{"name":"AI 哨兵","url":claude::FEED_URL,"ok":ok}]);
-                    record_claude_refresh(core, "claudeFeed");
-                }
-                schedule_refresh(core);
-            }));
-        });
-    }
-    if usage_due || feed_due {
-        publish(core);
-    }
-}
-
-fn record_claude_refresh(core: &mut Core, key: &str) {
-    let now = now_ms();
-    let next = now.saturating_add(interval_of(core, key));
-    core.monitor.last_refresh_at.insert(key.to_owned(), Some(now));
-    core.monitor.next_refresh_at.insert(key.to_owned(), Some(next));
-    publish(core);
-}
-
 pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
     if core.monitor.disposed || !core.monitor.network {
         return snapshot(core);
@@ -639,10 +539,6 @@ pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
     }
     if provider == "workbuddy" {
         return refresh_workbuddy(core, force);
-    }
-    if provider == "claude" {
-        refresh_claude(core, force);
-        return snapshot(core);
     }
     if core.codex_switching {
         return snapshot(core);
@@ -914,7 +810,7 @@ pub fn select_provider(core: &mut Core, provider: &str, force: bool) -> Result<V
     if core.monitor.disposed || !core.monitor.network {
         return Ok(snapshot(core));
     }
-    if !matches!(provider, "codex" | "claude" | "workbuddy") {
+    if !matches!(provider, "codex" | "workbuddy") {
         return Err(AppError::message("不支持的额度来源"));
     }
     if !enabled(core, provider) {
@@ -933,7 +829,7 @@ pub fn refresh(core: &mut Core, provider: &str) -> Value {
     if provider == "models" {
         return refresh_models(core, true);
     }
-    if matches!(provider, "codex" | "claude" | "workbuddy") {
+    if matches!(provider, "codex" | "workbuddy") {
         let _ = select_provider(core, provider, true);
     }
     snapshot(core)
@@ -1024,7 +920,6 @@ pub fn resize_panel(core: &mut Core) {
     let provider = core.monitor.state.get("provider").and_then(Value::as_str).unwrap_or("codex").to_string();
     let compact = match provider.as_ref() {
         "codex" => !core.monitor.show_reset_feed,
-        "claude" => core.monitor.state["showClaudeFeed"] != true,
         _ => !core.monitor.show_workbuddy_history,
     };
     let default_height = if enabled(core, "codex") && enabled(core, "workbuddy") { 400 } else { 360 };
@@ -1072,14 +967,13 @@ pub fn fit_panel_height(core: &mut Core, provider: &str, height: f64) -> Result<
     if !(240.0..=crate::windows::PANEL_HEIGHT).contains(&height) {
         return Err(AppError::message("额度窗口尺寸无效"));
     }
-    if !matches!(provider, "codex" | "claude" | "workbuddy")
+    if !matches!(provider, "codex" | "workbuddy")
         || core.monitor.state["provider"].as_str() != Some(provider)
     {
         return Ok(false);
     }
     let compact = match provider.as_ref() {
         "codex" => !core.monitor.show_reset_feed,
-        "claude" => core.monitor.state["showClaudeFeed"] != true,
         _ => !core.monitor.show_workbuddy_history,
     };
     let height = height.ceil();
@@ -1108,7 +1002,7 @@ pub fn start(core: &mut Core, delay_initial_query: bool) -> bool {
         // Register the tray immediately, but let login-time networking/proxies
         // settle before any automatic query.
         let first_query_at = now_ms() + 10000;
-        for provider in ["codex", "feed", "claude", "claudeFeed", "workbuddy", "models"] {
+        for provider in ["codex", "feed", "workbuddy", "models"] {
             core.monitor.next_refresh_at.insert(provider.to_string(), Some(first_query_at));
         }
         schedule_refresh(core);

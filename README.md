@@ -2,7 +2,7 @@
 
 # MeterNest
 
-MeterNest 用来查看本机 Codex 和 Claude Code 账号的剩余额度，以及 WorkBuddy 的积分和模型倍率。MeterNest 常驻 macOS 菜单栏。点击 M 图标可打开额度速览。
+MeterNest 用来查看本机 Codex 账号的剩余额度，以及 WorkBuddy 的积分和模型倍率。MeterNest 常驻 macOS 菜单栏。点击 M 图标可打开额度速览。
 
 ## 安装与使用
 
@@ -34,9 +34,10 @@ MeterNest 启动后常驻菜单栏。点击 M 图标打开额度速览，再次�
 
 ### 额度速览
 
-| Codex 额度速览 | Claude Code 额度速览 | WorkBuddy 积分速览 |
-| --- | --- | --- |
-| <img src="docs/previews/codex.png" width="270" alt="Codex 的 5 小时额度、周额度和公开动态"> | <img src="docs/previews/claude.png" width="270" alt="Claude Code 的 5 小时额度、周额度、Fable 周额度和公开动态"> | <img src="docs/previews/workbuddy.png" width="270" alt="WorkBuddy 的积分余额和有效积分明细"> |
+| Codex 额度速览 | WorkBuddy 积分速览 |
+| --- | --- |
+| <img src="docs/previews/codex.png" width="270" alt="Codex 额度和公开动态"> | <img src="docs/previews/workbuddy.png" width="270" alt="WorkBuddy 积分和明细"> |
+
 
 ### 设置窗口
 
@@ -57,27 +58,21 @@ MeterNest 启动后常驻菜单栏。点击 M 图标打开额度速览，再次�
 | 来源 | 可查看的信息 |
 | --- | --- |
 | Codex | 本机账号、套餐、各额度窗口的剩余比例与恢复时间，以及可用重置次数（若客户端提供）。 |
-| Claude Code | 本机账号、套餐、5 小时与周额度的剩余比例和恢复时间。账号返回 Fable 专属额度时，额外显示「Fable 周额度」。 |
 | WorkBuddy | 本机账号、剩余积分、积分明细和模型倍率。 |
-| 公开额度动态 | Codex 和 Claude Code 均可查看公开动态，每页 3 条。Codex 的新动态及状态变更会触发系统通知，同一动态的每个状态只提醒一次。 |
+| 公开额度动态 | Codex 可查看公开动态，每页 3 条。Codex 的新动态及状态变更会触发系统通知，同一动态的每个状态只提醒一次。 |
 
 WorkBuddy 的「有效期内」明细优先展示还有余额的积分，同组内按到期时间从近到远排序。已用完但仍在有效期内的记录排在后面，也可另查看「已过期」明细。「模型」页展示积分倍率和限时优惠。
 
 Codex 查询需要本机已安装并登录 Codex 客户端或 CLI。macOS 上的 WorkBuddy 查询沿用本机客户端的登录状态，优先通过已安装客户端的运行时查询。使用本机通信接口回退时，需要 WorkBuddy 正在运行。第三方公开动态仅供参考，不能用于判断个人账号是否已重置。
 
-### Claude Code 本机额度
-
-MeterNest 优先使用 Claude Code CLI 留在本机的额度缓存，并可通过已登录的 `claude` 命令读取个人额度。只有 Claude 桌面版登录时，MeterNest 目前无法读取个人额度。安装并登录 CLI 后，可先在 Claude Code 中用 `/usage` 确认账号额度，再回到 MeterNest 刷新。[Claude Code 官方安装说明](https://code.claude.com/docs/en/overview)
-
-Claude Code 的公开动态可独立浏览。列表简介与状态取自详情页，打开详情可查看到账时间、覆盖范围和消息来源。Codex 公开动态来自 Codex Reset FM，Claude Code 公开动态来自 AI 哨兵。[Codex Reset FM](https://codex-reset.pro/) · [AI 哨兵 · Claude Code](https://airesetalert.com/claude-code/)
 
 ## 设置
 
 | 页面 | 主要选项 |
 | --- | --- |
-| 显示与启动 | Codex、Claude Code 和 WorkBuddy 默认都显示，至少保留一个。可独立控制 Codex 和 Claude Code 的公开动态，以及 WorkBuddy 积分与模型明细。登录时启动和图标旁数值默认关闭。 |
+| 显示与启动 | Codex 和 WorkBuddy 默认都显示，至少保留一个。可独立控制 Codex 公开动态和 WorkBuddy 积分与模型明细。登录时启动和图标旁数值默认关闭。 |
 | Codex 账号 | 添加、导入和切换账号。通过「⋯ → 自动任务」分别设置预热、系统唤醒和通知。 |
-| 刷新与网络 | 默认每 1 分钟刷新 Codex 额度，每 5 分钟刷新 WorkBuddy 积分。Claude Code 额度、两项公开动态和 WorkBuddy 模型配置均默认每 10 分钟刷新。六项间隔可独立设置。 |
+| 刷新与网络 | 默认每 1 分钟刷新 Codex 额度，每 5 分钟刷新 WorkBuddy 积分。公开动态和 WorkBuddy 模型配置均默认每 10 分钟刷新。四项间隔可独立设置。 |
 | 自动任务 | 管理 WorkBuddy 自动签到和操作通知，也可以手动签到。 |
 
 macOS 的「刷新与网络」默认选择代理模式，预填地址为 `http://127.0.0.1:7897`。可按本机环境选择代理或直连。设置支持 HTTP、HTTPS、SOCKS4 和 SOCKS5 地址。WorkBuddy 使用独立的连接方式，Codex 预热访问本机回环地址时始终直连。
