@@ -16,7 +16,8 @@
   <main>
     <div id="codex-content" class="provider-content" role="tabpanel" aria-labelledby="tab-codex">
     <section class="account-card" aria-labelledby="account-title">
-      <div class="account-heading"><h2 id="account-title">本机账号</h2><span id="identity" class="muted">通过本机 Codex 只读接口获取</span><span id="plan" class="badge"></span></div>
+      <div class="account-heading"><h2 id="account-title">本机账号</h2><span id="identity" class="muted">通过本机 Codex 只读接口获取</span><button type="button" id="quota-account-picker" aria-label="选择额度账号" aria-expanded="false" aria-controls="quota-account-options" hidden><span aria-hidden="true">⇄</span></button><span id="plan" class="badge"></span></div>
+      <div id="quota-account-options" role="group" aria-label="选择额度账号" hidden></div>
       <div id="usage" aria-live="polite"><p class="empty">正在读取额度…</p></div>
       <div class="account-foot"><p id="usage-time" class="footnote"></p><span id="reset-credits" class="footnote"></span></div>
     </section>

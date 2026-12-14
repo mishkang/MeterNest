@@ -269,7 +269,7 @@ fn config(core: &Core) -> Value {
 }
 
 fn scheduler_enabled(core: &Core, provider: &str) -> bool {
-    if provider == "codex" && core.codex_switching {
+    if provider == "codex" && core.codex_switching || provider == "workbuddy" && core.workbuddy_accounts.switching {
         return false;
     }
     crate::prefs::normalize_enabled_providers(core.scheduler.preferences.get("enabledProviders").cloned().unwrap_or_default())
@@ -285,6 +285,7 @@ fn automatic(core: &Core, provider: &str) -> bool {
             || config["codex"]["daily"].as_bool().unwrap_or(false)
     } else {
         config["workbuddy"]["daily"].as_bool().unwrap_or(false)
+            && !crate::workbuddy::accounts::browser_owns_desktop(core)
     }
 }
 
@@ -515,6 +516,10 @@ pub fn on_native_login_change(core: &mut Core, id: Option<&str>) {
     }
     core.scheduler.codex_window_support = json!({"supported":true});
     publish(core);
+}
+
+fn has_weekly_trigger(keys: &[String]) -> bool {
+    keys.iter().any(|key| key.starts_with("weekly:"))
 }
 
 fn due_codex_keys(core: &Core, r: &Value, time: i64) -> Vec<String> {
@@ -828,7 +833,9 @@ pub fn perform(core: &mut Core, provider: &str, key: String, keys: Vec<String>, 
     if !manual && provider == "codex" && keys.iter().all(|k| existing_keys.contains(k)) {
         return;
     }
-    if !manual && provider == "codex" && warmup_completed_in_window(&r, r["windowEnd"].as_i64().unwrap_or(0), started_at) {
+    if !manual && provider == "codex" && !has_weekly_trigger(&keys)
+        && warmup_completed_in_window(&r, r["windowEnd"].as_i64().unwrap_or(0), started_at)
+    {
         finish_cached_warmup(core, &key, &keys, manual, r);
         return;
     }
@@ -1039,15 +1046,18 @@ fn cached_manual_warmup(quota: &Value, history: Value, now: i64, max_age_ms: i64
         return None;
     }
     let keys = manual_codex_keys(&history, window.as_ref(), weekly.as_ref(), now);
-    if !keys.iter().any(|key| key.starts_with("weekly:")) {
-        if let Some(history) = completed_warmup_history(history, window.as_ref(), weekly.as_ref(), now) {
-            return Some(CachedManualWarmup::Completed(history, keys));
-        }
+    if let Some(history) = completed_warmup_history(history, window.as_ref(), weekly.as_ref(), &keys, now) {
+        return Some(CachedManualWarmup::Completed(history, keys));
     }
     keys.is_empty().then_some(CachedManualWarmup::Skipped)
 }
 
-fn completed_warmup_history(mut history: Value, window: Option<&Value>, weekly: Option<&Value>, now: i64) -> Option<Value> {
+fn completed_warmup_history(
+    mut history: Value, window: Option<&Value>, weekly: Option<&Value>, keys: &[String], now: i64,
+) -> Option<Value> {
+    if has_weekly_trigger(keys) {
+        return None;
+    }
     let window = window?;
     let end = window["end"].as_i64()?;
     let weekly_end = weekly.and_then(|window| window["end"].as_i64());
@@ -1090,13 +1100,10 @@ fn codex_after_quota(core: &mut Core, epoch: u64, key: String, keys: Vec<String>
     } else {
         keys
     };
-    let manual_weekly_reset = manual && keys.iter().any(|key| key.starts_with("weekly:"));
-    if !manual_weekly_reset {
-        if let Some(history) = completed_warmup_history(previous.clone(), window.as_ref(), weekly.as_ref(), now) {
-            finish_cached_warmup(core, &key, &keys, manual, history);
-            perform_end(core, "codex");
-            return;
-        }
+    if let Some(history) = completed_warmup_history(previous.clone(), window.as_ref(), weekly.as_ref(), &keys, now) {
+        finish_cached_warmup(core, &key, &keys, manual, history);
+        perform_end(core, "codex");
+        return;
     }
     match codex_warmup_decision(&quota, window.as_ref(), &keys, manual, now) {
         Ok(CodexWarmupDecision::WaitUntil(recovery_at)) => {
@@ -1696,6 +1703,7 @@ pub fn tick(core: &mut Core) {
         scan(core, "codex", false);
     }
     accounts::tick_background(core, time);
+    crate::workbuddy::accounts::tick(core, time);
     let last_workbuddy_scan = core.scheduler.last_scan_at.get("workbuddy").copied().unwrap_or(0);
     if time - last_workbuddy_scan >= 5 * 60_000 && workbuddy_scan_due(core, time) {
         core.scheduler.last_scan_at.insert("workbuddy".into(), time);
@@ -2235,6 +2243,17 @@ mod tests {
         quota["buckets"][0]["secondary"]["usedPercent"] = json!(30);
         assert!(matches!(cached_manual_warmup(&quota, history, now, refresh_interval), Some(CachedManualWarmup::Completed(..))));
         assert!(cached_manual_warmup(&quota, json!({"weeklyResetDue": now - 1000}), now, refresh_interval).is_none());
+    }
+
+    #[test]
+    fn weekly_trigger_does_not_reuse_a_completed_five_hour_window() {
+        let now = 40_000_000;
+        let window = json!({"end": now + FIVE_HOURS_MS / 2, "used": 20.0});
+        let weekly = json!({"end": now + 7 * DAY});
+        let history = json!({"warmupCompletedAt": now - 1_000});
+        assert!(completed_warmup_history(history.clone(), Some(&window), Some(&weekly), &[], now).is_some());
+        let keys = [format!("weekly:{}", now - 500)];
+        assert!(completed_warmup_history(history, Some(&window), Some(&weekly), &keys, now).is_none());
     }
 
     #[test]

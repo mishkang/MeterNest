@@ -20,6 +20,6 @@ version = "=0.3.107"
 features = [
     "Window", "Document", "Element", "HtmlElement", "HtmlInputElement", "HtmlButtonElement",
     "Node", "NodeList", "HtmlCollection", "Event", "EventTarget", "KeyboardEvent",
-    "FocusEvent", "FocusOptions", "DomRect", "CssStyleDeclaration", "DomTokenList",
+    "FocusEvent", "FocusOptions", "HtmlDialogElement", "DomRect", "CssStyleDeclaration", "DomTokenList",
     "ResizeObserver", "HtmlImageElement", "TreeWalker", "Text", "Navigator", "console",
 ]

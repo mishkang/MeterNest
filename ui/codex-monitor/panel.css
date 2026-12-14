@@ -208,3 +208,18 @@ body.compact-view #overview-footer { margin-top: 8px; padding-top: 10px; }
 #workbuddy-usage { margin-bottom: 5px; }
 
 #refresh { padding: 3px 10px; font-size: 12px; }
+
+#codex-content > .account-card { height: 158px; flex: 0 0 158px; }
+#codex-content .account-heading { align-items: center; min-width: 0; }
+#codex-content #identity { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#usage { flex: 1; min-height: 0; overflow-y: auto; }
+#codex-content .account-foot { flex-shrink: 0; flex-wrap: nowrap; }
+#codex-content #usage-time { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#reset-credits { white-space: nowrap; }
+#codex-content > .account-card { position: relative; }
+#quota-account-picker { flex: 0 0 24px; height: 22px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--blue); line-height: 1; }
+#quota-account-picker span { display: inline-block; }
+#quota-account-options { position: absolute; inset-inline-end: 12px; top: 34px; z-index: 3; width: min(250px, calc(100% - 24px)); max-height: 180px; overflow: auto; padding: 4px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 5px 16px #18283f26; }
+#quota-account-options button { display: block; width: 100%; padding: 6px 26px 6px 9px; position: relative; border: 0; border-radius: 5px; text-align: start; background: transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#quota-account-options button:hover, #quota-account-options button:focus-visible, #quota-account-options button[aria-pressed="true"] { background: var(--bg); color: var(--blue); }
+#quota-account-options button[aria-pressed="true"]::after { content: "✓"; position: absolute; inset-inline-end: 9px; }

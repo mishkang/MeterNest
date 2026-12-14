@@ -1,7 +1,7 @@
 use crate::util::{now_ms, parse_time};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -9,6 +9,28 @@ pub(super) enum FeedStage {
     Scheduled,
     RollingOut,
     Completed,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum FeedLabel {
+    Scheduled,
+    RollingOut,
+    Pending,
+    Unconfirmed,
+    Completed,
+}
+
+impl FeedLabel {
+    fn text(self) -> &'static str {
+        match self {
+            Self::Scheduled => "预告",
+            Self::RollingOut => "进行中",
+            Self::Pending => "待确认",
+            Self::Unconfirmed => "未确认",
+            Self::Completed => "已完成",
+        }
+    }
 }
 
 impl FeedStage {
@@ -21,19 +43,23 @@ impl FeedStage {
         }
     }
 
-    pub(super) fn label(self) -> &'static str {
+    fn default_label(self) -> FeedLabel {
         match self {
-            Self::Scheduled => "预告",
-            Self::RollingOut => "进行中",
-            Self::Completed => "已完成",
+            Self::Scheduled => FeedLabel::Scheduled,
+            Self::RollingOut => FeedLabel::RollingOut,
+            Self::Completed => FeedLabel::Completed,
         }
     }
 
     pub(super) fn display_label(self, record: &Value, now: i64) -> &'static str {
+        self.label_at(record, now).text()
+    }
+
+    fn label_at(self, record: &Value, now: i64) -> FeedLabel {
         const HOUR: i64 = 3_600_000;
         const DAY: i64 = 24 * HOUR;
         if self == Self::Completed || record["type"] == "policy" {
-            return self.label();
+            return self.default_label();
         }
         let announced = record["announcedAt"].as_str().and_then(parse_time);
         let forecast = &record["forecast"];
@@ -45,12 +71,12 @@ impl FeedStage {
         };
         if overdue {
             return if announced.is_some_and(|at| now < at.saturating_add(7 * DAY)) {
-                "待确认"
+                FeedLabel::Pending
             } else {
-                "未确认"
+                FeedLabel::Unconfirmed
             };
         }
-        self.label()
+        self.default_label()
     }
 }
 
@@ -63,6 +89,7 @@ pub(super) struct FeedNotification {
 #[derive(Clone, Default)]
 pub(super) struct ResetNotifications {
     stages: BTreeMap<String, FeedStage>,
+    labels: BTreeMap<String, BTreeSet<FeedLabel>>,
     initialized: bool,
 }
 
@@ -70,7 +97,7 @@ impl ResetNotifications {
     pub(super) fn new(history: Value, cached_records: Option<&[Value]>) -> Self {
         let mut tracker = Self::default();
         match history["version"].as_u64() {
-            Some(2) => {
+            Some(2 | 3) => {
                 if let Ok(stages) = serde_json::from_value(history["stages"].clone()) {
                     tracker.stages = stages;
                     tracker.initialized = true;
@@ -88,6 +115,13 @@ impl ResetNotifications {
             }
             _ => {}
         }
+        tracker.labels = if history["version"] == 3 {
+            serde_json::from_value(history["labels"].clone()).unwrap_or_default()
+        } else {
+            tracker.stages.iter().map(|(id, stage)| {
+                (id.clone(), BTreeSet::from([stage.default_label()]))
+            }).collect()
+        };
         if !tracker.initialized {
             if let Some(records) = cached_records {
                 tracker.observe(records, now_ms());
@@ -105,14 +139,17 @@ impl ResetNotifications {
             let Some(stage) = record["stage"].as_str().and_then(FeedStage::from_feed) else {
                 continue;
             };
-            if self.stages.get(id).is_some_and(|previous| *previous >= stage) {
+            if self.stages.get(id).is_some_and(|previous| *previous > stage) {
                 continue;
             }
             self.stages.insert(id.to_owned(), stage);
+            let label = stage.label_at(record, now);
+            let labels = self.labels.entry(id.to_owned()).or_default();
+            let fresh = labels.insert(label);
             // Use the first successful snapshot as a baseline on a fresh install.
-            if self.initialized {
+            if self.initialized && fresh {
                 alerts.push(FeedNotification {
-                    label: stage.display_label(record, now),
+                    label: label.text(),
                     title: record["title"]
                         .as_str()
                         .unwrap_or("Codex 额度动态")
@@ -126,7 +163,7 @@ impl ResetNotifications {
     }
 
     pub(super) fn history(&self) -> Value {
-        json!({ "version": 2, "stages": self.stages })
+        json!({ "version": 3, "stages": self.stages, "labels": self.labels })
     }
 }
 
@@ -205,6 +242,26 @@ mod tests {
             alerts(tracker.observe(&records, 0)),
             [("waiting".into(), "已完成")]
         );
+    }
+
+    #[test]
+    fn display_status_transitions_notify_once_even_without_a_new_source_stage() {
+        let event = json!({
+            "id": "next", "title": "next", "stage": "scheduled",
+            "announcedAt": "2026-12-02T04:44:12Z",
+            "forecast": { "at": "2026-12-03T08:00:00Z", "bound": "before" }
+        });
+        let at = parse_time("2026-12-03T08:00:00Z").unwrap();
+        let week = parse_time("2026-12-09T04:44:12Z").unwrap();
+        let mut tracker = ResetNotifications::new(Value::Null, None);
+        let records = [event];
+        assert!(tracker.observe(&records, at).is_empty());
+        assert_eq!(alerts(tracker.observe(&records, at + 1)), [("next".into(), "待确认")]);
+        let mut tracker = ResetNotifications::new(tracker.history(), None);
+        assert!(tracker.observe(&records, at + 2).is_empty());
+        assert_eq!(alerts(tracker.observe(&records, week)), [("next".into(), "未确认")]);
+        assert_eq!(alerts(tracker.observe(&[record("next", "completed")], week)), [("next".into(), "已完成")]);
+        assert!(tracker.observe(&records, week).is_empty());
     }
 
     #[test]

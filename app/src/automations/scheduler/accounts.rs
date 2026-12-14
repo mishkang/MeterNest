@@ -344,8 +344,7 @@ fn after_quota(core: &mut Core, id: String, manual: bool, profile: AutomationPro
         quota["end"].as_i64().is_some_and(|end| end > now)
             && quota["used"].as_f64().is_some_and(|used| used >= 100.0)
     });
-    let already_done = !keys.iter().any(|key| key.starts_with("weekly:"))
-        && completed_warmup_history(history.clone(), window.as_ref(), weekly.as_ref(), now).is_some();
+    let already_done = completed_warmup_history(history.clone(), window.as_ref(), weekly.as_ref(), &keys, now).is_some();
     if keys.is_empty() || already_done || exhausted || !matches!(codex_warmup_decision(&quota, window.as_ref(), &keys, manual, now), Ok(CodexWarmupDecision::Send)) {
         // Keep an unready trigger available for the next fresh quota read.
         if already_done { reserve_codex_keys(&mut history, &keys); }

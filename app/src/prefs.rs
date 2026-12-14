@@ -206,6 +206,45 @@ fn validate_proxy_url(raw: &str) -> Result<String, String> {
     Ok(proxy_url.to_string())
 }
 
+/// Merge one committed setting into the latest persisted preferences.
+pub fn patch_settings(previous: &Value, patch: &Value) -> Result<Value, String> {
+    let invalid = || "设置格式无效".to_owned();
+    let fields = patch.as_object().ok_or_else(invalid)?;
+    let mut next = previous.clone();
+    for (field, value) in fields {
+        match field.as_str() {
+            "refreshMinutes" => {
+                for (provider, minutes) in value.as_object().ok_or_else(invalid)? {
+                    if !DEFAULT_REFRESH_MINUTES.iter().any(|(name, _)| name == provider) {
+                        return Err(invalid());
+                    }
+                    next["refreshMinutes"][provider] = minutes.clone();
+                }
+            }
+            "workbuddy" => {
+                for (key, setting) in value.as_object().ok_or_else(invalid)? {
+                    if !matches!(key.as_str(), "notify" | "daily") || !setting.is_boolean() {
+                        return Err(invalid());
+                    }
+                    next["automation"]["workbuddy"][key] = setting.clone();
+                }
+            }
+            "enabledProviders" => {
+                if value["codex"] == false && value["workbuddy"] == false {
+                    return Err("至少保留一个显示来源".into());
+                }
+                next[field] = value.clone();
+            }
+            "language" | "showResetFeed" | "showWorkBuddyHistory" | "openAtLogin"
+            | "networkMode" | "proxyUrl" | "showTrayValue" | "trayValueSource" => {
+                next[field] = value.clone();
+            }
+            _ => return Err(invalid()),
+        }
+    }
+    validate_settings(&next)
+}
+
 pub fn validate_settings(value: &Value) -> Result<Value, String> {
     if !value.is_object() {
         return Err("设置格式无效".to_string());
@@ -328,4 +367,31 @@ pub fn read_preferences(saved: &Value) -> Value {
     merged["refreshMinutes"] = normalize_refresh_minutes(merged.get("refreshMinutes").cloned().unwrap_or(Value::Null));
     merged["automation"] = normalize_automation(merged.get("automation").cloned().unwrap_or(Value::Null));
     merged
+}
+
+
+#[cfg(test)]
+mod patch_tests {
+    use super::*;
+
+    #[test]
+    fn successive_fields_preserve_other_preferences() {
+        let previous = defaults();
+        let next = patch_settings(&previous, &json!({"refreshMinutes":{"codex":2}})).unwrap();
+        let last = patch_settings(&next, &json!({"workbuddy":{"daily":true},"showTrayValue":true})).unwrap();
+        assert_eq!(last["refreshMinutes"]["codex"], 2);
+        assert_eq!(last["refreshMinutes"]["feed"], previous["refreshMinutes"]["feed"]);
+        assert_eq!(last["automation"]["workbuddy"]["daily"], true);
+        assert_eq!(last["showTrayValue"], true);
+    }
+
+    #[test]
+    fn proxy_update_is_validated_as_a_pair() {
+        let direct = patch_settings(&defaults(), &json!({"networkMode":"direct","proxyUrl":""})).unwrap();
+        assert!(patch_settings(&direct, &json!({"networkMode":"proxy","proxyUrl":"http://"})).is_err());
+        let proxy = patch_settings(&direct, &json!({"networkMode":"proxy","proxyUrl":" socks5://127.0.0.1:7890 "})).unwrap();
+        assert_eq!(proxy["networkMode"], "proxy");
+        assert_eq!(proxy["proxyUrl"], "socks5://127.0.0.1:7890");
+        assert!(patch_settings(&proxy, &json!({"enabledProviders":{"codex":false,"workbuddy":false}})).is_err());
+    }
 }

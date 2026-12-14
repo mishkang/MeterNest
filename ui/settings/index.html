@@ -10,9 +10,8 @@
     <div class="brand"><span class="brand-icon" aria-hidden="true">M</span><div><strong>MeterNest</strong><span>偏好设置</span></div></div>
     <nav class="settings-tabs" role="tablist" aria-label="设置分类" aria-orientation="vertical">
       <button type="button" id="tab-general" role="tab" aria-selected="true" aria-controls="general-settings"><span class="nav-icon" aria-hidden="true">◫</span>显示与启动</button>
-      <button type="button" id="tab-codex-accounts" role="tab" tabindex="-1" aria-selected="false" aria-controls="codex-accounts-settings"><span class="nav-icon" aria-hidden="true">◎</span>Codex 账号</button>
       <button type="button" id="tab-network" role="tab" tabindex="-1" aria-selected="false" aria-controls="network-settings"><span class="nav-icon" aria-hidden="true">↻</span>刷新与网络</button>
-      <button type="button" id="tab-automation" role="tab" tabindex="-1" aria-selected="false" aria-controls="automation-settings"><span class="nav-icon" aria-hidden="true">ϟ</span>自动任务</button>
+      <button type="button" id="tab-codex-accounts" role="tab" tabindex="-1" aria-selected="false" aria-controls="codex-accounts-settings"><span class="nav-icon" aria-hidden="true">♧</span>账号管理</button>
       <button type="button" id="tab-about" class="about-tab" role="tab" tabindex="-1" aria-selected="false" aria-controls="about-settings"><span class="nav-icon" aria-hidden="true">ⓘ</span>关于</button>
     </nav>
   </aside>
@@ -53,6 +52,11 @@
           </section>
         </div>
         <div id="codex-accounts-settings" role="tabpanel" aria-labelledby="tab-codex-accounts" hidden>
+          <div class="account-source" role="group" aria-label="账号来源">
+            <button type="button" id="accounts-codex" aria-pressed="true">Codex</button>
+            <button type="button" id="accounts-workbuddy" aria-pressed="false">WorkBuddy</button>
+          </div>
+          <div id="accounts-codex-panel">
           <div class="group-heading"><h2 id="saved-accounts-label">已添加账号</h2><button type="button" id="add-codex-account">添加账号</button></div>
           <section id="saved-codex-accounts" aria-labelledby="saved-accounts-label"></section>
           <div id="detected-codex-section" hidden>
@@ -64,6 +68,22 @@
             <button type="button" id="cancel-codex-login" class="account-action" hidden>取消登录</button>
           </div>
           <button type="button" id="retry-codex-accounts" class="account-action" hidden>重新检测</button>
+          </div>
+          <div id="accounts-workbuddy-panel" hidden>
+            <div class="group-heading"><h2>已添加账号</h2><button type="button" id="add-workbuddy-account">添加账号</button></div>
+            <section id="saved-workbuddy-accounts"></section>
+            <div id="detected-workbuddy-section" hidden>
+              <h2 class="group-heading" id="detected-workbuddy-label">检测到的本机账号</h2>
+              <section id="detected-workbuddy-accounts" aria-labelledby="detected-workbuddy-label"></section>
+            </div>
+            <section id="workbuddy-login" class="network-card" hidden>
+              <h2>请在浏览器中完成 WorkBuddy 登录</h2>
+              <p>正在等待浏览器授权…</p>
+              <input id="workbuddy-login-url" type="text" aria-label="授权链接" readonly hidden>
+              <div class="workbuddy-login-actions"><button type="button" id="workbuddy-login-reopen" class="account-action">重新打开</button><button type="button" id="workbuddy-login-copy" class="account-action">复制授权链接</button><button type="button" id="workbuddy-login-cancel" class="account-action">取消</button></div>
+            </section>
+            <p id="workbuddy-account-message" class="section-note" role="status"></p>
+          </div>
         </div>
         <div id="network-settings" role="tabpanel" aria-labelledby="tab-network" hidden>
           <div class="group-heading"><h2 id="refresh-label">自动刷新间隔</h2><span class="group-note">最少 1 分钟</span></div>
@@ -101,7 +121,8 @@
           </section>
           <p class="section-note">预热会发送极小请求，消耗少量额度，不会重置或增加额度。</p>
         </div>
-        <div id="automation-settings" role="tabpanel" aria-labelledby="tab-automation" hidden>
+        <div id="automation-settings" role="tabpanel" aria-labelledby="tab-codex-accounts" hidden>
+          <button type="button" id="back-from-workbuddy-legacy" class="account-action">返回列表</button>
           <div class="group-heading"><h2>WorkBuddy 签到</h2><span class="group-note">默认关闭</span></div>
           <section class="automation-card">
             <div class="automation-row"><label class="setting-row"><span class="row-copy"><strong>WorkBuddy 操作通知</strong><small>通知手动和自动签到结果</small></span><input type="checkbox" id="workbuddy-notify"></label></div>
@@ -109,6 +130,15 @@
             <div class="automation-row manual-row"><div><strong>立即签到</strong><p id="workbuddy-action-status" role="status">今日尚未签到</p></div><button type="button" id="run-workbuddy" class="manual-action">签到</button></div>
           </section>
           <p class="section-note">仅操作本机当前账号。来源隐藏时暂停，应用退出后不执行。</p>
+        </div>
+        <div id="workbuddy-task-settings" role="tabpanel" aria-labelledby="tab-codex-accounts" hidden>
+          <button type="button" id="back-from-workbuddy-task" class="account-action">返回列表</button>
+          <div class="group-heading"><h2>WorkBuddy 签到</h2></div>
+          <section class="automation-card">
+            <div class="automation-row"><label class="setting-row"><span class="row-copy"><strong>WorkBuddy 操作通知</strong><small>通知手动和自动签到结果</small></span><input type="checkbox" id="workbuddy-account-notify"></label></div>
+            <div class="automation-row"><label class="setting-row"><span class="row-copy"><strong>每日自动签到</strong><small>按北京时间每天一次，重启不重复签到</small></span><input type="checkbox" id="workbuddy-account-daily"></label></div>
+            <div class="automation-row manual-row"><div><strong>立即签到</strong><p id="workbuddy-account-action-status" role="status"></p></div><button type="button" id="workbuddy-account-run" class="manual-action">签到</button></div>
+          </section>
         </div>
         <div id="about-settings" role="tabpanel" aria-labelledby="tab-about" hidden>
           <div class="about-identity">
@@ -123,7 +153,6 @@
           <div class="about-notes"><p>预热会发送极小请求并消耗少量额度，不会重置或增加额度。</p><p>公开额度动态来自第三方，不代表你的账号已重置。</p></div>
         </div>
       </div>
-      <div class="actions"><span id="status" role="status" aria-live="polite">修改后保存生效</span><button id="save" type="submit" disabled>保存设置</button></div>
     </form>
     <footer><span id="version">MeterNest</span><span>登录凭据不写入 MeterNest</span></footer>
   </div>
@@ -136,5 +165,14 @@
     </section>
   </div>
 <script type="module" src="../runtime/bootstrap.js"></script>
+  <dialog id="workbuddy-switch-confirm" class="workbuddy-confirm" aria-labelledby="workbuddy-switch-message">
+    <p id="workbuddy-switch-message"></p>
+    <div class="workbuddy-login-actions"><button type="button" id="workbuddy-switch-no" class="account-action" autofocus>取消</button><button type="button" id="workbuddy-switch-yes" class="account-action">确定</button></div>
+  </dialog>
+  <dialog id="settings-message" aria-labelledby="settings-message-title" aria-describedby="settings-message-text">
+    <h2 id="settings-message-title">设置提示</h2>
+    <p id="settings-message-text" role="alert"></p>
+    <button id="dismiss-settings-message" type="button" autofocus>确定</button>
+  </dialog>
 </body>
 </html>

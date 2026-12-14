@@ -63,7 +63,7 @@ impl Transport {
     }
 }
 
-type Request<'a> =
+pub(super) type Request<'a> =
     dyn Fn(&str, Value) -> BoxFuture<'static, Result<Value, AppError>> + Send + Sync + 'a;
 
 pub async fn run_query(
@@ -213,7 +213,7 @@ fn unpack(value: &Value) -> Result<Result<&Value, &'static str>, AppError> {
         _ => Err(failure("NETWORK_ERROR")),
     }
 }
-async fn check_in(request: &Request<'_>, status_only: bool) -> Result<Checkin, AppError> {
+pub(super) async fn check_in(request: &Request<'_>, status_only: bool) -> Result<Checkin, AppError> {
     let result = async {
         let raw = request(STATUS_PATH, json!({})).await?;
         let status = match unpack(&raw)? {

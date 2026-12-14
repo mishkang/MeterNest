@@ -40,7 +40,7 @@ pub struct Monitor {
     pub models_pending: bool,
     pub workbuddy_failures: u32,
     feed_failures: usize,
-    feed_pending: bool,
+    feed_pending: Option<u64>,
     pub enabled_providers: Value,
     pub show_reset_feed: bool,
     pub show_workbuddy_history: bool,
@@ -101,7 +101,7 @@ impl Monitor {
             models_pending: false,
             workbuddy_failures: 0,
             feed_failures: 0,
-            feed_pending: false,
+            feed_pending: None,
             enabled_providers,
             show_reset_feed,
             show_workbuddy_history,
@@ -169,6 +169,18 @@ pub(crate) fn interval_of(core: &Core, provider: &str) -> i64 {
 pub fn snapshot(core: &Core) -> Value {
     let mut state = core.monitor.state.clone();
     state["loading"] = state["accountLoading"].clone();
+    if core.monitor.panel_created {
+        if let Ok(accounts) = crate::codex_accounts::saved_accounts(core.store.codex_accounts_path()) {
+            let active = core.monitor.visible_codex_session().map(|session| session.account_key.as_str());
+            state["previewAccounts"] = json!(accounts.as_array().into_iter().flatten().map(|row| {
+                let id = row["id"].as_str().unwrap_or_default();
+                let cached = crate::codex_accounts::quota::startup_view(&core.store, id)
+                    .map(|(account, at)| json!({"account":account,"updatedAt":to_iso(at),"accountFromStartupCache":true}));
+                json!({"id":id,"email":row["email"],"plan":row["plan"],"active":active == Some(id),"preview":cached})
+            }).collect::<Vec<_>>());
+        }
+    }
+
     apply_startup_codex_quota(&mut state, core.monitor.startup_codex_quota.as_ref());
     let now = now_ms();
     if let Some(records) = state["records"].as_array_mut() {
@@ -221,7 +233,7 @@ pub fn update_tray_title(core: &mut Core) {
 fn schedule_refresh(core: &mut Core) {
     core.monitor.timer_gen += 1;
     let generation = core.monitor.timer_gen;
-    if core.monitor.disposed {
+    if core.monitor.disposed || !core.monitor.network {
         return;
     }
     let now = now_ms();
@@ -231,12 +243,12 @@ fn schedule_refresh(core: &mut Core) {
         if core.monitor.codex_flight.is_none() {
             deadlines.push(core.monitor.next_refresh_at.get("codex").copied().flatten().unwrap_or(now));
         }
-        if enabled(core, "feed") && !core.monitor.feed_pending {
+        if enabled(core, "feed") && core.monitor.feed_pending.is_none() {
             deadlines.push(core.monitor.next_refresh_at.get("feed").copied().flatten().unwrap_or(now));
         }
     }
     let workbuddy_enabled = core.monitor.enabled_providers.get("workbuddy").and_then(Value::as_bool).unwrap_or(false);
-    if workbuddy_enabled && !core.monitor.workbuddy_pending {
+    if workbuddy_enabled && !core.monitor.workbuddy_pending && !core.workbuddy_accounts.switching {
         deadlines.push(core.monitor.next_refresh_at.get("workbuddy").copied().flatten().unwrap_or(now));
     }
     if enabled(core, "models") && !core.monitor.models_pending {
@@ -358,6 +370,25 @@ pub fn update_provider_settings(core: &mut Core) {
     refresh_background(core);
 }
 
+pub fn update_network_settings(core: &mut Core, previous_proxy: &str) {
+    if core.proxy_url() == previous_proxy || !core.monitor.network || core.monitor.disposed {
+        return;
+    }
+    // A newly configured connection owns its result, even after switching back
+    // to a previously used proxy while a request is still running.
+    for source in ["codex", "feed"] {
+        *core.monitor.provider_epoch.get_mut(source).unwrap() += 1;
+        core.monitor.last_refresh_at.insert(source.into(), None);
+        core.monitor.next_refresh_at.insert(source.into(), None);
+    }
+    core.monitor.feed_pending = None;
+    core.monitor.feed_failures = 0;
+    core.monitor.state["sources"] = json!([]);
+    core.monitor.state["feedLoading"] = json!(false);
+    refresh_provider(core, "codex", true);
+    schedule_refresh(core);
+}
+
 pub fn refresh_background(core: &mut Core) {
     refresh_provider(core, "codex", false);
     refresh_provider(core, "workbuddy", false);
@@ -432,8 +463,16 @@ pub fn refresh_workbuddy_after_checkin(core: &mut Core) {
     }
 }
 
+impl Monitor {
+    pub(crate) fn invalidate_workbuddy_session(&mut self) {
+        *self.provider_epoch.get_mut("workbuddy").unwrap() += 1;
+        self.state["workbuddy"]["account"] = Value::Null;
+        self.state["workbuddy"]["updatedAt"] = Value::Null;
+    }
+}
+
 pub fn refresh_workbuddy(core: &mut Core, force: bool) -> Value {
-    if core.monitor.disposed || !core.monitor.network || !enabled(core, "workbuddy") {
+    if core.workbuddy_accounts.switching || core.monitor.disposed || !core.monitor.network || !enabled(core, "workbuddy") {
         return snapshot(core);
     }
     if core.monitor.workbuddy_pending {
@@ -546,14 +585,14 @@ pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
     let time = now_ms();
     let usage_due = (force || core.monitor.codex_flight.is_none()) && (force
         || time >= core.monitor.next_refresh_at.get("codex").copied().flatten().unwrap_or(0));
-    let feed_due = enabled(core, "feed") && !core.monitor.feed_pending
+    let feed_due = enabled(core, "feed") && core.monitor.feed_pending.is_none()
         && (force || time >= core.monitor.next_refresh_at.get("feed").copied().flatten().unwrap_or(0));
     if !usage_due && !feed_due {
         return snapshot(core);
     }
     let feed_epoch = epoch_of(core, "feed");
     if feed_due {
-        core.monitor.feed_pending = true;
+        core.monitor.feed_pending = Some(feed_epoch);
         core.monitor.state["feedLoading"] = json!(true);
     }
     if usage_due {
@@ -568,6 +607,9 @@ pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
                 SOURCES.iter().map(|source| crate::monitor::feed::fetch_source(source, &proxy))
             ).await;
             handle.post_job(Box::new(move |core: &mut Core| {
+                if core.monitor.feed_pending != Some(feed_epoch) {
+                    return;
+                }
                 let valid = valid_request(core, "feed", feed_epoch);
                 let mut retry_delay = None;
                 if valid {
@@ -625,7 +667,7 @@ pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
                     core.monitor.state["sources"] = Value::Array(sources);
                     retry_delay = feed::retry_delay(&mut core.monitor.feed_failures, transient_failure);
                 }
-                core.monitor.feed_pending = false;
+                core.monitor.feed_pending = None;
                 core.monitor.state["feedLoading"] = json!(false);
                 finish_feed_refresh(core, feed_epoch, retry_delay);
             }));

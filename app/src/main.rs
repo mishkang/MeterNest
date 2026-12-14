@@ -257,6 +257,7 @@ fn build_core(
         },
         ready: false,
         codex_switching: false,
+        workbuddy_accounts: Default::default(),
         codex_login_cancel: None,
         packaged,
     };

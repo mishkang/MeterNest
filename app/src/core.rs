@@ -51,6 +51,7 @@ pub struct Core {
     pub settings: SettingsState,
     pub ready: bool,
     pub codex_switching: bool,
+    pub workbuddy_accounts: crate::workbuddy::accounts::State,
     pub codex_login_cancel: Option<tokio::sync::watch::Sender<bool>>,
     pub packaged: bool,
 }

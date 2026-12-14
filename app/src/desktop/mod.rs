@@ -292,17 +292,14 @@ impl WebviewWindow {
         })
     }
 
-    pub fn destroy(&self) -> Result<()> {
+    pub fn destroy(&self) -> Result<bool> {
         let (view, generation) = (self.view, self.generation);
         self.app.on_ui(move |ui| {
-            if ui
-                .windows
-                .get(&view)
-                .is_some_and(|w| w.generation == generation)
-            {
+            let current = ui.windows.get(&view).is_some_and(|window| window.generation == generation);
+            if current {
                 ui.close_window(view);
             }
-            Ok(())
+            Ok(current)
         })
     }
     pub fn with_native_view(
@@ -435,6 +432,16 @@ fn create_window(
                 return;
             };
             let reply = ipc_window.clone();
+            if matches!(request.command.as_str(),
+                "meternest_settings_read" | "meternest_settings_save" |
+                "meternest_account_automation" | "meternest_workbuddy_accounts" | "meternest_settings_close")
+            {
+                crate::bridge::queue_settings_request(
+                    ipc_window.clone(), request.command, request.args,
+                    move |result| respond(&reply, request.id, result),
+                );
+                return;
+            }
             let Ok(permit) = permits.clone().try_acquire_owned() else {
                 let id = request.id;
                 let app = reply.app.clone();
@@ -570,9 +577,15 @@ pub fn run(start: impl FnOnce(&AppHandle) -> Result<()> + 'static, tray_only: bo
                                 if let Some(core) = app.core() {
                                     core.post_job(Box::new(crate::monitor::hide_panel));
                                 }
+                            } else if view == View::Settings {
+                                if let Some(window) = app.get_webview_window("settings") {
+                                    // Flush the active field before destroying its WebView.
+                                    let _ = window.eval(
+                                        "if (!window.__METER_NEST__.emit('meternest-settings-closing')) window.__METER_NEST__.invoke('meternest_settings_close', {});".into(),
+                                    );
+                                }
                             } else {
                                 UI.with_borrow_mut(|ui| ui.close_window(view));
-                                crate::windows::closed(&app, view);
                             }
                         }
                         WindowEvent::Focused(focused) => {

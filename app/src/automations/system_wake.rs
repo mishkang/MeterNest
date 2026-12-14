@@ -311,8 +311,6 @@ pub fn prepare_manage(core: &Core, action: &str) -> Result<WakeManage, String> {
 }
 
 pub fn execute_manage(context: WakeManage) -> Result<(), String> {
-    let staging = std::env::temp_dir().join(format!("meternest-wake-authorize-{}", std::process::id()));
-    std::fs::create_dir_all(&staging).map_err(|_| "系统授权未完成或组件安装失败，请重试。".to_string())?;
     let script = if context.action == "install" {
         let source = crate::paths::wake_helper_path(&context.app)
             .filter(|path| path.is_file())
@@ -332,16 +330,31 @@ pub fn execute_manage(context: WakeManage) -> Result<(), String> {
             xml(&context.home),
             xml(&context.plan_file)
         );
-        let staged = staging.join("wake.plist");
-        std::fs::write(&staged, payload).map_err(|_| "系统授权未完成或组件安装失败，请重试。".to_string())?;
+        let helper = std::fs::read(&source_path).map_err(|_| "无法校验 MeterNest 应用签名。".to_string())?;
+        let digest = crate::util::sha256_hex(&helper);
+        // Create the launchd definition after elevation. Only deploy the exact
+        // helper bytes seen before authorization, from a root-owned copy.
         format!(
-            "{5}\n/bin/launchctl bootout system {0} >/dev/null 2>&1 || true\n/usr/bin/install -d -o root -g wheel -m 755 /Library/PrivilegedHelperTools\n/usr/bin/install -o root -g wheel -m 755 {1} {2}\n/usr/bin/install -o root -g wheel -m 644 {3} {4}\n/bin/launchctl bootstrap system {4}",
-            quote(&context.plist),
-            quote(&source_path.to_string_lossy()),
-            quote(&context.helper),
-            quote(&staged.to_string_lossy()),
-            quote(&context.plist),
-            verify
+            r#"{verify}
+umask 077
+stage=$(/usr/bin/mktemp -d /private/var/tmp/meternest-wake.XXXXXXXX)
+trap '/bin/rm -rf "$stage"' EXIT
+/usr/bin/install -o root -g wheel -m 700 {source} "$stage/helper"
+actual=$(/usr/bin/shasum -a 256 "$stage/helper")
+[ "${{actual%% *}}" = {digest} ]
+/usr/bin/codesign --verify --strict "$stage/helper"
+printf '%s' {payload} > "$stage/service.plist"
+/usr/bin/plutil -lint "$stage/service.plist"
+/bin/launchctl bootout system {plist} >/dev/null 2>&1 || true
+/usr/bin/install -d -o root -g wheel -m 755 /Library/PrivilegedHelperTools
+/usr/bin/install -o root -g wheel -m 755 "$stage/helper" {destination}
+/usr/bin/install -o root -g wheel -m 644 "$stage/service.plist" {plist}
+/bin/launchctl bootstrap system {plist}"#,
+            source = quote(&source_path.to_string_lossy()),
+            digest = quote(&digest),
+            payload = quote(&payload),
+            destination = quote(&context.helper),
+            plist = quote(&context.plist)
         )
     } else {
         format!(
@@ -363,7 +376,6 @@ pub fn execute_manage(context: WakeManage) -> Result<(), String> {
         ])
         .output()
         .map_err(|_| "系统授权未完成或组件安装失败，请重试。".to_string())?;
-    let _ = std::fs::remove_dir_all(&staging);
     if !output.status.success() {
         return Err("系统授权未完成或组件安装失败，请重试。".to_string());
     }

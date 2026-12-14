@@ -4,7 +4,9 @@
   const listeners = new Map();
   let id = 0;
   const emit = (name, payload) => {
-    for (const callback of listeners.get(name) || []) callback({ payload });
+    const callbacks = listeners.get(name);
+    for (const callback of callbacks || []) callback({ payload });
+    return Boolean(callbacks?.size);
   };
   const receive = ({ id, ok, payload }) => {
     const settle = replies.get(id);

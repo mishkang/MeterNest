@@ -181,6 +181,7 @@ pub fn closed(app: &AppHandle, view: View) {
     }
     if let Some(state) = app.core() {
         state.post_job(Box::new(|core| {
+            crate::workbuddy::accounts::cancel(core);
             if let Some(login) = &core.codex_login_cancel {
                 let _ = login.send(true);
             }

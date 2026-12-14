@@ -5,9 +5,15 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 pub fn launch(app: &AppHandle) -> super::Result<()> {
-    let (core, receiver) = crate::build_core(app.clone(), false, crate::store::Store::in_memory());
+    let mut store = crate::store::Store::in_memory();
+    store.set("workBuddyAccounts", serde_json::json!({
+        "fixture-one":{"name":"Smoke WorkBuddy One","browser_authorized":true,"balance":{"balance":123}},
+        "fixture-two":{"name":"Smoke WorkBuddy Two","browser_authorized":true,"needs_login":true}
+    }))?;
+    let (mut core, receiver) = crate::build_core(app.clone(), false, store);
     let handle = core.handle.clone();
     app.set_core(handle.clone());
+    core.ready = true;
     crate::desktop::install_tray(crate::tray_menu("zh-Hans")?)?;
     std::thread::spawn(move || crate::core::run_loop(core, receiver));
     handle.post_job(Box::new(|core| {
@@ -69,13 +75,43 @@ fn verify_settings_save_bounds(app: &AppHandle) -> Result<(), String> {
         app,
         "settings",
         r#"
-        document.querySelector('#tab-automation').click();
+        document.querySelector('#tab-codex-accounts').click();
+        document.querySelector('#accounts-workbuddy').click();
         return document.querySelector('#codex-automation-settings').hidden
-          && !document.querySelector('#automation-settings').hidden
-          && document.querySelector('#automation-settings').contains(document.querySelector('#run-workbuddy'));
+          && document.querySelector('#tab-automation') === null
+          && !document.querySelector('#accounts-workbuddy-panel').hidden
+          && document.querySelector('#accounts-codex-panel').hidden;
     "#,
     )?;
-    for page in ["general", "network", "automation", "about"] {
+    verify(app, "settings", r#"
+        const rows = document.querySelector('#saved-workbuddy-accounts');
+        const end = Date.now() + 4000;
+        while (!rows.textContent.includes('Smoke WorkBuddy One') && Date.now() < end) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        const row = [...rows.children].find(row => row.textContent.includes('Smoke WorkBuddy One'));
+        if (!row || !row.textContent.includes('123')) throw Error('Account balance missing');
+        if (rows.textContent.includes('速览使用')) throw Error('Unexpected overview account badge');
+        const menu = document.querySelector('#workbuddy-account-menu');
+        const labels = () => [...menu.children].map(item => item.textContent).join('/');
+        const expired = [...rows.children].find(row => row.textContent.includes('Smoke WorkBuddy Two'));
+        expired.querySelector('.account-more').click();
+        if (labels() !== '重新登录/自动任务/移除账号') throw Error('Expired WorkBuddy account menu: ' + labels());
+        row.querySelector('.account-more').click();
+        if (labels() !== '切换账号/自动任务/移除账号') throw Error('WorkBuddy account menu: ' + labels());
+        const item = [...menu.children].find(item => item.textContent === '自动任务');
+        item.click();
+        if (document.querySelector('#workbuddy-task-settings').hidden) throw Error('WorkBuddy task panel did not open');
+        document.querySelector('#workbuddy-account-daily').click();
+        await new Promise(resolve => setTimeout(resolve, 150));
+        const state = await window.__METER_NEST__.invoke('meternest_workbuddy_accounts',{action:'list'});
+        if (!state.accounts.find(row=>row.id==='fixture-one').daily || state.accounts.find(row=>row.id==='fixture-two').daily) {
+            throw Error('Per-account WorkBuddy preferences were not isolated');
+        }
+        document.querySelector('#back-from-workbuddy-task').click();
+        return !document.querySelector('#accounts-workbuddy-panel').hidden;
+    "#)?;
+    for page in ["general", "network", "codex-accounts", "about"] {
         verify(app, "settings", &format!(
             "document.querySelector('#tab-{page}').click(); return !document.querySelector('#{page}-settings').hidden;"
         ))?;
@@ -83,34 +119,40 @@ fn verify_settings_save_bounds(app: &AppHandle) -> Result<(), String> {
             return Err(format!("Settings frame changed switching to {page}"));
         }
     }
-    for page in ["general", "network", "general", "automation", "general"] {
-        verify(
-            app,
-            "settings",
-            &format!(
-                r#"
-                const save = document.querySelector('#save');
-                document.querySelector('#tab-{page}').click();
-                save.click();
-                if (!save.disabled) throw Error(document.querySelector('#status').textContent);
-                return true;
-            "#
-            ),
-        )
-        .map_err(|error| format!("Start saving {page}: {error}"))?;
-        verify(
-            app,
-            "settings",
-            "return !document.querySelector('#save').disabled;",
-        )
-        .map_err(|error| format!("Finish saving {page}: {error}"))?;
-        std::thread::sleep(Duration::from_millis(100));
-        let after = bounds()?;
-        if after != initial {
-            return Err(format!(
-                "Settings frame changed saving {page}: {initial:?} to {after:?}"
-            ));
-        }
+    verify(app, "settings", r#"
+        if (document.querySelector('#save')) throw Error('Legacy save button is still present');
+        document.querySelector('#tab-general').click();
+        document.querySelector('#tray-value').click();
+        await new Promise(resolve => setTimeout(resolve, 100));
+        const prefs = await window.__METER_NEST__.invoke('meternest_settings_read', {});
+        if (!prefs.showTrayValue) throw Error('Switch did not save automatically');
+        return true;
+    "#)?;
+    verify(app, "settings", r#"
+        document.querySelector('#tab-network').click();
+        const interval = document.querySelector('#refresh-codex');
+        interval.focus();
+        interval.value = '2';
+        interval.dispatchEvent(new Event('input', {bubbles:true}));
+        interval.blur();
+        await new Promise(resolve => setTimeout(resolve, 100));
+        const prefs = await window.__METER_NEST__.invoke('meternest_settings_read', {});
+        if (prefs.refreshMinutes.codex !== 2) throw Error('Interval did not save on blur');
+        return true;
+    "#)?;
+    verify(app, "settings", r#"
+        const interval = document.querySelector('#refresh-codex');
+        interval.focus();
+        interval.value = '0';
+        interval.dispatchEvent(new Event('input', {bubbles:true}));
+        interval.blur();
+        if (!document.querySelector('#settings-message').open) throw Error('Validation message did not open');
+        document.querySelector('#dismiss-settings-message').click();
+        return interval.value === '0';
+    "#)?;
+    let after = bounds()?;
+    if after != initial {
+        return Err(format!("Settings frame changed while saving: {initial:?} to {after:?}"));
     }
     Ok(())
 }
@@ -162,11 +204,26 @@ fn verify_settings_reopen(app: &AppHandle) -> Result<(), String> {
             Ok(native.frame())
         })
         .map_err(|error| error.message)?;
-    app.on_ui(|ui| {
-        ui.close_window(super::View::Settings);
+    verify(app, "settings", r#"
+        document.querySelector('#tab-network').click();
+        const interval = document.querySelector('#refresh-codex');
+        interval.focus();
+        interval.value = '3';
+        interval.dispatchEvent(new Event('input', {bubbles:true}));
+        return true;
+    "#)?;
+    window.on_window(|host| {
+        let native = host.window.ns_window().cast::<objc2_app_kit::NSWindow>();
+        unsafe { (&*native).performClose(None) };
         Ok(())
-    })
-    .map_err(|error| error.message)?;
+    }).map_err(|error| error.message)?;
+    let closing = Instant::now() + Duration::from_secs(5);
+    while app.get_webview_window("settings").is_some() {
+        if Instant::now() >= closing {
+            return Err("Settings did not close after saving the active input".into());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
     if dock_policy()? != NSApplicationActivationPolicy::Accessory {
         return Err("Closing settings did not hide the Dock icon".into());
     }
@@ -194,7 +251,11 @@ fn verify_settings_reopen(app: &AppHandle) -> Result<(), String> {
                 return verify(
                     app,
                     "settings",
-                    "return document.querySelector('#version').textContent.includes('MeterNest');",
+                    r#"
+                        const prefs = await window.__METER_NEST__.invoke('meternest_settings_read', {});
+                        return prefs.refreshMinutes.codex === 3
+                            && document.querySelector('#version').textContent.includes('MeterNest');
+                    "#,
                 );
             }
         }

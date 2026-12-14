@@ -132,56 +132,38 @@ fn settings_snapshot(core: &mut crate::core::Core) -> Value {
     value
 }
 
-pub fn meternest_settings_read(window: crate::desktop::WebviewWindow, state: CoreHandle) -> Result<Value, AppError> {
-    let window_label = window.label().to_string();
-    call(state, &window_label, &["settings"], move |core, tx| {
-        let _ = tx.send(Ok(settings_snapshot(core)));
-    })
-}
-
-pub fn meternest_settings_save(value: Value, window: crate::desktop::WebviewWindow, state: CoreHandle) -> Result<Value, AppError> {
-    let window_label = window.label().to_string();
-    call(state, &window_label, &["settings"], move |core, tx| {
-        let mut validated = match crate::prefs::validate_settings(&value) {
-            Ok(validated) => validated,
-            Err(message) => {
-                let _ = tx.send(Err(AppError::message(message)));
-                return;
-            }
+fn save_settings(core: &mut crate::core::Core, patch: &Value) -> Result<Value, AppError> {
+    let previous = core.prefs();
+    let mut validated = crate::prefs::patch_settings(&previous, patch).map_err(AppError::message)?;
+    validated["automation"]["codex"] = previous["automation"]["codex"].clone();
+    if validated == previous {
+        return Ok(settings_snapshot(core));
+    }
+    let previous_proxy = core.proxy_url();
+    let open_at_login = validated["openAtLogin"].as_bool().unwrap_or(false);
+    let previous_login = previous["openAtLogin"].as_bool().unwrap_or(false);
+    let startup = (open_at_login != previous_login).then(|| crate::login_startup::LoginStartup::new(core.packaged));
+    if let Some(startup) = &startup {
+        startup.set_enabled(open_at_login).map_err(AppError::message)?;
+    }
+    if let Err(error) = core.store.set("preferences", validated) {
+        let message = if let Some(Err(rollback)) = startup.map(|startup| startup.set_enabled(previous_login)) {
+            format!("{}。登录启动设置未能恢复：{}", error.message, rollback)
+        } else {
+            error.message
         };
-        let previous = core.prefs();
-        validated["automation"]["codex"] = previous["automation"]["codex"].clone();
-        let open_at_login = validated["openAtLogin"].as_bool().unwrap_or(false);
-        let previous_login = previous["openAtLogin"].as_bool().unwrap_or(false);
-        let startup = (open_at_login != previous_login).then(|| crate::login_startup::LoginStartup::new(core.packaged));
-        if let Some(startup) = &startup {
-            if let Err(message) = startup.set_enabled(open_at_login) {
-                let _ = tx.send(Err(AppError::message(message)));
-                return;
-            }
-        }
-        if let Err(error) = core.store.set("preferences", validated) {
-            let message = if let Some(Err(rollback)) = startup.map(|startup| startup.set_enabled(previous_login)) {
-                format!("{}。登录启动设置未能恢复：{}", error.message, rollback)
-            } else {
-                error.message
-            };
-            let _ = tx.send(Err(AppError::message(message)));
-            return;
-        }
-        if previous["language"] != core.prefs()["language"] {
-            crate::i18n::apply(core);
-        }
-        // onChanged: propagate to monitor, tray, scheduler and wake.
-        crate::monitor::update_provider_settings(core);
-        crate::monitor::update_tray_title(core);
-        crate::monitor::update_refresh_settings(core);
-        {
-            crate::automations::scheduler::update_settings(core);
-            crate::automations::system_wake::sync(core);
-        }
-        let _ = tx.send(Ok(settings_snapshot(core)));
-    })
+        return Err(AppError::message(message));
+    }
+    if previous["language"] != core.prefs()["language"] {
+        crate::i18n::apply(core);
+    }
+    monitor::update_refresh_settings(core);
+    monitor::update_network_settings(core, &previous_proxy);
+    monitor::update_provider_settings(core);
+    monitor::update_tray_title(core);
+    crate::automations::scheduler::update_settings(core);
+    crate::automations::system_wake::sync(core);
+    Ok(settings_snapshot(core))
 }
 
 pub async fn meternest_notification_authorize(window: crate::desktop::WebviewWindow) -> Result<bool, AppError> {
@@ -350,29 +332,67 @@ fn codex_accounts(window: WebviewWindow, state: CoreHandle, operation: crate::co
     })
 }
 
-fn account_automation(window: WebviewWindow, state: CoreHandle, id: String, action: String, value: Value) -> Result<Value, AppError> {
-    let label = window.label().to_owned();
-    call(state, &label, &["settings"], move |core, tx| {
-        use crate::automations::scheduler::accounts;
-        let result = (|| {
-            let catalog = crate::codex_accounts::saved_accounts(core.store.codex_accounts_path())?;
-            let row = catalog.as_array().into_iter().flatten().find(|row| row["id"] == id)
-                .ok_or_else(|| AppError::message("本机 Codex 登录已变化，请重新检测后再切换。"))?;
-            match action.as_str() {
-                "read" => {}
-                "save" => accounts::set(core, &id, value)?,
-                "run" => accounts::run_for(core, id.clone())?,
-                _ => return Err(AppError::message("无效的账号操作。")),
+fn account_automation(core: &mut crate::core::Core, args: &Value) -> Result<Value, AppError> {
+    use crate::automations::scheduler::accounts;
+    let id = args["id"].as_str().ok_or_else(|| AppError::message("无效的账号操作。"))?;
+    let catalog = crate::codex_accounts::saved_accounts(core.store.codex_accounts_path())?;
+    let row = catalog.as_array().into_iter().flatten().find(|row| row["id"] == id)
+        .ok_or_else(|| AppError::message("本机 Codex 登录已变化，请重新检测后再切换。"))?;
+    match args["action"].as_str() {
+        Some("read") => {}
+        Some("save") => {
+            let mut config = accounts::preferences(core, id);
+            let patch = args["value"].as_object().ok_or_else(|| AppError::message("无效的账号操作。"))?;
+            for (field, value) in patch {
+                if !matches!(field.as_str(), "notify" | "wake" | "onReset" | "daily" | "times") {
+                    return Err(AppError::message("无效的账号操作。"));
+                }
+                config[field] = value.clone();
             }
-            Ok(json!({
-                "email": row["email"],
-                "config": accounts::preferences(core, &id),
-                "state": accounts::snapshot_for(core, &id),
-                "wake": crate::automations::system_wake::snapshot(core)
-            }))
-        })();
-        let _ = tx.send(result);
-    })
+            accounts::set(core, id, config)?;
+        }
+        Some("run") => accounts::run_for(core, id.to_owned())?,
+        _ => return Err(AppError::message("无效的账号操作。")),
+    }
+    Ok(json!({
+        "email": row["email"],
+        "config": accounts::preferences(core, id),
+        "state": accounts::snapshot_for(core, id),
+        "wake": crate::automations::system_wake::snapshot(core)
+    }))
+}
+
+/// Queue settings IPC at receipt so reads, edits and actions keep their WebView order.
+pub fn queue_settings_request(
+    window: WebviewWindow, command: String, args: Value,
+    reply: impl FnOnce(Result<Value, AppError>) + Send + 'static,
+) {
+    let Some(state) = window.app_handle().core().cloned() else {
+        reply(Err(AppError::message("应用尚未就绪")));
+        return;
+    };
+    if window.label() != "settings" {
+        reply(Err(AppError::message("拒绝非授权窗口的请求")));
+        return;
+    }
+    state.post_job(Box::new(move |core| {
+        let result = match command.as_str() {
+            "meternest_settings_read" => Ok(settings_snapshot(core)),
+            "meternest_workbuddy_accounts" => crate::workbuddy::accounts::command(core, &args),
+            "meternest_settings_save" => save_settings(core, &args["value"]),
+            "meternest_account_automation" => account_automation(core, &args),
+            "meternest_settings_close" => {
+                window.destroy().map(|closed| {
+                    if closed {
+                        crate::windows::closed(&core.app, crate::desktop::View::Settings);
+                    }
+                    Value::Null
+                })
+            }
+            _ => Err(AppError::message("未知的窗口请求")),
+        };
+        reply(result);
+    }));
 }
 
 fn account_layout(window: WebviewWindow, state: CoreHandle) -> Result<Value, AppError> {
@@ -421,9 +441,6 @@ pub fn dispatch(window: WebviewWindow, command: &str, args: Value) -> Result<Val
             };
             codex_accounts(window, state, operation)
         }
-        "meternest_account_automation" => account_automation(window, state, string("id")?, string("action")?, args["value"].clone()),
-        "meternest_settings_read" => meternest_settings_read(window,state),
-        "meternest_settings_save" => meternest_settings_save(args["value"].clone(),window,state),
         "meternest_settings_ready" => meternest_settings_ready(window),
         "meternest_settings_fit" => meternest_settings_fit(num("height")?,window,state).map(|ok|json!(ok)),
         "meternest_hover_ready" => meternest_hover_ready(window,state).map(|ok|json!(ok)),

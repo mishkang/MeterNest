@@ -156,6 +156,73 @@ fn quota_row(quota: &Value, label: &str) -> El {
     row
 }
 
+thread_local! {
+    static PREVIEW_ACCOUNT: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+fn plan_label(plan: &str) -> String {
+    if plan.is_empty() {
+        return tr!("本机");
+    }
+    plan.split(['_', '-', ' ']).filter(|word| !word.is_empty()).map(|word| {
+        let mut chars = word.chars();
+        match chars.next() {
+            Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+            None => String::new(),
+        }
+    }).collect::<Vec<_>>().join(" ")
+}
+
+fn render_usage_preview(state: &Value) {
+    let select = id("quota-account-options");
+    let previous = PREVIEW_ACCOUNT.with_borrow(Clone::clone);
+    let accounts = seq(&state["previewAccounts"]);
+    let selected = accounts.iter().find(|row| row["id"] == previous && !yes(&row["active"]));
+    let selected_id = selected.map_or("", |row| str_val(&row["id"]));
+    PREVIEW_ACCOUNT.replace(selected_id.into());
+    let options = std::iter::once((String::new(), tr!("当前登录")))
+        .chain(accounts.iter().filter(|row| !yes(&row["active"])).map(|row| {
+            (str_val(&row["id"]).to_owned(), str_val(&row["email"]).to_owned())
+        })).collect::<Vec<_>>();
+    let signature = json!(options).to_string();
+    if get_attr(&select, "data-options") != signature {
+        clear(&select);
+        for (key, label) in options {
+            let option = el("button", "", label);
+            attr(&option, "type", "button");
+            attr(&option, "data-preview-account", &key);
+            click(&option, move || {
+                PREVIEW_ACCOUNT.replace(key.clone());
+                show_quota_accounts(false);
+                focus(&id("quota-account-picker"));
+                PANEL.with_borrow(|ui| render_usage_preview(&ui.state));
+            });
+            append(&select, &[option]);
+        }
+        attr(&select, "data-options", signature);
+    }
+    for option in all("#quota-account-options button") {
+        flag(&option, "aria-pressed", get_attr(&option, "data-preview-account") == selected_id);
+    }
+    if accounts.iter().all(|row| yes(&row["active"])) {
+        show_quota_accounts(false);
+    }
+    hidden(&id("quota-account-picker"), accounts.iter().all(|row| yes(&row["active"])));
+    text("account-title", if selected.is_some() { tr!("Codex 账号") } else { tr!("本机账号") });
+    if let Some(row) = selected {
+        let preview = &row["preview"];
+        if preview.is_null() {
+            render_usage(&json!({"account":{"identity":row["email"],"plan":row["plan"],"message":tr!("尚未读取")}}));
+        } else {
+            let mut preview = preview.clone();
+            preview["accountFromStartupCache"] = json!(false);
+            render_usage(&preview);
+        }
+    } else {
+        render_usage(state);
+    }
+}
+
 fn render_usage(state: &Value) {
     let container = id("usage");
     clear(&container);
@@ -169,7 +236,7 @@ fn render_usage(state: &Value) {
             identity.into()
         },
     );
-    text("plan", tr!(fallback(str_val(&account["plan"]), "本机")));
+    text("plan", plan_label(str_val(&account["plan"])));
     let error = i18n::message(fallback(
         str_val(&state["accountError"]),
         str_val(&account["message"]),
@@ -1034,7 +1101,7 @@ impl Panel {
             flag(&tab, "aria-selected", active);
             tab.set_tab_index(if active { 0 } else { -1 });
         }
-        render_usage(&state);
+        render_usage_preview(&state);
         if feed {
             self.render_records(&state);
         } else {
@@ -1064,6 +1131,8 @@ impl Panel {
     }
 
     fn reset_provider(&mut self) {
+        PREVIEW_ACCOUNT.replace(String::new());
+        show_quota_accounts(false);
         self.record_id = None;
         self.record_page = 1;
         self.credit_pages = [1; 2];
@@ -1190,7 +1259,33 @@ fn model_icon(url: &str, template: bool) -> El {
     icon
 }
 
+fn show_quota_accounts(open: bool) {
+    flag(&id("quota-account-picker"), "aria-expanded", open);
+    hidden(&id("quota-account-options"), !open);
+}
+
 pub fn start() {
+    click(&id("quota-account-picker"), || {
+        show_quota_accounts(id("quota-account-options").hidden());
+    });
+    on(&document(), "click", |event| {
+        if event_target(&event).is_some_and(|target| {
+            !id("quota-account-picker").contains(Some(&target))
+                && !id("quota-account-options").contains(Some(&target))
+        }) {
+            show_quota_accounts(false);
+        }
+    });
+    on(&document(), "keydown", |event| {
+        if key(&event) == "Escape" && !id("quota-account-options").hidden() {
+            event.prevent_default();
+            event.stop_immediate_propagation();
+            show_quota_accounts(false);
+            focus(&id("quota-account-picker"));
+        }
+    });
+    on(&window(), "blur", |_| show_quota_accounts(false));
+
     let tip = el("div", "panel-tip", "");
     attr(&tip, "id", "panel-tooltip");
     attr(&tip, "role", "tooltip");
@@ -1318,7 +1413,7 @@ pub fn start() {
     });
     listen("codex-monitor-reset-expanded", |_| {
         PANEL.with_borrow_mut(|ui| {
-            ui.record_id = None;
+            ui.reset_provider();
             ui.render(ui.state.clone());
         })
     });

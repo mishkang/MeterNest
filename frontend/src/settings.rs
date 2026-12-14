@@ -1,12 +1,16 @@
+#[path = "workbuddy_accounts.rs"]
+mod workbuddy_accounts;
+
 use crate::dom::*;
 use crate::i18n::{self, tr};
 use js_sys::Date;
 use serde_json::{json, Value};
-use std::cell::RefCell;
-use std::collections::HashSet;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use wasm_bindgen::{closure::Closure, JsCast, JsValue};
 use wasm_bindgen_futures::spawn_local;
-use web_sys::{FocusEvent, HtmlInputElement, Node};
+use web_sys::{FocusEvent, HtmlDialogElement, HtmlInputElement, Node};
 
 const SOURCES: [&str; 2] = ["codex", "workbuddy"];
 const AUTOMATION_SOURCES: [&str; 2] = ["codex", "workbuddy"];
@@ -16,27 +20,14 @@ const INTERVALS: [(&str, &str); 4] = [
     ("feed", "codex"),
     ("models", "workbuddy"),
 ];
-const PAGES: [(&str, &str, &str); 5] = [
+const PAGES: [(&str, &str, &str); 4] = [
     (
         "general",
         "显示与启动",
         "选择你关心的内容，让菜单栏保持简洁。",
     ),
-    (
-        "codex-accounts",
-        "Codex 账号",
-        "切换本机 Codex 的登录账号。MeterNest 显示当前登录账号的额度。",
-    ),
-    (
-        "network",
-        "刷新与网络",
-        "按你的使用习惯，安排更新频率与连接方式。",
-    ),
-    (
-        "automation",
-        "自动任务",
-        "管理 WorkBuddy 每日签到。",
-    ),
+    ("network", "刷新与网络", "按你的使用习惯，安排更新频率与连接方式。"),
+    ("codex-accounts", "账号管理", "添加、切换账号，管理各账号的自动任务。"),
     ("about", "关于", "Codex 与 WorkBuddy 的菜单栏额度助手。"),
 ];
 const SHORT_DATE: [(&str, &str); 5] = [
@@ -50,6 +41,11 @@ const SHORT_DATE: [(&str, &str); 5] = [
 struct Settings {
     page: String,
     saved_sources: Value,
+    committed: Value,
+    account_config: Value,
+    edits: HashMap<&'static str, u64>,
+    closing: bool,
+    pending_saves: usize,
     action: Value,
     wake: Value,
     busy: bool,
@@ -62,6 +58,11 @@ impl Default for Settings {
         Self {
             page: String::new(),
             saved_sources: json!({"codex":true,"workbuddy":true}),
+            committed: Value::Null,
+            account_config: Value::Null,
+            edits: HashMap::new(),
+            closing: false,
+            pending_saves: 0,
             action: json!({}),
             wake: json!({}),
             busy: false,
@@ -82,9 +83,50 @@ fn set_check(name: &str, value: bool) {
 fn is_checked(name: &str) -> bool {
     checked(&id(name))
 }
-fn dirty() {
-    text("status", tr!("有未保存的修改"));
+fn message_dialog() -> HtmlDialogElement {
+    id("settings-message").unchecked_into()
 }
+
+fn show_message(message: impl AsRef<str>) {
+    SETTINGS.with_borrow_mut(|settings| settings.closing = false);
+    let dialog = message_dialog();
+    if dialog.open()
+        && id("settings-message-text").text_content().as_deref() == Some(message.as_ref())
+    {
+        return;
+    }
+    text("settings-message-text", message);
+    if !dialog.open() {
+        let _ = dialog.show_modal();
+    }
+}
+
+fn mark_edit(field: &'static str) -> u64 {
+    SETTINGS.with_borrow_mut(|settings| {
+        let edit = settings.edits.entry(field).or_default();
+        *edit += 1;
+        *edit
+    })
+}
+fn close_when_saved() {
+    let close = SETTINGS.with_borrow_mut(|settings| {
+        settings.pending_saves == 0 && std::mem::take(&mut settings.closing)
+    });
+    if close {
+        send("meternest_settings_close", json!({}));
+    }
+}
+
+fn begin_save(field: &'static str) -> u64 {
+    SETTINGS.with_borrow_mut(|settings| settings.pending_saves += 1);
+    mark_edit(field)
+}
+
+fn finish_save() {
+    SETTINGS.with_borrow_mut(|settings| settings.pending_saves -= 1);
+    close_when_saved();
+}
+
 fn error(error: &JsValue) -> String {
     i18n::message(
         &error
@@ -168,8 +210,10 @@ impl Dropdown {
                 if changed {
                     if self.0 == "mode" {
                         disabled(&id("proxy"), next == "direct");
+                        commit_network();
+                    } else {
+                        save_setting("language", json!({"language":next}));
                     }
-                    dirty();
                 }
             });
         }
@@ -246,7 +290,10 @@ fn sync_sources() {
     }
     let tray_available = source("codex") || source("workbuddy");
     disabled(&id("tray-value"), !tray_available);
-    disabled(&id("tray-source"), !tray_available || !is_checked("tray-value"));
+    disabled(
+        &id("tray-source"),
+        !tray_available || !is_checked("tray-value"),
+    );
     disabled(&id("show-reset-feed"), !source("codex"));
     disabled(&id("show-workbuddy-history"), !source("workbuddy"));
     for (name, provider) in INTERVALS {
@@ -263,16 +310,16 @@ fn select_tab(name: &str) {
     let Some((_, title, summary)) = pages().find(|(page, _, _)| *page == name) else {
         return;
     };
-    let from_account = SETTINGS.with_borrow_mut(|settings| {
+    SETTINGS.with_borrow_mut(|settings| {
         settings.page = name.into();
         settings.generation = settings.generation.wrapping_add(1);
-        settings.account.take().is_some()
+        settings.account = None;
+        settings.account_loaded = false;
     });
     hidden(&id("codex-automation-settings"), true);
-    if from_account {
-        text("status", tr!("修改后保存生效"));
-        disabled(&id("save"), false);
-    }
+    hidden(&id("automation-settings"), true);
+    hidden(&id("workbuddy-task-settings"), true);
+    workbuddy_accounts::leave_task();
     LANGUAGE.close(false);
     NETWORK.close(false);
     for (page, _, _) in pages() {
@@ -282,20 +329,13 @@ fn select_tab(name: &str) {
         tab.set_tab_index(if selected { 0 } else { -1 });
         hidden(&id(&format!("{page}-settings")), !selected);
     }
-    hidden(&query(".actions"), matches!(name, "about" | "codex-accounts"));
     crate::accounts::close_menu(false);
     if name == "codex-accounts" {
-        crate::accounts::refresh();
+        workbuddy_accounts::refresh_selected();
     }
     text("page-title", tr!(title));
     text("page-description", tr!(summary));
-    if name == "automation" {
-        spawn_local(async move {
-            if let Ok(state) = invoke("meternest_automation_state", json!({})).await {
-                SETTINGS.with_borrow_mut(|settings| settings.render_global_actions(state));
-            }
-        });
-    }
+
 }
 
 fn render(value: &Value) {
@@ -346,8 +386,10 @@ fn render(value: &Value) {
     let version = str_val(&value["version"]);
     text("version", format!("MeterNest {version}"));
     text("about-version", tr!("版本 {0}", version));
-    SETTINGS.with_borrow_mut(|settings| settings.render_automation(value));
-    disabled(&id("save"), false);
+    SETTINGS.with_borrow_mut(|settings| {
+        settings.committed = value.clone();
+        settings.render_automation(value);
+    });
     let page = SETTINGS.with_borrow(|settings| {
         fallback(&settings.page, str_val(&value["initialPage"])).to_owned()
     });
@@ -388,8 +430,10 @@ fn add_time(time: &str) {
             let target = target.clone();
             move |_| target.select()
         });
+        let edited = Rc::new(Cell::new(false));
         on(&input, "input", {
             let target = target.clone();
+            let edited = edited.clone();
             move |_| {
                 let text: String = target
                     .value()
@@ -398,16 +442,22 @@ fn add_time(time: &str) {
                     .take(2)
                     .collect();
                 target.set_value(&text);
+                edited.set(true);
+                mark_edit("warmup-times");
             }
         });
         let maximum = if index == 1 { 59 } else { 23 };
         on(&input, "blur", {
             let target = target.clone();
+            let edited = edited.clone();
             move |_| {
                 if let Ok(n) = target.value().parse::<i32>() {
                     if n <= maximum {
                         target.set_value(&format!("{n:02}"));
                     }
+                }
+                if edited.replace(false) && !target.disabled() {
+                    commit_times();
                 }
             }
         });
@@ -418,6 +468,8 @@ fn add_time(time: &str) {
                 let n =
                     (target.value().parse::<i32>().unwrap_or(0) + delta).rem_euclid(maximum + 1);
                 target.set_value(&format!("{n:02}"));
+                edited.set(true);
+                mark_edit("warmup-times");
                 target.select();
             }
             "Enter" => {
@@ -435,7 +487,7 @@ fn add_time(time: &str) {
     click(&remove, move || {
         row.remove();
         SETTINGS.with_borrow(Settings::sync_automation);
-        dirty();
+        commit_times();
     });
     append(&chip, &[remove]);
     append(&times, &[chip]);
@@ -460,23 +512,42 @@ fn time_values() -> Option<Vec<String>> {
         .collect()
 }
 
-fn codex_draft() -> Result<Value, String> {
+fn checked_times(require_one: bool) -> Result<Vec<String>, String> {
     let times = time_values().ok_or_else(|| tr!("请填写完整的小时和分钟。"))?;
-    let daily = is_checked("codex-daily");
     if times.iter().any(|time| {
         time.split_once(':').is_none_or(|(h, m)| {
             h.parse::<u32>().unwrap_or(24) >= 24 || m.parse::<u32>().unwrap_or(60) >= 60
         })
     }) || times.iter().collect::<HashSet<_>>().len() != times.len()
-        || daily && times.is_empty()
+        || require_one && times.is_empty()
     {
         return Err(tr!("请填写有效、不重复的时间；每日定时至少保留一个时间。"));
     }
-    Ok(json!({
-        "notify":is_checked("codex-notify"),"wake":is_checked("codex-wake"),
-        "onReset":is_checked("codex-reset"),"daily":daily,"times":times
-    }))
+    Ok(times)
 }
+
+fn commit_times() {
+    if !SETTINGS.with_borrow(|settings| settings.account_loaded) {
+        return;
+    }
+    match checked_times(is_checked("codex-daily")) {
+        Ok(times) => {
+            flag(&id("warmup-times"), "aria-invalid", false);
+            save_account_setting("warmup-times", json!({"times":times}));
+        }
+        Err(message) => {
+            flag(&id("warmup-times"), "aria-invalid", true);
+            show_message(message);
+        }
+    }
+}
+
+const CODEX_OPTIONS: [(&str, &str); 4] = [
+    ("codex-notify", "notify"),
+    ("codex-wake", "wake"),
+    ("codex-reset", "onReset"),
+    ("codex-daily", "daily"),
+];
 
 impl Settings {
     fn render_wake(&mut self, state: Value) {
@@ -510,7 +581,7 @@ impl Settings {
                 i18n::date_format(parse_date(&state["scheduledAt"]), &SHORT_DATE[..4])
             )
         } else {
-            tr!("组件已安装；启用开关并保存后生效")
+            tr!("组件已安装；启用开关后生效")
         };
         text("wake-status", message);
     }
@@ -709,76 +780,207 @@ fn outcome_label(outcome: &str) -> &'static str {
     }
 }
 
-fn save() {
-    let account = SETTINGS.with_borrow(|settings| settings.account.clone());
-    if let Some(account) = account {
-        if !SETTINGS.with_borrow(|settings| settings.account_loaded) {
-            return;
-        }
-        match codex_draft() {
-            Ok(draft) => account_action(account, "save", draft),
-            Err(message) => text("status", message),
-        }
+const GENERAL_SWITCHES: [(&str, &str); 4] = [
+    ("show-reset-feed", "showResetFeed"),
+    ("show-workbuddy-history", "showWorkBuddyHistory"),
+    ("tray-value", "showTrayValue"),
+    ("startup", "openAtLogin"),
+];
+const WORKBUDDY_OPTIONS: [(&str, &str); 2] =
+    [("workbuddy-notify", "notify"), ("workbuddy-daily", "daily")];
+
+fn commit_interval(field: &'static str, provider: &str) {
+    let input = id(field);
+    if is_disabled(&input) {
         return;
     }
-    let mut refresh = serde_json::Map::new();
-    for (name, _) in INTERVALS {
-        let input = id(&format!("refresh-{name}"));
-        let raw = value(&input);
-        let valid = raw.trim();
-        let Some(n) = valid
-            .parse::<u64>()
-            .ok()
-            .filter(|n| (1..=9_007_199_254_740_991).contains(n))
-            .filter(|_| valid.bytes().all(|b| b.is_ascii_digit()))
-        else {
-            text("status", tr!("刷新间隔必须是不小于 1 的正整数（分钟）"));
-            select_tab("network");
-            let _ = input.focus();
-            return;
-        };
-        refresh.insert(name.into(), n.into());
+    let raw = value(&input);
+    let raw = raw.trim();
+    let minutes = raw
+        .parse::<u64>()
+        .ok()
+        .filter(|n| (1..=9_007_199_254_740_991).contains(n));
+    if let Some(minutes) = minutes.filter(|_| raw.bytes().all(|b| b.is_ascii_digit())) {
+        flag(&input, "aria-invalid", false);
+        save_setting(field, json!({"refreshMinutes":{provider:minutes}}));
+    } else {
+        flag(&input, "aria-invalid", true);
+        show_message(tr!("刷新间隔必须是不小于 1 的正整数（分钟）"));
     }
-    let automation = json!({
-        "codex": {"daily":false,"onReset":false,"times":[]},
-        "workbuddy":{"notify":is_checked("workbuddy-notify"),"daily":is_checked("workbuddy-daily")}
-    });
-    disabled(&id("save"), true);
-    text("status", tr!("正在保存…"));
-    let request = json!({
-        "language":value(&id("language")), "automation": automation,
-        "showWorkBuddyHistory":is_checked("show-workbuddy-history"),"showResetFeed":is_checked("show-reset-feed"),
-        "enabledProviders":sources(),"refreshMinutes":refresh,"openAtLogin":is_checked("startup"),
-        "networkMode":value(&id("mode")),"proxyUrl":value(&id("proxy")),
-        "showTrayValue":is_checked("tray-value"),"trayValueSource":value(&query("input[name=tray-source]:checked")),
-    });
-    spawn_local(async move {
-        let result: Result<_, JsValue> = async {
-            let authorize =
-                yes(&automation["codex"]["notify"]) || yes(&automation["workbuddy"]["notify"]);
-            let denied =
-                authorize && !yes(&invoke("meternest_notification_authorize", json!({})).await?);
-            let value = invoke("meternest_settings_save", json!({"value":request})).await?;
-            Ok((value, denied))
+}
+
+fn commit_network() {
+    let mode = value(&NETWORK.button());
+    let patch = if mode == "direct" {
+        flag(&id("proxy"), "aria-invalid", false);
+        json!({"networkMode":mode})
+    } else {
+        json!({"networkMode":mode,"proxyUrl":value(&id("proxy"))})
+    };
+    save_setting("proxy", patch);
+}
+
+fn authorize_notifications() {
+    spawn_local(async {
+        match invoke("meternest_notification_authorize", json!({})).await {
+            Ok(value) if yes(&value) => {}
+            Ok(_) => show_message(tr!("已保存，请在系统设置中允许 MeterNest 通知")),
+            Err(failure) => show_message(error(&failure)),
         }
-        .await;
-        match result {
-            Ok((value, denied)) => {
-                render(&value);
-                text(
-                    "status",
-                    tr!(if denied {
-                        "已保存，请在系统设置中允许 MeterNest 通知"
-                    } else {
-                        "已保存，设置已生效"
-                    }),
-                );
+    });
+}
+
+fn restore_general(field: &str, saved: &Value) {
+    if let Some((_, key)) = GENERAL_SWITCHES.iter().find(|(name, _)| *name == field) {
+        set_check(field, yes(&saved[*key]));
+    } else if let Some((_, key)) = WORKBUDDY_OPTIONS.iter().find(|(name, _)| *name == field) {
+        set_check(field, yes(&saved["automation"]["workbuddy"][*key]));
+    } else {
+        match field {
+            "language" => LANGUAGE.setting(str_val(&saved["language"])),
+            "sources" => {
+                for provider in SOURCES {
+                    set_check(
+                        &format!("source-{provider}"),
+                        yes(&saved["enabledProviders"][provider]),
+                    );
+                }
+            }
+            "tray-source" => {
+                for radio in all("input[name=tray-source]") {
+                    check(&radio, value(&radio) == str_val(&saved["trayValueSource"]));
+                }
+            }
+            "proxy" if value(&NETWORK.button()) == "direct" => {
+                let mode = str_val(&saved["networkMode"]);
+                NETWORK.setting(mode);
+                disabled(&id("proxy"), mode == "direct");
+            }
+            "proxy" => flag(&id("proxy"), "aria-invalid", true),
+            _ => {}
+        }
+    }
+    sync_sources();
+    SETTINGS.with_borrow(Settings::sync_automation);
+}
+
+fn save_setting(field: &'static str, patch: Value) {
+    if SETTINGS.with_borrow(|settings| settings.committed.is_null()) {
+        return;
+    }
+    let edit = begin_save(field);
+    let notify = field == "workbuddy-notify" && patch["workbuddy"]["notify"] == true;
+    spawn_local(async move {
+        match invoke("meternest_settings_save", json!({"value":patch})).await {
+            Ok(saved) => {
+                let latest = SETTINGS.with_borrow_mut(|settings| {
+                    settings.committed = saved.clone();
+                    settings.saved_sources = saved["enabledProviders"].clone();
+                    settings.sync_automation();
+                    settings.edits.get(field) == Some(&edit)
+                });
+                if !latest {
+                    finish_save();
+                    return;
+                }
+                if field == "language" {
+                    i18n::set(saved["locale"].clone());
+                    LANGUAGE.setting(str_val(&saved["language"]));
+                    NETWORK.setting(&value(&NETWORK.button()));
+                    update_heading();
+                    SETTINGS.with_borrow_mut(|settings| {
+                        settings.render_actions(settings.action.clone())
+                    });
+                } else if let Some(provider) = field.strip_prefix("refresh-") {
+                    set_value(&id(field), &saved["refreshMinutes"][provider].to_string());
+                } else if field == "proxy" && saved["networkMode"] == "proxy" {
+                    flag(&id("proxy"), "aria-invalid", false);
+                    set_value(&id("proxy"), str_val(&saved["proxyUrl"]));
+                }
+                if notify {
+                    authorize_notifications();
+                }
             }
             Err(failure) => {
-                text("status", error(&failure));
-                disabled(&id("save"), false);
+                let saved = SETTINGS.with_borrow(|settings| {
+                    (settings.edits.get(field) == Some(&edit)).then(|| settings.committed.clone())
+                });
+                if let Some(saved) = saved {
+                    restore_general(field, &saved);
+                    show_message(error(&failure));
+                }
             }
         }
+        finish_save();
+    });
+}
+
+fn update_heading() {
+    SETTINGS.with_borrow(|settings| {
+        if settings.account.is_some() {
+            text("page-title", tr!("Codex 预热"));
+        } else if let Some((_, title, description)) =
+            pages().find(|(page, _, _)| *page == settings.page)
+        {
+            text("page-title", tr!(title));
+            text("page-description", tr!(description));
+        }
+    });
+}
+
+fn save_account_setting(field: &'static str, patch: Value) {
+    let selected = SETTINGS.with_borrow(|settings| {
+        settings
+            .account
+            .clone()
+            .filter(|_| settings.account_loaded)
+            .map(|account| (account, settings.generation))
+    });
+    let Some((account, generation)) = selected else {
+        return;
+    };
+    let edit = begin_save(field);
+    let notify = field == "codex-notify" && patch["notify"] == true;
+    spawn_local(async move {
+        let result = invoke(
+            "meternest_account_automation",
+            json!({
+                "id":account, "action":"save", "value":patch
+            }),
+        )
+        .await;
+        let (same_view, latest) = SETTINGS.with_borrow(|settings| {
+            (
+                settings.generation == generation,
+                settings.edits.get(field) == Some(&edit),
+            )
+        });
+        match result {
+            Ok(result) => {
+                SETTINGS.with_borrow_mut(|settings| {
+                    if settings.generation == generation {
+                        settings.account_config = result["config"].clone();
+                        settings.sync_automation();
+                    }
+                });
+                if notify && latest {
+                    authorize_notifications();
+                }
+            }
+            Err(failure) if latest => {
+                if same_view {
+                    if let Some((_, key)) = CODEX_OPTIONS.iter().find(|(name, _)| *name == field) {
+                        let saved =
+                            SETTINGS.with_borrow(|settings| yes(&settings.account_config[*key]));
+                        set_check(field, saved);
+                        SETTINGS.with_borrow(Settings::sync_automation);
+                    }
+                }
+                show_message(error(&failure));
+            }
+            Err(_) => {}
+        }
+        finish_save();
     });
 }
 
@@ -791,80 +993,65 @@ pub fn open_account_automation(account: String) {
     });
     hidden(&id("codex-accounts-settings"), true);
     hidden(&id("codex-automation-settings"), false);
-    hidden(&query(".actions"), false);
     text("page-title", tr!("Codex 预热"));
     text("page-description", "");
     focus(&id("back-to-codex-accounts"));
-    account_action(account, "read", Value::Null);
+    account_action(account, "read");
 }
 
-fn account_action(account: String, action: &'static str, draft: Value) {
+fn account_action(account: String, action: &'static str) {
     let generation = SETTINGS.with_borrow(|settings| settings.generation);
     if action == "read" {
         hidden(&query("#codex-automation-settings .automation-card"), true);
-    }
-    if action == "run" {
+    } else {
         disabled(&id("run-codex"), true);
         text("codex-action-status", tr!("正在检查…"));
-    } else {
-        disabled(&id("save"), true);
-        text("status", tr!(if action == "save" { "正在保存…" } else { "正在检查…" }));
     }
     spawn_local(async move {
-        let result: Result<_, JsValue> = async {
-            let denied = action == "save" && yes(&draft["notify"])
-                && !yes(&invoke("meternest_notification_authorize", json!({})).await?);
-            let result = invoke("meternest_account_automation", json!({
-                "id": account, "action": action, "value": draft
-            })).await?;
-            Ok((result, denied))
-        }.await;
+        let result = invoke(
+            "meternest_account_automation",
+            json!({"id":account,"action":action}),
+        )
+        .await;
+        let mut failure = None;
         SETTINGS.with_borrow_mut(|settings| {
-            if generation != settings.generation || settings.account.as_deref() != Some(account.as_str()) {
+            if generation != settings.generation {
                 return;
             }
             match result {
-                Ok((result, denied)) => {
+                Ok(result) => {
                     settings.account_loaded = true;
                     text("page-description", str_val(&result["email"]));
-                    if action != "run" {
-                        let config = &result["config"];
-                        for (id, field) in [("codex-notify","notify"),("codex-wake","wake"),
-                            ("codex-reset","onReset"),("codex-daily","daily")] {
-                            set_check(id, yes(&config[field]));
+                    if action == "read" {
+                        settings.account_config = result["config"].clone();
+                        for (node, field) in CODEX_OPTIONS {
+                            set_check(node, yes(&settings.account_config[field]));
                         }
                         clear(&id("warmup-times"));
-                        for time in seq(&config["times"]) {
+                        flag(&id("warmup-times"), "aria-invalid", false);
+                        for time in seq(&settings.account_config["times"]) {
                             add_time(str_val(time));
                         }
                         hidden(&query("#codex-automation-settings .automation-card"), false);
-                        disabled(&id("save"), false);
-                        text("status", tr!(if action == "read" { "修改后保存生效" }
-                            else if denied { "已保存，请在系统设置中允许 MeterNest 通知" }
-                            else { "已保存，设置已生效" }));
                     }
                     let mut actions = settings.action.clone();
                     actions["codex"] = result["state"].clone();
                     actions["wake"] = result["wake"].clone();
                     settings.render_actions(actions);
                 }
-                Err(failure) => {
-                    text(if action == "run" { "codex-action-status" } else { "status" }, error(&failure));
-                    if action == "run" {
-                        settings.sync_automation();
-                    } else if action == "save" {
-                        disabled(&id("save"), false);
-                    }
+                Err(err) => {
+                    failure = Some(error(&err));
+                    settings.sync_automation();
                 }
             }
         });
+        if let Some(failure) = failure {
+            show_message(failure);
+        }
     });
 }
 
 fn preferred_height() -> f64 {
-    let actions = query(".actions");
-    let was_hidden = actions.hidden();
-    hidden(&actions, false);
     let outer = |el: &El| {
         el.get_bounding_client_rect().height()
             + numeric_style(el, "margin-top")
@@ -891,10 +1078,9 @@ fn preferred_height() -> f64 {
     for el in [query(".settings-main"), query(".settings-sections")] {
         height += numeric_style(&el, "padding-top") + numeric_style(&el, "padding-bottom");
     }
-    for el in [query("header"), actions.clone(), query("footer")] {
+    for el in [query("header"), query("footer")] {
         height += outer(&el);
     }
-    hidden(&actions, was_hidden);
     height.ceil() + 2.0
 }
 
@@ -938,8 +1124,33 @@ fn observe_size() {
     }
 }
 
+fn bind_input(field: &'static str, commit: impl Fn() + 'static) {
+    let input = id(field);
+    let edited = Rc::new(Cell::new(false));
+    on(&input, "input", {
+        let edited = edited.clone();
+        move |_| {
+            edited.set(true);
+            mark_edit(field);
+            flag(&id(field), "aria-invalid", false);
+        }
+    });
+    on(&input, "blur", move |_| {
+        if edited.replace(false) {
+            commit();
+        }
+    });
+    on(&input, "keydown", move |event| {
+        if key(&event) == "Enter" {
+            event.prevent_default();
+            let _ = id(field).blur();
+        }
+    });
+}
+
 pub fn start() {
     crate::accounts::start();
+    workbuddy_accounts::start();
     click(&id("back-to-codex-accounts"), || {
         select_tab("codex-accounts");
         focus(&id("tab-codex-accounts"));
@@ -979,36 +1190,77 @@ pub fn start() {
             let _ = id(&format!("tab-{}", names[next])).focus();
         });
     }
+    listen("meternest-settings-closing", |_| {
+        SETTINGS.with_borrow_mut(|settings| settings.closing = true);
+        if let Some(input) = document()
+            .active_element()
+            .and_then(|el| el.dyn_into::<HtmlInputElement>().ok())
+        {
+            let _ = input.blur();
+        }
+        close_when_saved();
+    });
+    click(&id("dismiss-settings-message"), || message_dialog().close());
     for provider in SOURCES {
         on(&id(&format!("source-{provider}")), "change", move |_| {
             if !SOURCES.into_iter().any(source) {
                 set_check(&format!("source-{provider}"), true);
-                text("status", tr!("至少保留一个显示来源"));
-            } else {
-                text("status", tr!("保存后生效"));
+                show_message(tr!("至少保留一个显示来源"));
+                return;
             }
             sync_sources();
             SETTINGS.with_borrow(Settings::sync_automation);
+            save_setting("sources", json!({"enabledProviders":sources()}));
         });
     }
-    for name in ["tray-value", "show-reset-feed", "show-workbuddy-history"] {
-        on(&id(name), "change", |_| sync_sources());
+    for (field, key) in GENERAL_SWITCHES {
+        on(&id(field), "change", move |_| {
+            sync_sources();
+            save_setting(field, json!({key:is_checked(field)}));
+        });
     }
-    on(&id("settings"), "input", |_| dirty());
-    on(&id("settings"), "submit", |event| {
-        event.prevent_default();
-        save();
-    });
-    for name in [
-        "codex-daily",
-        "codex-reset",
-        "codex-wake",
-        "workbuddy-daily",
+    for radio in all("input[name=tray-source]") {
+        let provider = value(&radio);
+        on(&radio, "change", move |_| {
+            save_setting("tray-source", json!({"trayValueSource":provider}))
+        });
+    }
+    for (field, key) in WORKBUDDY_OPTIONS {
+        on(&id(field), "change", move |_| {
+            save_setting(field, json!({"workbuddy":{key:is_checked(field)}}))
+        });
+    }
+    for (field, key) in CODEX_OPTIONS {
+        on(&id(field), "change", move |_| {
+            let checked = is_checked(field);
+            if field == "codex-daily" && checked {
+                match checked_times(true) {
+                    Ok(times) => save_account_setting(field, json!({key:checked,"times":times})),
+                    Err(message) => {
+                        set_check(field, false);
+                        show_message(message);
+                    }
+                }
+            } else {
+                save_account_setting(field, json!({key:checked}));
+            }
+            SETTINGS.with_borrow(Settings::sync_automation);
+        });
+    }
+    for (field, provider) in [
+        ("refresh-codex", "codex"),
+        ("refresh-workbuddy", "workbuddy"),
+        ("refresh-feed", "feed"),
+        ("refresh-models", "models"),
     ] {
-        on(&id(name), "change", |_| {
-            SETTINGS.with_borrow(Settings::sync_automation)
-        });
+        bind_input(field, move || commit_interval(field, provider));
     }
+    bind_input("proxy", || {
+        if !is_disabled(&id("proxy")) {
+            commit_network();
+        }
+    });
+    on(&id("settings"), "submit", |event| event.prevent_default());
     click(&id("add-time"), || {
         let existing = time_values().unwrap_or_default();
         if let Some(time) = (0..24)
@@ -1018,7 +1270,7 @@ pub fn start() {
             add_time(&time);
         }
         SETTINGS.with_borrow(Settings::sync_automation);
-        dirty();
+        commit_times();
     });
     click(&id("manage-wake"), || {
         let action = SETTINGS.with_borrow_mut(|settings| {
@@ -1061,19 +1313,22 @@ pub fn start() {
         click(&id(&format!("run-{provider}")), move || {
             if provider == "codex" {
                 if let Some(account) = SETTINGS.with_borrow(|settings| settings.account.clone()) {
-                    account_action(account, "run", Value::Null);
+                    account_action(account, "run");
                 }
                 return;
             }
             SETTINGS.with_borrow_mut(|settings| {
                 let mut snapshot = settings.action.clone();
-                let flag = if provider == "codex" { "checking" } else { "running" };
+                let flag = if provider == "codex" {
+                    "checking"
+                } else {
+                    "running"
+                };
                 snapshot[provider][flag] = true.into();
                 settings.render_actions(snapshot);
             });
             spawn_local(async move {
-                let result =
-                    invoke("meternest_automation_run", json!({"source":provider})).await;
+                let result = invoke("meternest_automation_run", json!({"source":provider})).await;
                 SETTINGS.with_borrow_mut(|settings| {
                     let value = result.unwrap_or_else(|_| {
                         let mut value = settings.action.clone();
@@ -1100,7 +1355,9 @@ pub fn start() {
             Ok(state) => {
                 render(&state);
                 let times = crate::accounts::load_for_layout().await;
-                if seq(&times).len() > 3 {
+                if seq(&times).len() > 3
+                    && SETTINGS.with_borrow(|settings| settings.account.is_none())
+                {
                     clear(&id("warmup-times"));
                     for time in seq(&times) {
                         add_time(str_val(time));
@@ -1109,7 +1366,7 @@ pub fn start() {
                 let height = preferred_height().min(1200.0);
                 let _ = invoke("meternest_settings_fit", json!({"height":height})).await;
             }
-            Err(_) => text("status", tr!("读取设置失败，请关闭后重试")),
+            Err(_) => show_message(tr!("读取设置失败，请关闭后重试")),
         }
         let _ = invoke("meternest_settings_ready", json!({})).await;
     });
