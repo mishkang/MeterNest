@@ -69,7 +69,7 @@ fn catalog(core: &Core) -> BTreeMap<String, Account> {
     serde_json::from_value(core.store.get(CATALOG)).unwrap_or_default()
 }
 
-use super::desktop_accounts::active as desktop_id;
+pub(crate) use super::desktop_accounts::active as desktop_id;
 
 pub(crate) fn browser_owns_desktop(core: &Core) -> bool {
     let rows = catalog(core);
@@ -77,6 +77,89 @@ pub(crate) fn browser_owns_desktop(core: &Core) -> bool {
         && desktop_id()
             .and_then(|id| rows.get(&id))
             .is_some_and(|row| row.browser_authorized)
+}
+
+pub(crate) fn remember_desktop(core: &mut Core, expected: Option<&str>, account: &Value) {
+    let Some(id) = expected else { return };
+    if desktop_id().as_deref() != Some(id) || account["status"] != "ready" {
+        return;
+    }
+    let mut rows = catalog(core);
+    let Some(row) = rows.get_mut(id) else { return };
+    if row.browser_authorized { return; }
+    row.balance = account.clone();
+    row.at = now_ms();
+    if let Err(error) = core.store.set(CATALOG, json!(rows)) {
+        eprintln!("MeterNest: could not save WorkBuddy balance: {error}");
+    }
+}
+
+fn can_query(row: &Account) -> bool {
+    row.browser_authorized && !row.needs_login
+}
+
+pub(crate) fn refresh_authorized(core: &mut Core, active: Option<&str>, force: bool) -> bool {
+    let rows = catalog(core);
+    let now = now_ms();
+    for (id, row) in &rows {
+        if can_query(row) && (force || (Some(id.as_str()) == active
+            && core.workbuddy_accounts.next.get(id).copied().unwrap_or(0) <= now)) {
+            let _ = start_query(core, id.clone(), false, false);
+        }
+    }
+    active.and_then(|id| rows.get(id)).is_some_and(can_query)
+}
+
+fn independent(data: &Value) -> bool {
+    data["independent"] == true || data["error"].as_str() == super::message("UNSUPPORTED_RUNTIME")
+}
+
+pub(crate) fn apply_fallback(core: &Core, data: &mut Value) {
+    if !independent(data)
+        || core.workbuddy_accounts.switching {
+        return;
+    }
+    let Some(id) = desktop_id() else { return };
+    let Some(row) = catalog(core).remove(&id) else { return };
+    let busy = core.workbuddy_accounts.busy.contains(&id);
+    render_balance(data, row, busy);
+}
+
+fn render_balance(data: &mut Value, row: Account, busy: bool) {
+    if !can_query(&row) {
+        data["error"] = json!("请在设置 → 账号管理 → WorkBuddy 中点击「⋯ → 重新登录」完成授权。");
+        if row.at > 0 && row.balance["status"] == "ready" {
+            data["account"] = row.balance;
+            data["updatedAt"] = json!(crate::util::to_iso(row.at));
+            data["error"] = json!("显示上次读取的积分。");
+        }
+        return;
+    }
+    data["loading"] = json!(busy || data["loading"] == true);
+    if row.at > 0 && row.balance["status"] == "ready" {
+        data["account"] = row.balance;
+        data["updatedAt"] = json!(crate::util::to_iso(row.at));
+        data["error"] = json!(row.error);
+    } else {
+        data["error"] = if busy { json!("") } else { json!(row.error) };
+    }
+}
+
+pub(crate) fn previews(core: &Core) -> Value {
+    let rows = catalog(core);
+    if rows.is_empty() {
+        return json!([]);
+    }
+    let active = desktop_id();
+    Value::Array(rows.into_iter().filter(|(id, _)| Some(id) != active.as_ref()).map(|(id, row)| {
+        let mut account = row.balance;
+        if !account.is_object() {
+            account = json!({});
+        }
+        account["identity"] = json!(row.name);
+        let updated = (row.at > 0).then(|| crate::util::to_iso(row.at));
+        json!({"id":id, "name":row.name, "preview":{"account":account,"updatedAt":updated,"error":row.error}})
+    }).collect())
 }
 
 pub(crate) fn snapshot(core: &Core) -> Value {
@@ -98,12 +181,12 @@ pub(crate) fn snapshot(core: &Core) -> Value {
         });
     let rows: Vec<_> = accounts.into_iter().map(|(id, row)| {
         let active = desktop.as_ref() == Some(&id);
-        let balance = if active && !row.browser_authorized {
+        let balance = if active && !row.browser_authorized && core.monitor.state["workbuddy"]["account"]["status"] == "ready" {
             &core.monitor.state["workbuddy"]["account"]
         } else { &row.balance };
         json!({"id":id,"name":row.name,"active":active,
             "balance":balance["balance"],"plan":balance["plan"],"at":row.at,"error":row.error,
-            "needsLogin":row.needs_login || row.desktop_lapsed,"browserNeedsLogin":row.needs_login,
+            "needsLogin":!can_query(&row),
             "notify":row.notify,"daily":row.daily,"desktopSaved":row.desktop_saved && !row.desktop_lapsed,
             "desktopOnly":!row.browser_authorized,"busy":core.workbuddy_accounts.busy.contains(&id),
             "checkin":if row.day==today {row.checkin} else {Value::Null}})
@@ -220,20 +303,29 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
                         .await
                         .map_err(|_| super::failure("NETWORK_ERROR"))
                         .and_then(|result| result);
+                // Desktop login and independent browser authorization are separate.
+                let authorized = saved.is_ok() && read_session(id.clone()).await
+                    .is_ok_and(|session| browser::account_id(&session.uid, &session.workspace) == id);
                 handle.post_job(Box::new(move |core| {
                     core.workbuddy_accounts.busy.remove(&id);
                     let saved = saved.and_then(|()| {
                         let mut rows = catalog(core);
-                        let row = rows.entry(id).or_default();
+                        let row = rows.entry(id.clone()).or_default();
                         if row.name.is_empty() {
                             row.name = name;
                         }
                         row.desktop_saved = true;
                         row.desktop_lapsed = false;
+                        let display_name = row.name.clone();
                         core.store.set(
                             CATALOG,
                             serde_json::to_value(rows).map_err(serialization_error)?,
-                        )
+                        )?;
+                        if authorized {
+                            register(core, &id, display_name)?;
+                            start_query(core, id, false, false)?;
+                        }
+                        Ok::<(), AppError>(())
                     });
                     emit(
                         core,
@@ -494,7 +586,7 @@ fn start_query(core: &mut Core, id: String, claim: bool, manual: bool) -> Result
     let row = rows
         .get_mut(&id)
         .ok_or_else(|| AppError::message("未找到 WorkBuddy 账号。"))?;
-    if row.needs_login || !row.browser_authorized {
+    if !can_query(row) {
         return Err(super::failure("AUTH_EXPIRED"));
     }
     let name = row.name.clone();
@@ -525,8 +617,9 @@ fn start_query(core: &mut Core, id: String, claim: bool, manual: bool) -> Result
         now_ms().saturating_add(minutes.saturating_mul(60_000)),
     );
     let handle = core.handle.clone();
+    let details = core.monitor.show_workbuddy_history;
     core.handle.spawn_task(async move {
-        let result = browser::query(id.clone(), name, claim, false).await;
+        let result = browser::query(id.clone(), name, claim, details).await;
         handle.post_job(Box::new(move |core| {
             core.workbuddy_accounts.busy.remove(&id);
             let mut rows = catalog(core);
@@ -542,7 +635,7 @@ fn start_query(core: &mut Core, id: String, claim: bool, manual: bool) -> Result
                     }
                 }
                 Err(error) => {
-                    row.needs_login = error.code == "AUTH_EXPIRED";
+                    row.needs_login = matches!(error.code.as_str(), "AUTH_EXPIRED" | "AUTH_REQUIRED");
                     row.error = error.message;
                     if claim {
                         row.checkin = json!({"outcome":"error","message":row.error});
@@ -570,6 +663,13 @@ fn start_query(core: &mut Core, id: String, claim: bool, manual: bool) -> Result
                 );
             }
             emit(core, "");
+            if independent(&core.monitor.state["workbuddy"])
+                && desktop_id().as_deref() == Some(&id) {
+                crate::monitor::publish(core);
+            }
+            if let Some(panel) = core.app.get_webview_window("panel") {
+                let _ = panel.emit("workbuddy-previews", previews(core));
+            }
         }));
     });
     emit(core, "");
@@ -594,7 +694,7 @@ pub(crate) fn tick(core: &mut Core, now: i64) {
     }
     let day = beijing_day(now);
     for (id, row) in catalog(core) {
-        if row.needs_login || !row.browser_authorized {
+        if !can_query(&row) {
             continue;
         }
         let claim = row.daily && row.day != day;
@@ -602,6 +702,45 @@ pub(crate) fn tick(core: &mut Core, now: i64) {
         if claim || due {
             let _ = start_query(core, id, claim, false);
             break;
+        }
+    }
+}
+
+#[cfg(test)]
+mod independent_tests {
+    use super::*;
+
+    #[test]
+    fn browser_accounts_without_desktop_sessions_display_their_own_balances() {
+        for amount in [100, 275] {
+            let row = Account {
+                browser_authorized: true,
+                at: 1700000000000,
+                balance: json!({"status":"ready","balance":amount}),
+                ..Default::default()
+            };
+            assert!(can_query(&row));
+            let mut data = json!({"independent":true});
+            render_balance(&mut data, row, false);
+            assert_eq!(data["account"]["balance"], amount);
+            assert_eq!(data["error"], "");
+        }
+    }
+
+    #[test]
+    fn expired_or_desktop_only_sessions_do_not_query_independently() {
+        for authorized in [true, false] {
+            let row = Account {
+                browser_authorized: authorized,
+                needs_login: authorized,
+                desktop_saved: true,
+                ..Default::default()
+            };
+            assert!(!can_query(&row));
+            let mut data = json!({});
+            render_balance(&mut data, row, false);
+            assert!(data["account"].is_null());
+            assert!(!data["error"].as_str().unwrap().is_empty());
         }
     }
 }

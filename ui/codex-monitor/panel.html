@@ -36,7 +36,8 @@
     </div>
     <div id="workbuddy-content" class="provider-content" role="tabpanel" aria-labelledby="tab-workbuddy" hidden>
       <section class="account-card" aria-labelledby="workbuddy-title">
-        <div class="account-heading"><h2 id="workbuddy-title">本机账号</h2><span id="workbuddy-identity" class="muted">通过本机 WorkBuddy 读取</span><span id="workbuddy-plan" class="badge">WorkBuddy</span></div>
+        <div class="account-heading"><h2 id="workbuddy-title">本机账号</h2><span id="workbuddy-identity" class="muted">通过本机 WorkBuddy 读取</span><button type="button" id="points-account-picker" aria-label="选择积分账号" aria-expanded="false" aria-controls="points-account-options" hidden><span aria-hidden="true">⇄</span></button><span id="workbuddy-plan" class="badge">WorkBuddy</span></div>
+        <div id="points-account-options" role="group" aria-label="选择积分账号" hidden></div>
         <div id="workbuddy-usage" aria-live="polite"></div>
         <p id="workbuddy-time" class="footnote"></p>
       </section>

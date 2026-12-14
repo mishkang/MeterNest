@@ -168,8 +168,10 @@ pub(crate) fn interval_of(core: &Core, provider: &str) -> i64 {
 
 pub fn snapshot(core: &Core) -> Value {
     let mut state = core.monitor.state.clone();
+    crate::workbuddy::accounts::apply_fallback(core, &mut state["workbuddy"]);
     state["loading"] = state["accountLoading"].clone();
     if core.monitor.panel_created {
+        state["workbuddyPreviews"] = crate::workbuddy::accounts::previews(core);
         if let Ok(accounts) = crate::codex_accounts::saved_accounts(core.store.codex_accounts_path()) {
             let active = core.monitor.visible_codex_session().map(|session| session.account_key.as_str());
             state["previewAccounts"] = json!(accounts.as_array().into_iter().flatten().map(|row| {
@@ -214,6 +216,7 @@ pub fn update_tray_title(core: &mut Core) {
     }
     let prefs = core.prefs();
     let mut state = core.monitor.state.clone();
+    crate::workbuddy::accounts::apply_fallback(core, &mut state["workbuddy"]);
     apply_startup_codex_quota(&mut state, core.monitor.startup_codex_quota.as_ref());
     let title = tray_value_title(&state, &prefs);
 
@@ -483,6 +486,21 @@ pub fn refresh_workbuddy(core: &mut Core, force: bool) -> Value {
         return snapshot(core);
     }
     let epoch = epoch_of(core, "workbuddy");
+    let desktop_id = crate::workbuddy::accounts::desktop_id();
+    if crate::workbuddy::accounts::refresh_authorized(core, desktop_id.as_deref(), force) {
+        let now = now_ms();
+        core.monitor.state["workbuddy"]["independent"] = json!(true);
+        core.monitor.state["workbuddy"]["account"] = Value::Null;
+        core.monitor.state["workbuddy"]["updatedAt"] = Value::Null;
+        core.monitor.state["workbuddy"]["error"] = json!("");
+        core.monitor.state["workbuddy"]["loading"] = json!(false);
+        core.monitor.last_refresh_at.insert("workbuddy".into(), Some(now));
+        core.monitor.next_refresh_at.insert("workbuddy".into(), Some(now.saturating_add(interval_of(core, "workbuddy"))));
+        publish(core);
+        schedule_refresh(core);
+        return snapshot(core);
+    }
+    core.monitor.state["workbuddy"]["independent"] = json!(false);
     let include_details = core.monitor.show_workbuddy_history;
     core.monitor.state["workbuddy"]["loading"] = json!(true);
     publish(core);
@@ -518,6 +536,7 @@ pub fn refresh_workbuddy(core: &mut Core, force: bool) -> Value {
             if valid {
                 match result {
                     Ok(crate::workbuddy::WorkBuddyResult::Credits(account)) => {
+                        crate::workbuddy::accounts::remember_desktop(core, desktop_id.as_deref(), &account);
                         core.monitor.workbuddy_failures = 0;
                         core.monitor.state["workbuddy"]["account"] = account;
                         let (updated_at, error) = (json!(to_iso(now_ms())), "");
@@ -544,6 +563,9 @@ pub fn refresh_workbuddy(core: &mut Core, force: bool) -> Value {
                             core.monitor.state["workbuddy"]["updatedAt"] = json!(null);
                         }
                         core.monitor.state["workbuddy"]["error"] = json!(if cached { format!("{} 显示上次成功结果，当前积分尚未确认。", message) } else { message.clone() });
+                        if error.code == "UNSUPPORTED_RUNTIME" {
+                            crate::workbuddy::accounts::refresh_authorized(core, desktop_id.as_deref(), false);
+                        }
                         if matches!(error.code.as_str(), "AUTH_REQUIRED" | "AUTH_EXPIRED" | "SESSION_CHANGED" | "UNSUPPORTED_ACCOUNT") {
                             core.monitor.state["models"]["items"] = json!([]);
                             core.monitor.state["models"]["updatedAt"] = json!(null);
@@ -751,7 +773,7 @@ fn restore_startup_codex_quota(core: &mut Core) {
         }));
     });
 }
-
+ 
 impl Monitor {
     fn visible_codex_session(&self) -> Option<&local_client::CodexSession> {
         self.codex_quota_session.as_ref().or_else(|| self.startup_codex_quota.as_ref().map(|(session, _, _)| session))
@@ -873,6 +895,9 @@ pub fn refresh(core: &mut Core, provider: &str) -> Value {
     }
     if matches!(provider, "codex" | "workbuddy") {
         let _ = select_provider(core, provider, true);
+        if provider == "codex" && core.monitor.network && enabled(core, "codex") {
+            crate::automations::scheduler::accounts::refresh_saved(core);
+        }
     }
     snapshot(core)
 }

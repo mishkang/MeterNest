@@ -96,6 +96,11 @@ pub fn remember(store: &mut Store, id: &str, account: &Value, sampled_at: i64) -
 pub fn remember_and_publish(core: &mut crate::core::Core, id: &str, account: &Value, sampled_at: i64) {
     let mut quota = remember(&mut core.store, id, account, sampled_at);
     quota["cached"] = json!(core.monitor.codex_quota_session.as_ref().is_none_or(|session| session.account_key != id));
+    if core.monitor.panel_created && quota["cached"] == true {
+        if let Some(panel) = core.app.get_webview_window("panel") {
+            let _ = panel.emit("codex-monitor-updated", crate::monitor::snapshot(core));
+        }
+    }
     if let Some(settings) = core.app.get_webview_window("settings") {
         let _ = settings.emit("meternest-codex-account-quota", json!({"id":id,"quota":quota}));
     }

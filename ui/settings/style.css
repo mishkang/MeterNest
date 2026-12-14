@@ -78,8 +78,8 @@ section[aria-labelledby="sources-label"] {
   overflow: hidden;
 }
 
-#settings-message,.workbuddy-confirm{width:min(360px,calc(100% - 32px));padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);box-shadow:0 10px 32px #14233738}
-#settings-message::backdrop,.workbuddy-confirm::backdrop{background:#10203944}
+#settings-message{width:min(360px,calc(100% - 32px));padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);box-shadow:0 10px 32px #14233738}
+#settings-message::backdrop{background:#10203944}
 #settings-message h2{margin:0 0 9px;font-size:15px;font-weight:600}
 #settings-message p{font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 #dismiss-settings-message{display:block;margin:16px 0 0 auto;padding:6px 16px;border-radius:6px;background:var(--tint);color:var(--accent);font-size:12px}
@@ -92,3 +92,4 @@ section[aria-labelledby="sources-label"] {
 #workbuddy-login{margin-top:10px}#workbuddy-login h2{margin:0;font-size:12px}#workbuddy-login-url{margin-top:8px}
 .workbuddy-login-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 #workbuddy-task-settings .group-heading,#automation-settings .group-heading{margin-top:12px}
+

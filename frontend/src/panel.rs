@@ -173,16 +173,17 @@ fn plan_label(plan: &str) -> String {
     }).collect::<Vec<_>>().join(" ")
 }
 
-fn render_usage_preview(state: &Value) {
-    let select = id("quota-account-options");
+fn account_picker<'a>(accounts: &'a [Value], work: bool) -> Option<&'a Value> {
+    let picker = if work { "points-account-picker" } else { "quota-account-picker" };
+    let menu = if work { "points-account-options" } else { "quota-account-options" };
+    let select = id(menu);
     let previous = PREVIEW_ACCOUNT.with_borrow(Clone::clone);
-    let accounts = seq(&state["previewAccounts"]);
     let selected = accounts.iter().find(|row| row["id"] == previous && !yes(&row["active"]));
     let selected_id = selected.map_or("", |row| str_val(&row["id"]));
     PREVIEW_ACCOUNT.replace(selected_id.into());
     let options = std::iter::once((String::new(), tr!("当前登录")))
         .chain(accounts.iter().filter(|row| !yes(&row["active"])).map(|row| {
-            (str_val(&row["id"]).to_owned(), str_val(&row["email"]).to_owned())
+            (str_val(&row["id"]).to_owned(), str_val(&row[if work { "name" } else { "email" }]).to_owned())
         })).collect::<Vec<_>>();
     let signature = json!(options).to_string();
     if get_attr(&select, "data-options") != signature {
@@ -193,21 +194,30 @@ fn render_usage_preview(state: &Value) {
             attr(&option, "data-preview-account", &key);
             click(&option, move || {
                 PREVIEW_ACCOUNT.replace(key.clone());
-                show_quota_accounts(false);
-                focus(&id("quota-account-picker"));
-                PANEL.with_borrow(|ui| render_usage_preview(&ui.state));
+                close_account_menus();
+                focus(&id(picker));
+                PANEL.with_borrow_mut(|ui| {
+                    ui.credit_pages = [1; 2];
+                    id("workbuddy-details").set_scroll_top(0);
+                    ui.render(ui.state.clone());
+                });
             });
             append(&select, &[option]);
         }
         attr(&select, "data-options", signature);
     }
-    for option in all("#quota-account-options button") {
+    for option in all(&format!("#{menu} button")) {
         flag(&option, "aria-pressed", get_attr(&option, "data-preview-account") == selected_id);
     }
     if accounts.iter().all(|row| yes(&row["active"])) {
-        show_quota_accounts(false);
+        close_account_menus();
     }
-    hidden(&id("quota-account-picker"), accounts.iter().all(|row| yes(&row["active"])));
+    hidden(&id(picker), accounts.iter().all(|row| yes(&row["active"])));
+    selected
+}
+
+fn render_usage_preview(state: &Value) {
+    let selected = account_picker(seq(&state["previewAccounts"]), false);
     text("account-title", if selected.is_some() { tr!("Codex 账号") } else { tr!("本机账号") });
     if let Some(row) = selected {
         let preview = &row["preview"];
@@ -787,7 +797,13 @@ impl Panel {
     }
 
     fn render_workbuddy(&mut self, state: &Value) {
-        let data = &state["workbuddy"];
+        let selected = if self.provider == "workbuddy" {
+            account_picker(seq(&state["workbuddyPreviews"]), true)
+        } else {
+            None
+        };
+        text("workbuddy-title", if selected.is_some() { tr!("WorkBuddy 账号") } else { tr!("本机账号") });
+        let data = selected.map_or(&state["workbuddy"], |row| &row["preview"]);
         let account = &data["account"];
         let name = str_val(&account["identity"]);
         text(
@@ -1101,7 +1117,7 @@ impl Panel {
             flag(&tab, "aria-selected", active);
             tab.set_tab_index(if active { 0 } else { -1 });
         }
-        render_usage_preview(&state);
+        if work { render_usage(&state); } else { render_usage_preview(&state); }
         if feed {
             self.render_records(&state);
         } else {
@@ -1132,7 +1148,7 @@ impl Panel {
 
     fn reset_provider(&mut self) {
         PREVIEW_ACCOUNT.replace(String::new());
-        show_quota_accounts(false);
+        close_account_menus();
         self.record_id = None;
         self.record_page = 1;
         self.credit_pages = [1; 2];
@@ -1259,32 +1275,55 @@ fn model_icon(url: &str, template: bool) -> El {
     icon
 }
 
-fn show_quota_accounts(open: bool) {
-    flag(&id("quota-account-picker"), "aria-expanded", open);
-    hidden(&id("quota-account-options"), !open);
+const PICKERS: [(&str, &str); 2] = [
+    ("quota-account-picker", "quota-account-options"),
+    ("points-account-picker", "points-account-options"),
+];
+
+fn close_account_menus() {
+    for (button, menu) in PICKERS {
+        flag(&id(button), "aria-expanded", false);
+        hidden(&id(menu), true);
+    }
 }
 
 pub fn start() {
-    click(&id("quota-account-picker"), || {
-        show_quota_accounts(id("quota-account-options").hidden());
-    });
+    for (button, menu) in PICKERS {
+        click(&id(button), move || {
+            let open = id(menu).hidden();
+            close_account_menus();
+            flag(&id(button), "aria-expanded", open);
+            hidden(&id(menu), !open);
+        });
+    }
     on(&document(), "click", |event| {
-        if event_target(&event).is_some_and(|target| {
-            !id("quota-account-picker").contains(Some(&target))
-                && !id("quota-account-options").contains(Some(&target))
-        }) {
-            show_quota_accounts(false);
+        if event_target(&event).is_some_and(|target| PICKERS.iter().all(|(button, menu)| {
+            !id(button).contains(Some(&target)) && !id(menu).contains(Some(&target))
+        })) {
+            close_account_menus();
         }
     });
     on(&document(), "keydown", |event| {
-        if key(&event) == "Escape" && !id("quota-account-options").hidden() {
-            event.prevent_default();
-            event.stop_immediate_propagation();
-            show_quota_accounts(false);
-            focus(&id("quota-account-picker"));
+        if key(&event) == "Escape" {
+            if let Some((button, _)) = PICKERS.iter().find(|(_, menu)| !id(menu).hidden()) {
+                event.prevent_default();
+                event.stop_immediate_propagation();
+                close_account_menus();
+                focus(&id(button));
+            }
         }
     });
-    on(&window(), "blur", |_| show_quota_accounts(false));
+    on(&window(), "blur", |_| close_account_menus());
+    listen("workbuddy-previews", |rows| {
+        PANEL.with_borrow_mut(|ui| {
+            if ui.state.is_object() {
+                ui.state["workbuddyPreviews"] = rows;
+                if ui.provider == "workbuddy" {
+                    ui.render_workbuddy(&ui.state.clone());
+                }
+            }
+        });
+    });
 
     let tip = el("div", "panel-tip", "");
     attr(&tip, "id", "panel-tooltip");

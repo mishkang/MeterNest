@@ -138,8 +138,7 @@ fn menu_error(error: impl std::fmt::Display) -> error::AppError {
 }
 
 fn tray_menu(language: &str) -> Result<Menu> {
-    let view = build_item("tray-view", i18n::text(language, "额度速览"));
-    let refresh = build_item("tray-refresh", i18n::text(language, "刷新数据"));
+    let accounts = build_item("tray-accounts", i18n::text(language, "账号管理"));
     let settings = build_item("tray-settings", i18n::text(language, "设置"));
     let about = build_item("tray-about", i18n::text(language, "关于"));
     let quit = MenuItem::with_id(
@@ -149,8 +148,7 @@ fn tray_menu(language: &str) -> Result<Menu> {
         "Cmd+Q".parse().ok(),
     );
     Menu::with_items(&[
-        &view,
-        &refresh,
+        &accounts,
         &settings,
         &about,
         &PredefinedMenuItem::separator(),
@@ -200,19 +198,11 @@ fn handle_tray_action(app: &AppHandle, id: &str) {
     };
     match id {
         "tray-quit" => app.exit(0),
-        "tray-view" => state.post_job(Box::new(monitor::show_panel)),
-        "tray-refresh" => state.post_job(Box::new(|core| {
-            let provider = core.monitor.state["provider"]
-                .as_str()
-                .unwrap_or("codex")
-                .to_owned();
-            monitor::refresh(core, &provider);
-        })),
-        "tray-settings" | "tray-about" => {
-            let page = if id == "tray-about" {
-                "about"
-            } else {
-                "general"
+        "tray-accounts" | "tray-settings" | "tray-about" => {
+            let page = match id {
+                "tray-accounts" => "codex-accounts",
+                "tray-about" => "about",
+                _ => "general",
             };
             state.post_job(Box::new(move |core| {
                 core.settings.selected_page = page.into();

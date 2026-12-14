@@ -36,7 +36,7 @@ fn current() -> Result<(PathBuf, String, String), AppError> {
     Ok((path, raw, id))
 }
 
-pub(super) fn active() -> Option<String> {
+pub(crate) fn active() -> Option<String> {
     current().ok().map(|(_, _, id)| id)
 }
 
@@ -83,10 +83,11 @@ pub(super) async fn switch(app: crate::desktop::AppHandle, id: &str) -> Result<(
         return Err(super::failure("SESSION_CHANGED"));
     }
     write_private(&path, &target)?;
-    let result = super::standalone::StandaloneClient::new(app)
-        .credits(false)
-        .await;
-    if current()?.1 != target {
+    let mut client = super::standalone::StandaloneClient::new(app);
+    let summary = client.credits(false).await.map(|_| ());
+    let result = validate_switch(summary, async { client.identity().await.map(|_| ()) }).await;
+    let (_, actual, actual_id) = current()?;
+    if actual != target || actual_id != id {
         return Err(super::failure("SESSION_CHANGED"));
     }
     if let Err(error) = result {
@@ -94,4 +95,40 @@ pub(super) async fn switch(app: crate::desktop::AppHandle, id: &str) -> Result<(
         return Err(error);
     }
     Ok(())
+}
+
+// New desktop versions can still validate local identity and expiry even when
+// their points runtime is incompatible. Never ignore a rejected login.
+async fn validate_switch(
+    summary: Result<(), AppError>,
+    identity: impl std::future::Future<Output = Result<(), AppError>>,
+) -> Result<(), AppError> {
+    match summary {
+        Err(error) if error.code == "UNSUPPORTED_RUNTIME" => identity.await,
+        result => result,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn incompatible_points_runtime_requires_valid_identity() {
+        futures::executor::block_on(async {
+            let unsupported = || Err(super::super::failure("UNSUPPORTED_RUNTIME"));
+            assert!(validate_switch(unsupported(), async { Ok(()) })
+                .await
+                .is_ok());
+            for code in ["AUTH_EXPIRED", "AUTH_REQUIRED", "SESSION_CHANGED"] {
+                let result =
+                    validate_switch(unsupported(), async { Err(super::super::failure(code)) })
+                        .await;
+                assert_eq!(result.unwrap_err().code, code);
+                let result =
+                    validate_switch(Err(super::super::failure(code)), async { Ok(()) }).await;
+                assert_eq!(result.unwrap_err().code, code);
+            }
+        });
+    }
 }

@@ -1,4 +1,7 @@
 {
+  "需要授权": ["Authorization required", "Autorisation requise", "認証が必要です", "인증 필요", "需要授權"],
+  "请在设置 → 账号管理 → WorkBuddy 中点击「⋯ → 重新登录」完成授权。": ["Go to Settings → Accounts → WorkBuddy and choose ⋯ → Sign in again.", "Dans Réglages → Comptes → WorkBuddy, choisissez ⋯ → Se reconnecter.", "設定 → アカウント管理 → WorkBuddy で「⋯ → 再ログイン」を選択してください。", "설정 → 계정 관리 → WorkBuddy에서 ⋯ → 다시 로그인을 선택하세요.", "請在設定 → 帳號管理 → WorkBuddy 中點擊「⋯ → 重新登入」完成授權。"],
+  "显示上次读取的积分。": ["Showing the last known balance.", "Dernier solde connu.", "前回の残高を表示中です。", "마지막 잔액을 표시합니다.", "顯示上次讀取的積分。"],
   "无法启动 MeterNest。": [
     "MeterNest couldn't start.",
     "MeterNest n’a pas pu démarrer.",
@@ -2050,7 +2053,7 @@
     "WorkBuddy 로그인 정보가 만료되었습니다. 앱에서 다시 로그인하세요. 세션은 변경하지 않았습니다.",
     "WorkBuddy 登入憑證已過期，請打開 WorkBuddy 重新登入後再查詢。未自動重新整理或修改登入狀態。"
   ],
-  "当前 WorkBuddy 版本暂不支持退出后的积分查询。": [
+  "暂时无法读取积分，请打开 WorkBuddy 确认已登录后再刷新。": [
     "This WorkBuddy version must be running to check credits.",
     "Cette version de WorkBuddy doit être ouverte pour consulter les crédits.",
     "このバージョンではWorkBuddyの起動中のみクレジットを確認できます。",
@@ -2813,12 +2816,12 @@
     "이 Mac의 WorkBuddy 계정을 {0}(으)로 전환할까요?",
     "將本機 WorkBuddy 切換到 {0}？"
   ],
-  "请先在 WorkBuddy 客户端登录此账号，再回到 MeterNest 导入。": [
-    "Sign in to this account in WorkBuddy, then return to MeterNest to import it.",
-    "Connectez-vous à ce compte dans WorkBuddy, puis revenez dans MeterNest pour l’importer.",
-    "WorkBuddy でこのアカウントにログインしてから、MeterNest に戻ってインポートしてください。",
-    "WorkBuddy에서 이 계정에 로그인한 다음 MeterNest로 돌아와 가져오세요.",
-    "請先在 WorkBuddy 用戶端登入此帳號，再回到 MeterNest 匯入。"
+  "要切换到「{0}」，请先导入该账号的登录信息。点击「确定」打开 WorkBuddy，登录后回到 MeterNest，在「检测到的本机账号」中点击「导入」。": [
+    "Click OK to open WorkBuddy and sign in as {0}, then return to MeterNest to import it.",
+    "Cliquez sur OK pour ouvrir WorkBuddy et connectez-vous à {0}, puis revenez dans MeterNest pour l’importer.",
+    "「OK」で WorkBuddy を開き、「{0}」にログインしてから、MeterNest に戻ってインポートしてください。",
+    "확인을 눌러 WorkBuddy에서 {0} 계정에 로그인한 다음 MeterNest로 돌아와 가져오세요.",
+    "要切換到「{0}」，請先匯入該帳號的登入資訊。點擊「確定」開啟 WorkBuddy，登入後回到 MeterNest，在「偵測到的本機帳號」中點擊「匯入」。"
   ],
   "切换到此账号后可立即签到。": [
     "Switch to this account to check in now.",

@@ -5,7 +5,7 @@ pub mod standalone;
 pub const MESSAGES: [(&str, &str); 7] = [
     ("AUTH_REQUIRED", "请先在 WorkBuddy 中登录一次，再刷新积分。"),
     ("AUTH_EXPIRED", "WorkBuddy 登录凭据已过期，请打开 WorkBuddy 重新登录后再查询。未自动刷新或修改登录状态。"),
-    ("UNSUPPORTED_RUNTIME", "当前 WorkBuddy 版本暂不支持退出后的积分查询。"),
+    ("UNSUPPORTED_RUNTIME", "暂时无法读取积分，请打开 WorkBuddy 确认已登录后再刷新。"),
     ("UNSUPPORTED_ACCOUNT", "暂不支持此 WorkBuddy 企业账号的独立积分查询。"),
     ("NETWORK_ERROR", "WorkBuddy 积分查询失败，请检查网络后重试。"),
     ("SESSION_CHANGED", "WorkBuddy 正在更新本机登录凭据，将自动重新查询。"),

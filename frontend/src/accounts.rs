@@ -5,9 +5,11 @@ use std::cell::{Cell, RefCell};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
 
+type Confirmation = (Box<dyn FnOnce()>, Option<El>);
+
 thread_local! {
     static BUSY: Cell<bool> = const { Cell::new(false) };
-    static CONFIRM: RefCell<Option<(&'static str, String, Option<El>)>> = const { RefCell::new(None) };
+    static CONFIRM: RefCell<Option<Confirmation>> = const { RefCell::new(None) };
     static ANCHOR: RefCell<Option<El>> = const { RefCell::new(None) };
 }
 
@@ -272,7 +274,11 @@ fn open_menu(anchor: El, account: &str) {
 fn confirm(action: &'static str, id_value: String, prompt: String) {
     let anchor = ANCHOR.with_borrow(Clone::clone);
     close_menu(false);
-    CONFIRM.replace(Some((action, id_value, anchor)));
+    show_confirmation(prompt, anchor, move || run(action, &id_value));
+}
+
+pub(crate) fn show_confirmation(prompt: String, anchor: Option<El>, accept: impl FnOnce() + 'static) {
+    CONFIRM.replace(Some((Box::new(accept), anchor)));
     text("codex-account-confirm-text", prompt);
     hidden(&id("codex-account-confirm"), false);
     focus(&id("codex-account-cancel"));
@@ -280,9 +286,9 @@ fn confirm(action: &'static str, id_value: String, prompt: String) {
 
 fn close_confirm(accept: bool) {
     hidden(&id("codex-account-confirm"), true);
-    if let Some((action, account, anchor)) = CONFIRM.take() {
+    if let Some((on_accept, anchor)) = CONFIRM.take() {
         if accept {
-            run(action, &account);
+            on_accept();
         } else if let Some(anchor) = anchor {
             focus(&anchor);
         }

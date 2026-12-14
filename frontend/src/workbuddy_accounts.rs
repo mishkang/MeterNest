@@ -6,7 +6,6 @@ thread_local! {
     static TASK: RefCell<Option<String>> = const { RefCell::new(None) };
     static SNAPSHOT: RefCell<Value> = const { RefCell::new(Value::Null) };
     static TASK_WRITES: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
-    static ACCOUNT_CONFIRM: RefCell<Option<(&'static str, String)>> = const { RefCell::new(None) };
     static MENU_ANCHOR: RefCell<Option<El>> = const { RefCell::new(None) };
 }
 
@@ -112,8 +111,6 @@ fn render_task(value: &Value) {
     );
     let mut status = if yes(&row["needsLogin"]) {
         tr!("需要重新登录")
-    } else if yes(&row["desktopOnly"]) {
-        tr!("切换到此账号后可立即签到。")
     } else {
         match str_val(&row["checkin"]["outcome"]) {
             "own-app" => tr!("请在 WorkBuddy 客户端签到"),
@@ -177,7 +174,7 @@ fn render(value: Value) {
                 &[el(
                     "span",
                     "codex-account-state codex-account-expired",
-                    tr!("需重新登录"),
+                    tr!("需要授权"),
                 )],
             );
         }
@@ -230,7 +227,8 @@ fn render(value: Value) {
             });
             more
         };
-        append(&item, &[avatar, copy, action]);
+        append(&item, &[avatar, copy]);
+        append(&item, &[action]);
         append(if pending { &detected_list } else { &list }, &[item]);
     }
     hidden(&id("workbuddy-login"), !yes(&value["authorizing"]));
@@ -277,14 +275,7 @@ fn open_menu(anchor: El, account: &str) {
         let active = yes(&row["active"]);
         let mut actions = Vec::new();
         if yes(&row["needsLogin"]) {
-            actions.push((
-                if yes(&row["browserNeedsLogin"]) {
-                    "relogin"
-                } else {
-                    "open-client"
-                },
-                "重新登录",
-            ));
+            actions.push(("relogin", "重新登录"));
         } else if !active {
             actions.push((
                 if yes(&row["desktopSaved"]) {
@@ -313,24 +304,25 @@ fn open_menu(anchor: El, account: &str) {
             click(&button, {
                 let row = row.clone();
                 move || {
+                    let anchor = MENU_ANCHOR.with_borrow(Clone::clone);
                     close_menu(false);
                     match action {
                         "task" => open_task(&row),
                         "switch-client" | "open-client" | "remove" => {
-                            ACCOUNT_CONFIRM.replace(Some((action, str_val(&row["id"]).into())));
                             let message = match action {
                                 "switch-client" => {
                                     tr!("将本机 WorkBuddy 切换到 {0}？", str_val(&row["name"]))
                                 }
                                 "remove" => tr!("从 MeterNest 移除此账号？"),
                                 _ => tr!(
-                                    "请先在 WorkBuddy 客户端登录此账号，再回到 MeterNest 导入。"
+                                    "要切换到「{0}」，请先导入该账号的登录信息。点击「确定」打开 WorkBuddy，登录后回到 MeterNest，在「检测到的本机账号」中点击「导入」。",
+                                    str_val(&row["name"])
                                 ),
                             };
-                            text("workbuddy-switch-message", message);
-                            let dialog: HtmlDialogElement =
-                                id("workbuddy-switch-confirm").unchecked_into();
-                            let _ = dialog.show_modal();
+                            let account = str_val(&row["id"]).to_owned();
+                            crate::accounts::show_confirmation(message, anchor, move || {
+                                command(action, &account, Value::Null);
+                            });
                         }
                         _ => command(action, str_val(&row["id"]), Value::Null),
                     }
@@ -400,18 +392,6 @@ pub(super) fn start() {
     attr(&menu, "id", "workbuddy-account-menu");
     hidden(&menu, true);
     append(&body(), &[menu]);
-    for (node, accept) in [
-        ("workbuddy-switch-no", false),
-        ("workbuddy-switch-yes", true),
-    ] {
-        click(&id(node), move || {
-            let dialog: HtmlDialogElement = id("workbuddy-switch-confirm").unchecked_into();
-            dialog.close();
-            if let Some((action, account)) = ACCOUNT_CONFIRM.take().filter(|_| accept) {
-                command(action, &account, Value::Null);
-            }
-        });
-    }
     click(&id("accounts-codex"), || provider(false));
     click(&id("accounts-workbuddy"), || provider(true));
     on(&query(".settings-sections"), "scroll", |_| {
