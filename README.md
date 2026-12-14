@@ -24,7 +24,7 @@ MeterNest 启动后常驻菜单栏。点击 M 图标打开额度速览，再次�
 
 ## 界面预览
 
-预览中的账号、额度、积分、公开动态和任务记录均为测试数据。
+预览中的账号、额度、积分、公开动态和任务记录均为测试数据。Codex 速览和设置窗口展示 0.9.6 的界面。
 
 ### macOS 状态栏
 
@@ -41,17 +41,17 @@ MeterNest 启动后常驻菜单栏。点击 M 图标打开额度速览，再次�
 
 ### 设置窗口
 
-| Codex 账号 | Codex 预热 |
+| 账号管理 · Codex | 账号管理 · WorkBuddy |
 | --- | --- |
-| <a href="docs/previews/codex-accounts.png"><img src="docs/previews/codex-accounts.png" width="350" alt="Codex 模拟账号列表、额度和本机账号导入入口"></a> | <a href="docs/previews/codex-automation.png"><img src="docs/previews/codex-automation.png" width="350" alt="从账号菜单打开的独立 Codex 预热设置"></a> |
+| <a href="docs/previews/codex-accounts.png"><img src="docs/previews/codex-accounts.png" width="350" alt="Codex 账号列表和额度"></a> | <a href="docs/previews/workbuddy-accounts.png"><img src="docs/previews/workbuddy-accounts.png" width="350" alt="WorkBuddy 账号列表和积分"></a> |
 
 | 显示与启动 | 刷新与网络 |
 | --- | --- |
 | <a href="docs/previews/display-startup.png"><img src="docs/previews/display-startup.png" width="350" alt="显示来源、菜单栏、登录启动和界面语言设置"></a> | <a href="docs/previews/refresh-network.png"><img src="docs/previews/refresh-network.png" width="350" alt="刷新间隔及代理设置"></a> |
 
-| 自动任务 · WorkBuddy 签到 | 关于 |
+| 自动任务 · WorkBuddy 签到 | 自动任务 · Codex 预热 |
 | --- | --- |
-| <a href="docs/previews/automation.png"><img src="docs/previews/automation.png" width="350" alt="WorkBuddy 签到通知、每日自动签到和手动签到"></a> | <a href="docs/previews/about.png"><img src="docs/previews/about.png" width="350" alt="MeterNest 关于页面与版本信息"></a> |
+| <a href="docs/previews/automation.png"><img src="docs/previews/automation.png" width="350" alt="WorkBuddy 签到通知、每日自动签到和手动签到"></a> | <a href="docs/previews/codex-automation.png"><img src="docs/previews/codex-automation.png" width="350" alt="Codex 账号预热设置"></a> |
 
 ## 额度速览
 
@@ -63,7 +63,7 @@ MeterNest 启动后常驻菜单栏。点击 M 图标打开额度速览，再次�
 
 WorkBuddy 的「有效期内」明细优先展示还有余额的积分，同组内按到期时间从近到远排序。已用完但仍在有效期内的记录排在后面，也可另查看「已过期」明细。「模型」页展示积分倍率和限时优惠。
 
-Codex 查询需要本机已安装并登录 Codex 客户端或 CLI。macOS 上的 WorkBuddy 查询沿用本机客户端的登录状态，优先通过已安装客户端的运行时查询。使用本机通信接口回退时，需要 WorkBuddy 正在运行。第三方公开动态仅供参考，不能用于判断个人账号是否已重置。
+Codex 查询需要本机已安装并登录 Codex 客户端或 CLI。WorkBuddy 默认读取本机客户端当前账号，也可在「账号管理」通过浏览器授权其他账号并分别刷新积分。使用本机通信接口回退时，需要 WorkBuddy 正在运行。第三方公开动态仅供参考，不能用于判断个人账号是否已重置。
 
 
 ## 设置
@@ -71,9 +71,10 @@ Codex 查询需要本机已安装并登录 Codex 客户端或 CLI。macOS 上的
 | 页面 | 主要选项 |
 | --- | --- |
 | 显示与启动 | Codex 和 WorkBuddy 默认都显示，至少保留一个。可独立控制 Codex 公开动态和 WorkBuddy 积分与模型明细。登录时启动和图标旁数值默认关闭。 |
-| Codex 账号 | 添加、导入和切换账号。通过「⋯ → 自动任务」分别设置预热、系统唤醒和通知。 |
 | 刷新与网络 | 默认每 1 分钟刷新 Codex 额度，每 5 分钟刷新 WorkBuddy 积分。公开动态和 WorkBuddy 模型配置均默认每 10 分钟刷新。四项间隔可独立设置。 |
-| 自动任务 | 管理 WorkBuddy 自动签到和操作通知，也可以手动签到。 |
+| 账号管理 | 在 Codex 和 WorkBuddy 页签切换。通过各账号的「⋯ → 自动任务」管理预热、签到和通知。 |
+
+WorkBuddy 速览显示本机客户端当前登录账号。可在「检测到的本机账号」中导入客户端登录，退出 WorkBuddy 后从账号右侧的「⋯ → 切换账号」切换。通过「添加账号」完成浏览器授权后，MeterNest 可独立刷新该账号的积分并执行签到。客户端会话和浏览器授权存放在 macOS 钥匙串。
 
 macOS 的「刷新与网络」默认选择代理模式，预填地址为 `http://127.0.0.1:7897`。可按本机环境选择代理或直连。设置支持 HTTP、HTTPS、SOCKS4 和 SOCKS5 地址。WorkBuddy 使用独立的连接方式，Codex 预热访问本机回环地址时始终直连。
 
@@ -82,10 +83,10 @@ macOS 的「刷新与网络」默认选择代理模式，预填地址为 `http:/
 预热、签到和系统唤醒的自动开关默认关闭。
 
 - **Codex 预热**支持手动执行、在每日指定的本机时间执行，以及在 5 小时或每周额度窗口到期时检查。手动预热会先检查所选账号的可用额度窗口，5 小时窗口空闲或到期、或周窗口到期时才发出预热请求。预热会消耗少量额度，不会增加或重置额度。
-- **WorkBuddy 签到**支持手动执行或按北京时间每日执行，签到记录按账号保存。
+- **WorkBuddy 签到**支持手动执行或按北京时间每日执行，签到开关和记录按账号保存。由服务端要求在客户端签到时，账号页会显示「请在 WorkBuddy 客户端签到」。
 - **系统唤醒**可配合 Codex 预热计划，在电脑睡眠时尝试提前约 30 秒唤醒。定时唤醒系统后等待 30 秒，再重新检查账号和额度。Mac 已醒时立即检查，屏幕熄灭时也可执行。此功能需在正式安装的应用中授权组件，关机后不执行。
 
-同一账号的额度刷新和预热检查共用查询结果。普通额度复查失败只记本机诊断，已到期的任务连续查询失败时才通知。菜单栏和额度速览显示当前登录的 Codex 账号。
+同一账号的额度刷新和预热检查共用查询结果。普通额度复查失败只记本机诊断，已到期的任务连续查询失败时才通知。菜单栏显示客户端当前登录的 Codex 账号。额度速览默认显示当前登录账号，也可通过卡片上的双向箭头查看其他已添加账号上次读取的额度与可用重置次数。打开速览或切换页签时，卡片恢复为当前登录账号。
 
 来源隐藏时，相应的自动任务会暂停。应用退出后，自动任务停止执行。
 
