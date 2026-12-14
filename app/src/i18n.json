@@ -604,13 +604,7 @@
     "기존 로그인 사용",
     "沿用本機登入"
   ],
-  "使用客户端已有的登录状态，不代替你登录，也不保存登录凭据。": [
-    "Uses existing client sessions without signing in for you or storing credentials.",
-    "Utilise les sessions existantes sans se connecter à votre place ni enregistrer vos identifiants.",
-    "クライアントの既存セッションを使用します。代理ログインや認証情報の保存は行いません。",
-    "클라이언트의 기존 세션을 사용하며 대신 로그인하거나 자격 증명을 저장하지 않습니다.",
-    "使用用戶端已有的登入狀態，不代替你登入，也不保存登入憑證。"
-  ],
+  "使用客户端已有的登录状态。添加的账号凭据在本机加密，密钥保存在 macOS 钥匙串中。": ["Uses your existing client sessions. Saved credentials are encrypted locally with a key in macOS Keychain.", "Les sessions existantes sont utilisées. Les identifiants sont chiffrés localement avec une clé du trousseau macOS.", "既存のログイン状態を使用します。認証情報はこのMacで暗号化し、鍵はmacOSキーチェーンに保存します。", "기존 로그인 세션을 사용합니다. 인증 정보는 로컬에서 암호화하고 키는 macOS 키체인에 저장합니다.", "使用用戶端已有的登入狀態。新增的帳號憑證在本機加密，密鑰保存在 macOS 鑰匙圈中。"],
   "预热会发送极小请求并消耗少量额度，不会重置或增加额度。": [
     "Warm-up sends a small request and uses a little quota. Quotas stay unchanged.",
     "Le préchauffage envoie une petite requête et utilise un peu du quota. Il ne modifie pas les limites.",
@@ -639,13 +633,7 @@
     "설정 저장",
     "保存設定"
   ],
-  "登录凭据不写入 MeterNest": [
-    "MeterNest does not store credentials",
-    "MeterNest ne conserve pas vos identifiants",
-    "MeterNestは認証情報を保存しません",
-    "MeterNest는 자격 증명을 저장하지 않습니다",
-    "登入憑證不寫入 MeterNest"
-  ],
+  "账号凭据在本机加密保存": ["Account credentials encrypted locally", "Identifiants chiffrés sur ce Mac", "認証情報はこのMacで暗号化して保存", "계정 인증 정보는 로컬에 암호화하여 저장", "帳號憑證在本機加密儲存"],
   "操作未完成，请重试": [
     "Action failed. Try again.",
     "Échec de l’opération. Réessayez.",
@@ -2732,13 +2720,7 @@
     "Codex가 작업 중입니다. 나중에 다시 전환하세요.",
     "Codex 正在執行工作，請稍後再切換帳號。"
   ],
-  "无法访问 Codex 登录凭据，请检查 macOS 钥匙串权限。": [
-    "Could not access Codex credentials. Check macOS Keychain permissions.",
-    "Identifiants Codex inaccessibles. Vérifiez les autorisations du Trousseau macOS.",
-    "Codex の認証情報にアクセスできません。macOS キーチェーンの権限を確認してください。",
-    "Codex 자격 증명에 접근할 수 없습니다. macOS 키체인 권한을 확인하세요.",
-    "無法存取 Codex 登入憑證，請檢查 macOS 鑰匙圈權限。"
-  ],
+  "无法访问登录凭据，请检查 macOS 钥匙串权限。": ["Unable to access credentials. Check macOS Keychain permissions.", "Accès aux identifiants impossible. Vérifiez les autorisations du trousseau macOS.", "認証情報にアクセスできません。macOSキーチェーンの権限を確認してください。", "인증 정보에 접근할 수 없습니다. macOS 키체인 권한을 확인하세요.", "無法存取登入憑證，請檢查 macOS 鑰匙圈權限。"],
   "当前 Codex 登录存储模式不支持账号管理。": [
     "This Codex credential storage mode does not support account management.",
     "Ce mode de stockage des identifiants Codex ne permet pas de gérer les comptes.",

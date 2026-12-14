@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 
 const CODEX_SERVICE: &str = "Codex Auth";
-const VAULT_SERVICE: &str = "MeterNest Codex Accounts";
+pub(crate) const VAULT_SERVICE: &str = "MeterNest Codex Accounts";
 const NOT_FOUND: i32 = -25300;
 
 type Item = *mut c_void;
@@ -59,7 +59,7 @@ impl Drop for KeychainItem {
 }
 
 fn keychain_error() -> AppError {
-    AppError::message("无法访问 Codex 登录凭据，请检查 macOS 钥匙串权限。")
+    AppError::message("无法访问登录凭据，请检查 macOS 钥匙串权限。")
 }
 
 fn find_item(
@@ -110,6 +110,19 @@ pub(crate) fn keychain_read(service: &str, account: &str) -> Result<Option<Strin
     Ok(find_item(service, account, true)?.map(|(_, raw)| raw))
 }
 
+pub(crate) fn add_master(value: &str) -> Result<(), AppError> {
+    let service = crate::vault::MASTER;
+    let account = crate::vault::KEY_ID;
+    let code = unsafe {
+        SecKeychainAddGenericPassword(
+            ptr::null_mut(), service.len() as u32, service.as_ptr(),
+            account.len() as u32, account.as_ptr(), value.len() as u32,
+            value.as_ptr(), ptr::null_mut(),
+        )
+    };
+    (code == 0).then_some(()).ok_or_else(keychain_error)
+}
+
 pub(crate) fn keychain_write(service: &str, account: &str, value: &str) -> Result<(), AppError> {
     let code = if let Some((item, _)) = find_item(service, account, false)? {
         unsafe {
@@ -138,19 +151,19 @@ pub(crate) fn keychain_write(service: &str, account: &str, value: &str) -> Resul
 }
 
 pub fn saved_exists(id: &str) -> Result<bool, AppError> {
-    Ok(find_item(VAULT_SERVICE, id, false)?.is_some())
+    Ok(saved_read(id)?.is_some())
 }
 
 pub fn saved_read(id: &str) -> Result<Option<String>, AppError> {
-    keychain_read(VAULT_SERVICE, id)
+    crate::vault::read(VAULT_SERVICE, id)
 }
 
 pub fn saved_write(id: &str, raw: &str) -> Result<(), AppError> {
-    keychain_write(VAULT_SERVICE, id, raw)
+    crate::vault::write(VAULT_SERVICE, id, raw)
 }
 
 pub fn saved_remove(id: &str) -> Result<(), AppError> {
-    keychain_remove(VAULT_SERVICE, id)
+    crate::vault::remove(VAULT_SERVICE, id)
 }
 
 pub(crate) fn keychain_remove(service: &str, id: &str) -> Result<(), AppError> {

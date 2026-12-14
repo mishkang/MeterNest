@@ -15,6 +15,7 @@ mod paths;
 mod prefs;
 mod store;
 mod util;
+mod vault;
 mod windows;
 mod workbuddy;
 
@@ -52,6 +53,7 @@ fn launch(app: &AppHandle, argv: Vec<String>, tray_only: bool) -> Result<()> {
             return Ok(());
         }
     };
+    vault::migrate(&store);
     desktop::install_application_menu(application_menu()?);
     let (core, receiver) = build_core(app.clone(), util::is_packaged(), store);
     let handle = core.handle.clone();

@@ -166,9 +166,15 @@ pub(crate) fn interval_of(core: &Core, provider: &str) -> i64 {
         .saturating_mul(60000)
 }
 
-pub fn snapshot(core: &Core) -> Value {
+fn display_state(core: &Core) -> Value {
     let mut state = core.monitor.state.clone();
     crate::workbuddy::accounts::apply_fallback(core, &mut state["workbuddy"]);
+    apply_startup_codex_quota(&mut state, core.monitor.startup_codex_quota.as_ref());
+    state
+}
+
+pub fn snapshot(core: &Core) -> Value {
+    let mut state = display_state(core);
     state["loading"] = state["accountLoading"].clone();
     if core.monitor.panel_created {
         state["workbuddyPreviews"] = crate::workbuddy::accounts::previews(core);
@@ -183,7 +189,6 @@ pub fn snapshot(core: &Core) -> Value {
         }
     }
 
-    apply_startup_codex_quota(&mut state, core.monitor.startup_codex_quota.as_ref());
     let now = now_ms();
     if let Some(records) = state["records"].as_array_mut() {
         for record in records {
@@ -215,9 +220,7 @@ pub fn update_tray_title(core: &mut Core) {
         return;
     }
     let prefs = core.prefs();
-    let mut state = core.monitor.state.clone();
-    crate::workbuddy::accounts::apply_fallback(core, &mut state["workbuddy"]);
-    apply_startup_codex_quota(&mut state, core.monitor.startup_codex_quota.as_ref());
+    let state = display_state(core);
     let title = tray_value_title(&state, &prefs);
 
     let _ = core.app.run_on_main_thread(move || {

@@ -66,17 +66,20 @@ pub fn request_update(core: &mut Core) {
     if !core.monitor.hover.created || !core.monitor.hover.loaded {
         return;
     }
+    let summary = super::tray_title::hover_summary(&super::display_state(core), crate::i18n::resolve(&core.prefs()));
+    send_summary(core, summary);
+}
+
+fn send_summary(core: &Core, summary: Value) {
     if let Some(window) = core.app.get_webview_window("hover") {
-        let summary = crate::monitor::tray_title::hover_summary(&core.monitor.state, crate::i18n::resolve(&core.prefs()));
         let _ = window.emit("meternest-hover-updated", &summary);
     }
 }
 
 /// Called on every publish while the tooltip is visible.
 pub fn hover_update(core: &mut Core, summary: Value) {
-    let _ = summary;
-    if core.monitor.hover.visible {
-        request_update(core);
+    if core.monitor.hover.visible && core.monitor.hover.created && core.monitor.hover.loaded {
+        send_summary(core, summary);
     }
 }
 

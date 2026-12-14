@@ -41,11 +41,12 @@ input[type=checkbox]{appearance:none;flex-shrink:0;position:relative;width:29px;
 .account-more{width:27px;padding:0;background:var(--input);border:1px solid var(--line);color:var(--muted);font-size:14px}
 .account-more[aria-expanded=true]{background:var(--tint);color:var(--accent)}
 .codex-account-row{min-height:68px;justify-content:flex-start;gap:10px;cursor:default}
-.codex-account-row .row-copy{flex:1}
+.codex-account-row .row-copy{flex:1;display:flex;flex-direction:column;gap:2px;line-height:16px}
+.codex-account-row .row-copy>small{margin:0;font-size:11px;line-height:inherit;font-variant-numeric:tabular-nums}
 .codex-account-row .row-copy strong{font-weight:500;overflow-wrap:anywhere}
 .codex-account-name{display:flex;align-items:center;flex-wrap:wrap;gap:3px 7px}
 .codex-account-icon{display:grid;place-items:center;width:31px;height:31px;flex-shrink:0;border-radius:8px;background:var(--tint);color:var(--accent);font-weight:600}
-.codex-account-state{background:var(--tint);color:var(--accent);padding:2px 5px;font-size:10px;border-radius:4px;white-space:nowrap}
+.codex-account-state{line-height:12px;background:var(--tint);color:var(--accent);padding:2px 5px;font-size:10px;border-radius:4px;white-space:nowrap}
 .codex-account-expired{background:#fbefdc;color:#855600}
 .codex-account-empty{padding:12px 15px}
 .codex-account-menu{position:fixed;z-index:20;min-width:136px;display:grid;gap:2px;padding:4px;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 5px 15px #1a31552a}
@@ -60,9 +61,8 @@ input[type=checkbox]{appearance:none;flex-shrink:0;position:relative;width:29px;
 #codex-account-confirm-text{font-size:12px;font-weight:500}
 #codex-account-accept{color:var(--card);background:var(--accent);font-weight:500}
 
-.codex-account-meta,.codex-account-quota,.codex-account-quota-line{display:flex;align-items:center;flex-wrap:wrap;gap:3px 9px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
-.codex-account-meta{margin-top:3px}
-.codex-account-quota{margin-top:6px}
+.codex-account-meta,.codex-account-quota,.codex-account-quota-line{display:flex;align-items:center;flex-wrap:wrap;gap:2px 9px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.codex-account-quota:empty{display:none}
 .codex-account-quota-windows{display:flex;align-items:center;gap:6px 14px;width:100%;flex-wrap:wrap}
 .codex-account-quota-line{flex-wrap:nowrap;white-space:nowrap;gap:7px}
 .codex-account-quota-track{width:44px;height:4px;border-radius:4px;background:var(--tint);overflow:hidden}

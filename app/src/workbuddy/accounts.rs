@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashSet};
 use tokio::sync::watch;
 
 const CATALOG: &str = "workBuddyAccounts";
-const SERVICE: &str = "MeterNest WorkBuddy Accounts";
+pub(crate) const SERVICE: &str = "MeterNest WorkBuddy Accounts";
 
 #[derive(Default)]
 pub(crate) struct State {
@@ -44,7 +44,7 @@ struct Account {
 
 pub(super) async fn read_session(id: String) -> Result<Session, AppError> {
     tokio::task::spawn_blocking(move || {
-        let raw = crate::codex_accounts::storage::keychain_read(SERVICE, &id)?
+        let raw = crate::vault::read(SERVICE, &id)?
             .ok_or_else(|| super::failure("AUTH_EXPIRED"))?;
         serde_json::from_str(&raw).map_err(|_| super::failure("AUTH_EXPIRED"))
     })
@@ -55,7 +55,7 @@ pub(super) async fn read_session(id: String) -> Result<Session, AppError> {
 pub(super) async fn save_session(id: String, session: &Session) -> Result<(), AppError> {
     let raw = serde_json::to_string(session).map_err(serialization_error)?;
     tokio::task::spawn_blocking(move || {
-        crate::codex_accounts::storage::keychain_write(SERVICE, &id, &raw)
+        crate::vault::write(SERVICE, &id, &raw)
     })
     .await
     .map_err(|_| super::failure("NETWORK_ERROR"))?
@@ -439,7 +439,7 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
                 let key = id.clone();
                 let result = tokio::task::spawn_blocking(move || {
                     super::desktop_accounts::forget(&key)?;
-                    crate::codex_accounts::storage::keychain_remove(SERVICE, &key)
+                    crate::vault::remove(SERVICE, &key)
                 })
                 .await
                 .map_err(|_| super::failure("NETWORK_ERROR"))

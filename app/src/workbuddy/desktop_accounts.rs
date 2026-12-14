@@ -1,10 +1,10 @@
 use crate::automations::codex_client::read_owned;
-use crate::codex_accounts::storage::{keychain_read, keychain_write, write_private};
+use crate::codex_accounts::storage::write_private;
 use crate::error::AppError;
 use serde_json::Value;
 use std::path::PathBuf;
 
-const SERVICE: &str = "MeterNest WorkBuddy Desktop Accounts";
+pub(crate) const SERVICE: &str = "MeterNest WorkBuddy Desktop Accounts";
 
 fn path() -> Result<PathBuf, AppError> {
     super::standalone::shared_dir()
@@ -45,11 +45,11 @@ pub(super) fn archive(id: &str) -> Result<(), AppError> {
     if active != id {
         return Err(super::failure("SESSION_CHANGED"));
     }
-    keychain_write(SERVICE, id, &raw)
+    crate::vault::write(SERVICE, id, &raw)
 }
 
 pub(super) fn forget(id: &str) -> Result<(), AppError> {
-    crate::codex_accounts::storage::keychain_remove(SERVICE, id)
+    crate::vault::remove(SERVICE, id)
 }
 
 fn require_closed() -> Result<(), AppError> {
@@ -73,11 +73,11 @@ pub(super) async fn switch(app: crate::desktop::AppHandle, id: &str) -> Result<(
     if previous_id == id {
         return Ok(());
     }
-    let target = keychain_read(SERVICE, id)?.ok_or_else(|| super::failure("AUTH_REQUIRED"))?;
+    let target = crate::vault::read(SERVICE, id)?.ok_or_else(|| super::failure("AUTH_REQUIRED"))?;
     if id_of(&target).as_deref() != Some(id) {
         return Err(super::failure("AUTH_REQUIRED"));
     }
-    keychain_write(SERVICE, &previous_id, &original)?;
+    crate::vault::write(SERVICE, &previous_id, &original)?;
     require_closed()?;
     if current()?.1 != original {
         return Err(super::failure("SESSION_CHANGED"));
