@@ -173,9 +173,10 @@ fn main() -> Result<()> {
             build_ui()?;
             execute(cargo().args(["run", "--locked", "-p", "meternest"]))
         }
-        ["mac"] => build_mac(false),
+        ["mac"] => build_mac(true),
+        ["mac", "--no-bump"] => build_mac(false),
         ["mac", "--bump"] => build_mac(true),
-        _ => Err("Usage: cargo run -p xtask -- <ui|prepare|dev|mac [--bump]>".into()),
+        _ => Err("Usage: cargo run -p xtask -- <ui|prepare|dev|mac [--bump|--no-bump]>".into()),
     }
 }
 

@@ -122,12 +122,12 @@ cargo test --locked
 | 命令 | 用途 |
 | --- | --- |
 | `cargo run --locked -p xtask -- dev` | 构建界面资源并启动开发应用。 |
-| `cargo run --locked -p xtask -- mac` | 沿用版本构建 macOS ARM64 DMG。 |
-| `cargo run --locked -p xtask -- mac --bump` | 按十进制递增版本并构建 macOS ARM64 DMG。 |
+| `cargo run --locked -p xtask -- mac` | 递增版本并构建 macOS ARM64 DMG。 |
+| `cargo run --locked -p xtask -- mac --no-bump` | 保持当前版本并构建 macOS ARM64 DMG。 |
 
 `xtask` 先生成 WASM 界面资源，再构建 Rust 主程序。macOS 构建同时编译唤醒组件。可使用 `METERNEST_WASM_BINDGEN` 指定 wasm-bindgen 路径。
 
-DMG 保留 660 × 400 的 Finder 安装布局和 100 px 图标，挂载过程中保持 Finder 安装窗口关闭。macOS 应用沿用 ad-hoc 签名。构建结果写入 `release/`。仅使用 `--bump` 打包时递增版本。
+DMG 保留 660 × 400 的 Finder 安装布局和 100 px 图标，挂载过程中保持 Finder 安装窗口关闭。macOS 应用沿用 ad-hoc 签名。构建结果写入 `release/`。默认打包时递增版本，使用 `--no-bump` 保持当前版本。
 
 ### 实现目录
 
