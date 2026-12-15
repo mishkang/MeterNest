@@ -113,7 +113,7 @@ pub fn ensure_settings_window(core: &mut Core) {
         View::Settings,
         title,
         crate::i18n::initialization_script(core),
-        700.0,
+        720.0,
         700.0,
     ) {
         Ok(window) => {

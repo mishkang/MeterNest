@@ -220,6 +220,7 @@ unsafe fn is_tray_click(event: *mut AnyObject, mtm: MainThreadMarker) -> bool {
 pub fn fit_settings(window: &WebviewWindow, content_height: f64) -> crate::desktop::Result<()> {
     use objc2_app_kit::{NSScreen, NSWindow};
 
+    const EXTRA_SETTINGS_HEIGHT: f64 = 50.0;
     let restore_position = window.has_saved_settings_position()?;
     window.with_native_view(move |owner, _| {
         let Some(window) = (unsafe { owner.cast::<NSWindow>().as_ref() }) else {
@@ -233,7 +234,7 @@ pub fn fit_settings(window: &WebviewWindow, content_height: f64) -> crate::deskt
         let frame = window.frame();
         let content = window.contentRectForFrameRect(frame);
         let decoration = (frame.size.height - content.size.height).max(0.0);
-        let height = (content_height + decoration).min(visible.size.height);
+        let height = (content_height + decoration + EXTRA_SETTINGS_HEIGHT).min(visible.size.height);
         let (x, y) = if restore_position {
             let x = frame.origin.x
                 .min(visible.origin.x + visible.size.width - frame.size.width)

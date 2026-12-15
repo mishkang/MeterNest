@@ -50,9 +50,13 @@ fn config_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(".workbuddy"))
 }
 
+pub(super) fn snapshot_path() -> PathBuf {
+    config_dir().join("storage/skeleton/account-snapshot.json")
+}
+
 fn cached_identity() -> String {
     let mut identity = String::new();
-    if let Ok(body) = std::fs::read_to_string(config_dir().join("storage/skeleton/account-snapshot.json")) {
+    if let Ok(body) = std::fs::read_to_string(snapshot_path()) {
         if body.len() < 65536 {
             if let Ok(value) = serde_json::from_str::<Value>(&body) {
                 identity = value

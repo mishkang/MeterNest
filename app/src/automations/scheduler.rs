@@ -269,7 +269,11 @@ fn config(core: &Core) -> Value {
 }
 
 fn scheduler_enabled(core: &Core, provider: &str) -> bool {
-    if provider == "codex" && core.codex_switching || provider == "workbuddy" && core.workbuddy_accounts.switching {
+    if provider == "codex" && core.codex_switching
+        || provider == "workbuddy"
+            && (core.workbuddy_accounts.switching
+                || crate::workbuddy::desktop_accounts::status().1)
+    {
         return false;
     }
     crate::prefs::normalize_enabled_providers(core.scheduler.preferences.get("enabledProviders").cloned().unwrap_or_default())

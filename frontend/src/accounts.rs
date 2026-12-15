@@ -145,8 +145,9 @@ fn render_quota(container: &El, quota: &Value) {
     if windows_row.has_child_nodes() {
         append(container, &[windows_row]);
     }
+    let details = el("div", "codex-account-quota-details", "");
     if let Some(count) = quota["resetCredits"].as_i64() {
-        append(container, &[el("span", "", tr!("可用重置次数：{0}", count))]);
+        append(&details, &[el("span", "", tr!("可用重置次数：{0}", count))]);
     }
     let now = js_sys::Date::now();
     let next_recovery = windows.iter()
@@ -159,13 +160,17 @@ fn render_quota(container: &El, quota: &Value) {
             ("month", "2-digit"), ("day", "2-digit"), ("hour", "2-digit"),
             ("minute", "2-digit"), ("second", "2-digit"), ("hourCycle", "h23"),
         ]);
-        append(container, &[el("span", "", tr!("额度恢复：{0}", date))]);
+        append(&details, &[el("span", "", tr!("额度恢复：{0}", date))]);
     }
     if let Some(sampled) = quota["sampledAt"].as_f64().filter(|_| !windows.is_empty() || quota["resetCredits"].is_number()) {
         if get_attr(container, "data-active") != "true" || yes(&quota["cached"]) {
             let date = crate::i18n::date_format(sampled, &[("month", "numeric"), ("day", "numeric"), ("hour", "2-digit"), ("minute", "2-digit")]);
-            append(container, &[el("span", "", tr!("上次读取：{0}", date))]);
+            append(&details, &[el("span", "", tr!("上次读取：{0}", date))]);
         }
+    }
+    if details.has_child_nodes() {
+        attr(&details, "title", details.text_content().unwrap_or_default());
+        append(container, &[details]);
     }
     hidden(container, !container.has_child_nodes());
 }
@@ -233,8 +238,12 @@ fn render(state: &Value) {
         } else if accounts.is_empty() {
             append(&section, &[el("p", "codex-account-empty", tr!("尚未添加 Codex 账号"))]);
         }
-        for account in accounts {
-            append(&section, &[row(account, pending)]);
+        for account in crate::account_order::sorted(&section, accounts) {
+            let item = row(account, pending);
+            if !pending {
+                crate::account_order::attach(&section, &item, str_val(&account["id"]));
+            }
+            append(&section, &[item]);
         }
     }
 }

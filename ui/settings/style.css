@@ -93,3 +93,15 @@ section[aria-labelledby="sources-label"] {
 .workbuddy-login-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 #workbuddy-task-settings .group-heading,#automation-settings .group-heading{margin-top:12px}
 
+
+.account-drag-handle{flex:none;width:14px;padding:0;border:0;background:transparent;color:var(--muted);font-size:15px;line-height:24px;cursor:grab}
+.account-drag-handle:active{cursor:grabbing}
+.account-drag-handle{touch-action:none}
+.account-drag-placeholder{opacity:.28}
+.account-drag-preview{position:fixed;z-index:1000;pointer-events:none;box-sizing:border-box;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 22px rgba(24,38,58,.2);opacity:.96}
+
+.codex-account-row[data-sort-account]{box-sizing:border-box;height:90px;padding-block:8px}
+.codex-account-row .row-copy{min-width:0}
+.codex-account-quota-details{display:flex;align-items:center;gap:5px;min-width:0;max-width:100%;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.codex-account-quota-details>span{flex-shrink:0}
+#saved-workbuddy-accounts .codex-account-quota-details>span:last-child{flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis}

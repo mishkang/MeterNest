@@ -146,8 +146,8 @@ fn render(value: Value) {
             )],
         );
     }
-    for (row, pending) in seq(&value["accounts"])
-        .iter()
+    for (row, pending) in crate::account_order::sorted(&list, seq(&value["accounts"]))
+        .into_iter()
         .map(|row| (row, false))
         .chain(detected.as_object().map(|_| (detected, true)))
     {
@@ -167,6 +167,9 @@ fn render(value: Value) {
                 &title,
                 &[el("span", "codex-account-state", tr!("当前登录"))],
             );
+        }
+        if yes(&row["desktopNeedsLogin"]) {
+            append(&title, &[el("span", "codex-account-state codex-account-expired", tr!("需重新登录"))]);
         }
         if yes(&row["needsLogin"]) {
             append(
@@ -194,19 +197,23 @@ fn render(value: Value) {
         } else {
             append(&copy, &[el("small", "", tr!("尚未读取"))]);
         }
+        let details = el("div", "codex-account-quota-details", "");
         let at = row["at"].as_i64().unwrap_or(0);
         if at > 0 {
-            append(
-                &copy,
-                &[el(
-                    "small",
-                    "",
-                    tr!("上次读取：{0}", i18n::date_format(at as f64, &SHORT_DATE)),
-                )],
-            );
+            append(&details, &[el(
+                "span",
+                "",
+                tr!("上次读取：{0}", i18n::date_format(at as f64, &SHORT_DATE)),
+            )]);
         }
         if let Some(message) = row["error"].as_str().filter(|value| !value.is_empty()) {
-            append(&copy, &[el("small", "", i18n::message(message))]);
+            let message = i18n::message(message);
+            let error = el("span", "", &message);
+            attr(&error, "title", message);
+            append(&details, &[error]);
+        }
+        if details.has_child_nodes() {
+            append(&copy, &[details]);
         }
         let action = if pending {
             let import = el("button", "account-action", tr!("导入"));
@@ -229,10 +236,13 @@ fn render(value: Value) {
         };
         append(&item, &[avatar, copy]);
         append(&item, &[action]);
+        if !pending {
+            crate::account_order::attach(&list, &item, account);
+        }
         append(if pending { &detected_list } else { &list }, &[item]);
     }
-    hidden(&id("workbuddy-login"), !yes(&value["authorizing"]));
-    disabled(&id("add-workbuddy-account"), yes(&value["authorizing"]));
+    hidden(&id("workbuddy-login"), !yes(&value["authorizing"]) || yes(&value["switching"]));
+    disabled(&id("add-workbuddy-account"), yes(&value["authorizing"]) || yes(&value["switching"]));
     disabled(&id("workbuddy-login-cancel"), yes(&value["saving"]));
     let url = str_val(&value["url"]);
     set_value(&id("workbuddy-login-url"), url);
@@ -240,8 +250,15 @@ fn render(value: Value) {
     for field in ["workbuddy-login-reopen", "workbuddy-login-copy"] {
         disabled(&id(field), url.is_empty());
     }
-    if let Some(message) = value["message"].as_str() {
-        text("workbuddy-account-message", i18n::message(message));
+    if yes(&value["switching"]) {
+        text("workbuddy-account-message", tr!("正在切换账号…"));
+    } else if yes(&value["desktopConflict"])
+        && !seq(&value["accounts"]).iter().any(|row| yes(&row["active"]))
+        && str_val(&value["message"]).is_empty()
+    {
+        text("workbuddy-account-message", tr!("尚未确认客户端账号。请打开 WorkBuddy，若仍是原账号，请点击左下角头像切换账号。"));
+    } else {
+        text("workbuddy-account-message", i18n::message(str_val(&value["message"])));
     }
     render_task(&value);
     SNAPSHOT.replace(value);
@@ -273,21 +290,20 @@ fn open_menu(anchor: El, account: &str) {
         let menu = id("workbuddy-account-menu");
         clear(&menu);
         let active = yes(&row["active"]);
+        let conflict = yes(&state["desktopConflict"]);
         let mut actions = Vec::new();
+        if yes(&row["desktopNeedsLogin"]) {
+            actions.push(("relogin-client", "重新登录"));
+        } else if !active && !conflict && yes(&row["desktopSaved"]) {
+            actions.push(("switch-client", "切换账号"));
+        } else if !active && !yes(&row["needsLogin"]) {
+            actions.push(("open-client", "切换账号"));
+        }
         if yes(&row["needsLogin"]) {
-            actions.push(("relogin", "重新登录"));
-        } else if !active {
-            actions.push((
-                if yes(&row["desktopSaved"]) {
-                    "switch-client"
-                } else {
-                    "open-client"
-                },
-                "切换账号",
-            ));
+            actions.push(("relogin", "重新授权积分"));
         }
         actions.push(("task", "自动任务"));
-        if !active {
+        if !active && !conflict {
             actions.push(("remove", "移除账号"));
         }
         for (action, label) in actions {
@@ -308,12 +324,14 @@ fn open_menu(anchor: El, account: &str) {
                     close_menu(false);
                     match action {
                         "task" => open_task(&row),
-                        "switch-client" | "open-client" | "remove" => {
+                        "switch-client" | "open-client" | "relogin-client" | "remove" => {
                             let message = match action {
                                 "switch-client" => {
-                                    tr!("将本机 WorkBuddy 切换到 {0}？", str_val(&row["name"]))
+                                    tr!("将本机 WorkBuddy 切换到所选账号？")
                                 }
                                 "remove" => tr!("从 MeterNest 移除此账号？"),
+                                "relogin-client" => tr!("请在 WorkBuddy 中登录「{0}」。登录成功后，MeterNest 会自动更新登录备份。", str_val(&row["name"])),
+                                "open-client" if conflict => tr!("打开 WorkBuddy 后，点击左下角头像 → 切换账号，选择「{0}」。", str_val(&row["name"])),
                                 _ => tr!(
                                     "要切换到「{0}」，请先导入该账号的登录信息。点击「确定」打开 WorkBuddy，登录后回到 MeterNest，在「检测到的本机账号」中点击「导入」。",
                                     str_val(&row["name"])
@@ -321,7 +339,7 @@ fn open_menu(anchor: El, account: &str) {
                             };
                             let account = str_val(&row["id"]).to_owned();
                             crate::accounts::show_confirmation(message, anchor, move || {
-                                command(action, &account, Value::Null);
+                                command(if action == "relogin-client" { "open-client" } else { action }, &account, Value::Null);
                             });
                         }
                         _ => command(action, str_val(&row["id"]), Value::Null),
@@ -398,6 +416,11 @@ pub(super) fn start() {
         close_menu(false)
     });
     on(&window(), "resize", |_| close_menu(false));
+    on(&window(), "focus", |_| {
+        if SELECTED.get() {
+            command("list", "", Value::Null);
+        }
+    });
     for (node, action) in [
         ("add-workbuddy-account", "add"),
         ("workbuddy-login-reopen", "reopen"),

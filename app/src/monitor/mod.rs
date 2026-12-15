@@ -488,6 +488,7 @@ pub fn refresh_workbuddy(core: &mut Core, force: bool) -> Value {
     if !force && due.map(|at| now_ms() < at).unwrap_or(false) {
         return snapshot(core);
     }
+    crate::workbuddy::accounts::sync_desktop_archive(core);
     let epoch = epoch_of(core, "workbuddy");
     let desktop_id = crate::workbuddy::accounts::desktop_id();
     if crate::workbuddy::accounts::refresh_authorized(core, desktop_id.as_deref(), force) {

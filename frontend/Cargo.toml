@@ -21,5 +21,5 @@ features = [
     "Window", "Document", "Element", "HtmlElement", "HtmlInputElement", "HtmlButtonElement",
     "Node", "NodeList", "HtmlCollection", "Event", "EventTarget", "KeyboardEvent",
     "FocusEvent", "FocusOptions", "HtmlDialogElement", "DomRect", "CssStyleDeclaration", "DomTokenList",
-    "ResizeObserver", "HtmlImageElement", "TreeWalker", "Text", "Navigator", "console",
+    "PointerEvent", "Storage", "ResizeObserver", "HtmlImageElement", "TreeWalker", "Text", "Navigator", "console",
 ]

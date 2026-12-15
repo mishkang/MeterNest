@@ -1,3 +1,4 @@
+mod account_order;
 mod accounts;
 mod dom;
 mod i18n;
@@ -18,7 +19,10 @@ pub fn start() {
         .as_deref()
     {
         Some("panel") => panel::start(),
-        Some("settings") => settings::start(),
+        Some("settings") => {
+            account_order::start();
+            settings::start();
+        }
         Some("hover") => {
             listen("meternest-locale", i18n::set);
             listen("meternest-hover-updated", |value| {

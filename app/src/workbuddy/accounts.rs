@@ -14,6 +14,7 @@ pub(crate) const SERVICE: &str = "MeterNest WorkBuddy Accounts";
 pub(crate) struct State {
     busy: HashSet<String>,
     pub(crate) switching: bool,
+    archived_desktop_stamp: Option<String>,
     login: Option<Login>,
     next: BTreeMap<String, i64>,
 }
@@ -37,6 +38,8 @@ struct Account {
     needs_login: bool,
     browser_authorized: bool,
     desktop_saved: bool,
+    // Recheck legacy flags that were based on access expiry alone.
+    #[serde(rename = "desktop_session_lapsed")]
     desktop_lapsed: bool,
     day: String,
     checkin: Value,
@@ -70,6 +73,35 @@ fn catalog(core: &Core) -> BTreeMap<String, Account> {
 }
 
 pub(crate) use super::desktop_accounts::active as desktop_id;
+
+pub(crate) fn sync_desktop_archive(core: &mut Core) {
+    if core.workbuddy_accounts.switching {
+        return;
+    }
+    let Some(stamp) = super::standalone::identity_stamp() else { return };
+    if core.workbuddy_accounts.archived_desktop_stamp.as_ref() == Some(&stamp) {
+        return;
+    }
+    let Some(id) = desktop_id() else { return };
+    if core.workbuddy_accounts.busy.contains(&id) {
+        return;
+    }
+    let mut rows = catalog(core);
+    let Some(row) = rows.get_mut(&id).filter(|row| row.desktop_saved) else { return };
+    match super::desktop_accounts::update_archive(&id, &stamp) {
+        Ok(updated) => {
+            if updated {
+                row.desktop_lapsed = false;
+                if core.store.set(CATALOG, json!(rows)).is_err() {
+                    return;
+                }
+                emit(core, "");
+            }
+            core.workbuddy_accounts.archived_desktop_stamp = Some(stamp);
+        }
+        Err(_) => {}
+    }
+}
 
 pub(crate) fn browser_owns_desktop(core: &Core) -> bool {
     let rows = catalog(core);
@@ -115,8 +147,7 @@ fn independent(data: &Value) -> bool {
 }
 
 pub(crate) fn apply_fallback(core: &Core, data: &mut Value) {
-    if !independent(data)
-        || core.workbuddy_accounts.switching {
+    if core.workbuddy_accounts.switching || !independent(data) {
         return;
     }
     let Some(id) = desktop_id() else { return };
@@ -163,11 +194,11 @@ pub(crate) fn previews(core: &Core) -> Value {
 }
 
 pub(crate) fn snapshot(core: &Core) -> Value {
-    let desktop = desktop_id();
+    let (configured, conflict) = super::desktop_accounts::login_state();
+    let desktop = configured.as_ref().filter(|_| !conflict);
     let accounts = catalog(core);
     let today = beijing_day(now_ms());
     let detected = desktop
-        .as_ref()
         .filter(|id| {
             !accounts
                 .get(*id)
@@ -180,18 +211,18 @@ pub(crate) fn snapshot(core: &Core) -> Value {
                 "busy":core.workbuddy_accounts.busy.contains(id)})
         });
     let rows: Vec<_> = accounts.into_iter().map(|(id, row)| {
-        let active = desktop.as_ref() == Some(&id);
-        let balance = if active && !row.browser_authorized && core.monitor.state["workbuddy"]["account"]["status"] == "ready" {
+        let active = desktop == Some(&id);
+        let balance = if desktop == Some(&id) && !row.browser_authorized && core.monitor.state["workbuddy"]["account"]["status"] == "ready" {
             &core.monitor.state["workbuddy"]["account"]
         } else { &row.balance };
         json!({"id":id,"name":row.name,"active":active,
             "balance":balance["balance"],"plan":balance["plan"],"at":row.at,"error":row.error,
-            "needsLogin":!can_query(&row),
-            "notify":row.notify,"daily":row.daily,"desktopSaved":row.desktop_saved && !row.desktop_lapsed,
+            "needsLogin":!can_query(&row),"desktopNeedsLogin":row.desktop_lapsed,
+            "notify":row.notify,"daily":row.daily,"desktopSaved":row.desktop_saved,
             "desktopOnly":!row.browser_authorized,"busy":core.workbuddy_accounts.busy.contains(&id),
             "checkin":if row.day==today {row.checkin} else {Value::Null}})
     }).collect();
-    json!({"accounts":rows,"detected":detected,"authorizing":core.workbuddy_accounts.login.is_some(),
+    json!({"desktopConflict":conflict,"switching":core.workbuddy_accounts.switching,"accounts":rows,"detected":detected,"authorizing":core.workbuddy_accounts.login.is_some(),
         "url":core.workbuddy_accounts.login.as_ref().and_then(|login| login.url.as_deref()),
         "saving":core.workbuddy_accounts.login.as_ref().is_some_and(|login| login.saving)})
 }
@@ -225,6 +256,9 @@ fn login_failed(core: &mut Core, error: AppError) {
 
 pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> {
     let id = args["id"].as_str().unwrap_or("");
+    if matches!(args["action"].as_str(), Some("list" | "switch-client")) {
+        sync_desktop_archive(core);
+    }
     let mut accounts = catalog(core);
     let row_exists = accounts.contains_key(id);
     match args["action"].as_str() {
@@ -358,6 +392,9 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
                     match result {
                         Ok(()) => {
                             let mut rows = catalog(core);
+                            if let Some(row) = rows.get_mut(&id) {
+                                row.desktop_lapsed = false;
+                            }
                             let mut prefs = core.prefs();
                             if let Some(previous) = previous.filter(|old| old != &id) {
                                 let row = rows.entry(previous).or_default();
@@ -389,7 +426,7 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
                             emit(
                                 core,
                                 saved.err().as_ref().map_or(
-                                    "客户端账号已切换，可以打开 WorkBuddy。",
+                                    "账号已切换，可以打开 WorkBuddy。",
                                     |err| &err.message,
                                 ),
                             );
@@ -422,7 +459,9 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
             }
         }
         Some("remove") if row_exists => {
-            if desktop_id().as_deref() == Some(id) {
+            let (desktop, conflict) = super::desktop_accounts::status();
+            if conflict { return Err(AppError::message("请先在 WorkBuddy 中确认当前账号。")); }
+            if desktop.as_deref() == Some(id) {
                 return Err(AppError::message(
                     "请先切换到其他账号，再移除当前登录账号。",
                 ));

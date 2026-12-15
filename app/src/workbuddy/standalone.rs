@@ -32,13 +32,77 @@ pub async fn find_runtime() -> Option<(PathBuf, PathBuf)> {
     None
 }
 
-pub fn shared_dir() -> Option<PathBuf> {
+const AUTH_FILE: &str = "auth/workbuddy-desktop.info";
+
+pub(super) fn shared_dir() -> Option<PathBuf> {
+    let config = config_dir();
+    if uses_config_auth(&config) {
+        return Some(config);
+    }
     dirs::home_dir().map(|home| home.join("Library/Application Support/CodeBuddyExtension/Data/Public"))
+}
+
+fn uses_config_auth(config: &std::path::Path) -> bool {
+    let file = config.join(AUTH_FILE);
+    // WorkBuddy falls back to the legacy path only before the new store has
+    // any state. A logout or migration marker also takes precedence.
+    [
+        file.with_extension("info.logged-out"),
+        file.with_extension("info.migrated"),
+        file,
+    ]
+    .iter()
+    .any(|path| match std::fs::symlink_metadata(path) {
+        Ok(_) => true,
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    })
+}
+
+#[cfg(test)]
+mod auth_location_tests {
+    use super::*;
+
+    #[test]
+    fn new_store_state_takes_precedence_over_legacy_login() {
+        let root = std::env::temp_dir().join(format!(
+            "meternest-workbuddy-path-{}-{}",
+            std::process::id(),
+            crate::util::now_ms(),
+        ));
+        let config = root.join("config");
+        let legacy = root.join("legacy").join(AUTH_FILE);
+        let current = config.join(AUTH_FILE);
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(current.parent().unwrap()).unwrap();
+        std::fs::write(&legacy, b"fixture").unwrap();
+
+        let result = std::panic::catch_unwind(|| {
+            assert!(!uses_config_auth(&config));
+            for path in [
+                current.clone(),
+                current.with_extension("info.migrated"),
+                current.with_extension("info.logged-out"),
+            ] {
+                std::fs::write(&path, b"fixture").unwrap();
+                assert!(uses_config_auth(&config), "{}", path.display());
+                std::fs::remove_file(path).unwrap();
+            }
+            assert!(legacy.is_file());
+        });
+        std::fs::remove_dir_all(root).unwrap();
+        if let Err(error) = result {
+            std::panic::resume_unwind(error);
+        }
+    }
+}
+
+pub(super) fn auth_path() -> Option<PathBuf> {
+    shared_dir().map(|dir| dir.join(AUTH_FILE))
 }
 
 pub fn identity_stamp() -> Option<String> {
     use std::os::unix::fs::MetadataExt;
-    let file = shared_dir()?.join("auth/workbuddy-desktop.info");
+    let file = auth_path()?;
     if std::fs::exists(file.with_extension("info.logged-out")).ok()? {
         return None;
     }
