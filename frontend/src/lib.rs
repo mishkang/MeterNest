@@ -18,7 +18,9 @@ pub fn start() {
         .and_then(|body| body.get_attribute("data-view"))
         .as_deref()
     {
-        Some("panel") => panel::start(),
+        Some("panel") => {
+            panel::start();
+        }
         Some("settings") => {
             account_order::start();
             settings::start();
@@ -44,5 +46,19 @@ pub fn start() {
             send("meternest_hover_ready", json!({}));
         }
         _ => {}
+    }
+}
+
+fn apply_theme(value: &serde_json::Value) {
+    let theme = value.as_str().unwrap_or("pine");
+    if let Some(root) = document().document_element() {
+        let _ = root.set_attribute("data-theme", theme);
+    }
+    for button in all("[data-theme-choice]") {
+        let selected = button.get_attribute("data-theme-choice").as_deref() == Some(theme);
+        flag(&button, "aria-pressed", selected);
+        if selected {
+            text("current-theme", button.get_attribute("title").unwrap_or_default());
+        }
     }
 }

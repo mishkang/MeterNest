@@ -10,6 +10,8 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Child;
 use tokio::sync::watch;
 
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
 pub struct Profile(pub PathBuf);
 
 impl Profile {
@@ -30,6 +32,14 @@ impl Drop for Profile {
 
 fn login_error() -> AppError {
     AppError::message("Codex 登录未完成，请重试。")
+}
+
+fn timeout_error(browser_opened: bool) -> AppError {
+    if browser_opened {
+        AppError::new("CODEX_LOGIN_TIMEOUT", "Codex 登录已超时。请关闭旧授权页，在 MeterNest 中重新发起登录。")
+    } else {
+        login_error()
+    }
 }
 
 fn browser_url(value: &Value) -> Option<url::Url> {
@@ -66,7 +76,7 @@ async fn wait_for_login(
     tokio::select! {
         biased;
         _ = cancel.wait_for(|value| *value) => Err(AppError::new("CODEX_LOGIN_CANCELLED", "已取消 Codex 登录。")),
-        result = tokio::time::timeout(Duration::from_secs(300), login) => result.map_err(|_| login_error())?,
+        result = login => result,
     }
 }
 
@@ -81,9 +91,9 @@ async fn login_session(child: &mut Child) -> Result<(), AppError> {
     })).await.map_err(|_| login_error())?;
     let mut login_id = None;
     let mut initialized = false;
-    while let Some(line) = tokio::time::timeout(
-        Duration::from_secs(if initialized { 300 } else { 12 }), lines.next_line()
-    ).await.map_err(|_| login_error())?.map_err(|_| login_error())? {
+    let mut deadline = tokio::time::Instant::now() + Duration::from_secs(12);
+    while let Some(line) = tokio::time::timeout_at(deadline, lines.next_line())
+        .await.map_err(|_| timeout_error(login_id.is_some()))?.map_err(|_| login_error())? {
         let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
         match message["id"].as_i64() {
             Some(1) if !initialized => {
@@ -95,6 +105,7 @@ async fn login_session(child: &mut Child) -> Result<(), AppError> {
                     "id":2,"method":"account/login/start","params":{"type":"chatgpt"}
                 })).await.map_err(|_| login_error())?;
                 initialized = true;
+                deadline = tokio::time::Instant::now() + Duration::from_secs(30);
             }
             Some(2) if login_id.is_none() => {
                 let result = &message["result"];
@@ -103,6 +114,7 @@ async fn login_session(child: &mut Child) -> Result<(), AppError> {
                 if !crate::macos::open_url(url.as_str()) {
                     return Err(login_error());
                 }
+                deadline = tokio::time::Instant::now() + LOGIN_TIMEOUT;
                 login_id = Some(id.to_owned());
             }
             None if login_id.is_some() && message["method"] == "account/login/completed"
@@ -119,6 +131,13 @@ async fn login_session(child: &mut Child) -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_timeout_is_distinct_from_startup_failure() {
+        assert!(LOGIN_TIMEOUT > Duration::from_secs(300));
+        assert_eq!(timeout_error(true).code, "CODEX_LOGIN_TIMEOUT");
+        assert_ne!(timeout_error(false).code, "CODEX_LOGIN_TIMEOUT");
+    }
 
     #[tokio::test]
     async fn requested_cancellation_wins_before_login_can_be_saved() {

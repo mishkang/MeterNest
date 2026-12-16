@@ -161,6 +161,7 @@ fn render(value: Value) {
         );
         let copy = el("div", "row-copy", "");
         let title = el("div", "codex-account-name", "");
+        attr(&title, "title", name);
         append(&title, &[el("strong", "", name)]);
         if yes(&row["active"]) {
             append(
@@ -181,19 +182,45 @@ fn render(value: Value) {
                 )],
             );
         }
-        append(&copy, &[title]);
-        if row["plan"].is_string() {
-            append(&copy, &[el("small", "", str_val(&row["plan"]))]);
+        let plan = str_val(&row["plan"]);
+        if !plan.is_empty() {
+            append(&title, &[el("span", "codex-account-meta", plan)]);
         }
+        append(&copy, &[title]);
         if row["balance"].is_number() {
-            append(
-                &copy,
-                &[el(
-                    "small",
-                    "",
-                    tr!("{0} 剩余积分", i18n::credits(&row["balance"], true)),
-                )],
-            );
+            let totals = el("div", "account-points", "");
+            let total = el("div", "points-total", "");
+            append(&total, &[el("span", "", tr!("总剩余积分")),
+                el("strong", "", i18n::credits(&row["balance"], true))]);
+            let breakdown = el("div", "points-breakdown", "");
+            let legend = el("div", "points-legend", "");
+            for (kind, label) in [("base", "套餐基础积分"),
+                                  ("reward", "平台奖励积分"), ("purchased", "购买积分")] {
+                let amount = &row["breakdown"][kind];
+                if amount.is_number() {
+                    let column = el("div", "", "");
+                    attr(&column, "data-kind", kind);
+                    append(&column, &[el("span", "", tr!(label)),
+                        el("strong", "", i18n::credits(amount, false))]);
+                    append(&legend, &[column]);
+                }
+            }
+            append(&breakdown, &[legend]);
+            let bar = el("div", "balance-bar", "");
+            for kind in ["base", "reward", "purchased", "bonus", "other"] {
+                let amount = row["breakdown"][kind].as_f64().unwrap_or_default();
+                if amount > 0.0 {
+                    let part = el("span", "", "");
+                    attr(&part, "data-kind", kind);
+                    style(&part, "flex-grow", &amount.to_string());
+                    append(&bar, &[part]);
+                }
+            }
+            if bar.has_child_nodes() {
+                append(&breakdown, &[bar]);
+            }
+            append(&totals, &[total, breakdown]);
+            append(&copy, &[totals]);
         } else {
             append(&copy, &[el("small", "", tr!("尚未读取"))]);
         }
@@ -317,6 +344,7 @@ fn open_menu(anchor: El, account: &str) {
                 tr!(label),
             );
             attr(&button, "type", "button");
+            attr(&button, "data-menu-action", action);
             click(&button, {
                 let row = row.clone();
                 move || {

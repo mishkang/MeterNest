@@ -151,8 +151,7 @@ footer p { margin: 0; font-size: 10px; }
 .model-badge.promotion { color: #159b82; background: #159b8214; }
 .model-badge.tier { color: #bd811a; background: #d29c2f12; }
 
-.model-icon-fallback { border: 1.3px solid var(--muted); border-radius: 50%; }
-.model-icon-fallback::after { content: ''; position: absolute; inset: 3px; border: 1px solid var(--muted); border-radius: 50%; }
+.model-icon-fallback { display:grid; place-items:center; border-radius:4px; background:var(--blue); color:white; font-size:9px; font-weight:600; line-height:1; }
 @media (prefers-color-scheme: dark) { .model-icon-template { filter: invert(1); } }
 
 /* Tight footer spacing applies only when the corresponding list is hidden. */

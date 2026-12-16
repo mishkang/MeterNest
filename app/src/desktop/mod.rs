@@ -387,7 +387,11 @@ fn create_window(
         .with_focused(false)
         .with_focusable(matches!(view, View::Panel | View::Settings));
     if settings {
-        window_builder = window_builder.with_background_color((245, 247, 250, 255));
+        use tao::platform::macos::WindowBuilderExtMacOS;
+        window_builder = window_builder
+            .with_fullsize_content_view(true)
+            .with_title_hidden(true)
+            .with_titlebar_transparent(true);
     }
     let window = window_builder.build(target).map_err(failed)?;
     {

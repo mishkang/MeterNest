@@ -38,7 +38,7 @@ fn run(action: &str, account: &str) {
     hidden(&id("cancel-codex-login"), !login);
     disabled(&id("cancel-codex-login"), !login);
     text("codex-account-status", match action {
-        "add" | "relogin" => tr!("请在浏览器中完成 Codex 登录…"),
+        "add" | "relogin" => tr!("请保持设置窗口打开，并在 15 分钟内完成浏览器授权。"),
         "switch" => tr!("正在切换账号…"),
         _ => tr!("正在检测本机 Codex 账号…"),
     });
@@ -162,11 +162,11 @@ fn render_quota(container: &El, quota: &Value) {
         ]);
         append(&details, &[el("span", "", tr!("额度恢复：{0}", date))]);
     }
-    if let Some(sampled) = quota["sampledAt"].as_f64().filter(|_| !windows.is_empty() || quota["resetCredits"].is_number()) {
-        if get_attr(container, "data-active") != "true" || yes(&quota["cached"]) {
-            let date = crate::i18n::date_format(sampled, &[("month", "numeric"), ("day", "numeric"), ("hour", "2-digit"), ("minute", "2-digit")]);
-            append(&details, &[el("span", "", tr!("上次读取：{0}", date))]);
-        }
+    if let Some(sampled) = quota["sampledAt"].as_f64().filter(|at| {
+        *at > 0.0 && (!windows.is_empty() || quota["resetCredits"].is_number())
+    }) {
+        let date = crate::i18n::date_format(sampled, &[("month", "2-digit"), ("day", "2-digit"), ("hour", "2-digit"), ("minute", "2-digit")]);
+        append(&details, &[el("span", "", tr!("上次读取：{0}", date))]);
     }
     if details.has_child_nodes() {
         attr(&details, "title", details.text_content().unwrap_or_default());
@@ -185,6 +185,7 @@ fn row(account: &Value, pending: bool) -> El {
         .map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "C".into()));
     attr(&avatar, "aria-hidden", "true");
     let title = el("div", "codex-account-name", "");
+    attr(&title, "title", email);
     append(&title, &[el("strong", "", email)]);
     if active {
         append(&title, &[el("span", "codex-account-state", tr!("当前登录"))]);
@@ -193,22 +194,29 @@ fn row(account: &Value, pending: bool) -> El {
         append(&title, &[el("span", "codex-account-state codex-account-expired", tr!("需重新登录"))]);
     }
     let copy = el("div", "row-copy", "");
-    append(&copy, &[title]);
     let metadata = el("div", "codex-account-meta", "");
     let plan = str_val(&account["plan"]);
     if !plan.is_empty() {
         append(&metadata, &[el("span", "", plan)]);
     }
     if let Some(until) = account["subscriptionUntil"].as_f64().filter(|date| *date > js_sys::Date::now()) {
-        let date = crate::i18n::date_format(until, &[("timeZone", "Asia/Shanghai"), ("month", "long"), ("day", "numeric")]);
+        let date = crate::i18n::date_format(until, &[
+            ("timeZone", "Asia/Shanghai"),
+            ("year", "numeric"), ("month", "2-digit"), ("day", "2-digit"),
+            ("hour", "2-digit"), ("minute", "2-digit"), ("second", "2-digit"),
+            ("hourCycle", "h23"),
+        ]);
         append(&metadata, &[el("span", "", tr!("套餐有效期至 {0}", date))]);
+    } else if matches!(plan, "Plus" | "Pro" | "Business" | "Enterprise" | "Edu") {
+        append(&metadata, &[el("span", "", tr!("套餐有效期未知"))]);
     }
     if metadata.has_child_nodes() {
-        append(&copy, &[metadata]);
+        attr(&metadata, "title", metadata.text_content().unwrap_or_default());
+        append(&title, &[metadata]);
     }
+    append(&copy, &[title]);
     let quota = el("div", "codex-account-quota", "");
     attr(&quota, "data-quota-account", account_id);
-    flag(&quota, "data-active", active);
     render_quota(&quota, &account["quota"]);
     append(&copy, &[quota]);
     append(&row, &[avatar, copy]);

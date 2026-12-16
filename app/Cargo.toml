@@ -1,6 +1,6 @@
 [package]
 name = "meternest"
-version = "0.9.7"
+version = "1.0.0"
 description = "MeterNest · Codex 与 WorkBuddy 菜单栏额度仪表"
 authors = ["MeterNest"]
 license = "UNLICENSED"

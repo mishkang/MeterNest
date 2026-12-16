@@ -19,6 +19,7 @@ macro_rules! files {
 }
 
 files! {
+    ("/themes.css", "text/css; charset=utf-8"),
     ("/codex-monitor/panel.html", "text/html; charset=utf-8"),
     ("/codex-monitor/panel.css", "text/css; charset=utf-8"),
     ("/codex-monitor/hover.html", "text/html; charset=utf-8"),

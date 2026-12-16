@@ -74,18 +74,29 @@ function loadModernCrypto(root, configDir, load = require) {
   try {
     // WorkBuddy 5.11 moved the at-rest implementation from dist.js to src.js
     // and exposes it through credential-protection.js.
-    const src = load(path.join(root, 'main', 'src.js'))
     const protection = load(path.join(root, 'main', 'credential-protection.js'))
-    if (![src._, src.t, src.f, src.d].every(value => typeof value === 'function')) return null
     if (![protection._, protection.t, protection.v, protection.b].every(value => typeof value === 'function')) return null
-    src.t()
     protection.t()
-    const capabilities = src._(storageLoggerGet())
+    let normalize, loadKeyblob, keyblobPath
+    if ([protection.B, protection.R, protection.L].every(value => typeof value === 'function')) {
+      // WorkBuddy 5.13 exports the key helpers from credential-protection.
+      normalize = protection.B
+      loadKeyblob = protection.R
+      keyblobPath = protection.L
+    } else {
+      const src = load(path.join(root, 'main', 'src.js'))
+      if (![src._, src.t, src.f, src.d].every(value => typeof value === 'function')) return null
+      src.t()
+      normalize = src._
+      loadKeyblob = src.f
+      keyblobPath = src.d
+    }
+    const capabilities = normalize(storageLoggerGet())
     if (capabilities?.symmetric?.status !== 'available') return null
     const bootstrap = { policy: 'fields', symmetricKey: capabilities.symmetric.value }
     if (capabilities.developerPublicKey?.status === 'available') bootstrap.developerPublicKey = capabilities.developerPublicKey.value
     try {
-      const keyblob = src.f({ keyblobPath: src.d(configDir), protectorKey: capabilities.symmetric.value, createIfMissing: false })
+      const keyblob = loadKeyblob({ keyblobPath: keyblobPath(configDir), protectorKey: capabilities.symmetric.value, createIfMissing: false })
       if (keyblob?.status === 'available') bootstrap.userKey = keyblob.value
     } catch { /* Standard field encryption only needs the symmetric key. */ }
     try { protection._(bootstrap) }

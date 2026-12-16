@@ -38,8 +38,8 @@ struct Account {
     needs_login: bool,
     browser_authorized: bool,
     desktop_saved: bool,
-    // Recheck legacy flags that were based on access expiry alone.
-    #[serde(rename = "desktop_session_lapsed")]
+    // Recheck flags from validators that rejected protected desktop tokens.
+    #[serde(rename = "desktop_backup_unavailable_v2")]
     desktop_lapsed: bool,
     day: String,
     checkin: Value,
@@ -207,7 +207,7 @@ pub(crate) fn snapshot(core: &Core) -> Value {
         .map(|id| {
             let quota = &core.monitor.state["workbuddy"]["account"];
             json!({"id":id, "name":quota["identity"].as_str().unwrap_or("WorkBuddy"),
-                "active":true,"balance":quota["balance"],"plan":quota["plan"],
+                "active":true,"balance":quota["balance"],"breakdown":quota["breakdown"],"plan":quota["plan"],
                 "busy":core.workbuddy_accounts.busy.contains(id)})
         });
     let rows: Vec<_> = accounts.into_iter().map(|(id, row)| {
@@ -216,7 +216,7 @@ pub(crate) fn snapshot(core: &Core) -> Value {
             &core.monitor.state["workbuddy"]["account"]
         } else { &row.balance };
         json!({"id":id,"name":row.name,"active":active,
-            "balance":balance["balance"],"plan":balance["plan"],"at":row.at,"error":row.error,
+            "balance":balance["balance"],"breakdown":balance["breakdown"],"plan":balance["plan"],"at":row.at,"error":row.error,
             "needsLogin":!can_query(&row),"desktopNeedsLogin":row.desktop_lapsed,
             "notify":row.notify,"daily":row.daily,"desktopSaved":row.desktop_saved,
             "desktopOnly":!row.browser_authorized,"busy":core.workbuddy_accounts.busy.contains(&id),
@@ -432,9 +432,7 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
                             );
                         }
                         Err(error) => {
-                            if error.code == "AUTH_EXPIRED"
-                                || (error.code == "AUTH_REQUIRED" && previous.is_some())
-                            {
+                            if error.code == "DESKTOP_LOGIN_UNAVAILABLE" {
                                 let mut rows = catalog(core);
                                 if let Some(row) = rows.get_mut(&id) {
                                     row.desktop_lapsed = true;

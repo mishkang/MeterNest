@@ -175,6 +175,7 @@ fn display_state(core: &Core) -> Value {
 
 pub fn snapshot(core: &Core) -> Value {
     let mut state = display_state(core);
+    state["theme"] = core.prefs()["theme"].clone();
     state["loading"] = state["accountLoading"].clone();
     if core.monitor.panel_created {
         state["workbuddyPreviews"] = crate::workbuddy::accounts::previews(core);
@@ -441,7 +442,9 @@ pub fn refresh_models(core: &mut Core, force: bool) -> Value {
                             core.monitor.state["models"]["items"] = json!([]);
                             core.monitor.state["models"]["updatedAt"] = json!(null);
                         }
-                        let base = if crate::workbuddy::message(&error.code).is_some() {
+                        let base = if error.code == "UNSUPPORTED_RUNTIME" {
+                            "当前 WorkBuddy 版本的模型配置暂不可读取。".to_string()
+                        } else if crate::workbuddy::message(&error.code).is_some() {
                             crate::workbuddy::message(&error.code).unwrap().to_string()
                         } else {
                             "模型配置暂不可用，请检查网络或 WorkBuddy 版本后刷新。".to_string()

@@ -154,6 +154,14 @@ fn save_settings(core: &mut crate::core::Core, patch: &Value) -> Result<Value, A
         };
         return Err(AppError::message(message));
     }
+    if previous["theme"] != core.prefs()["theme"] {
+        if let Some(panel) = core.app.get_webview_window("panel") {
+            let _ = panel.emit("codex-monitor-updated", monitor::snapshot(core));
+        }
+        if patch.as_object().is_some_and(|fields| fields.len() == 1 && fields.contains_key("theme")) {
+            return Ok(settings_snapshot(core));
+        }
+    }
     if previous["language"] != core.prefs()["language"] {
         crate::i18n::apply(core);
     }

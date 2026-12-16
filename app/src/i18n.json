@@ -114,7 +114,7 @@
     "자동화",
     "自動任務"
   ],
-  "选择你关心的内容，让菜单栏保持简洁。": [
+  "选择要在速览和菜单栏中展示的信息。": [
     "Choose what appears in the menu bar.",
     "Choisissez les éléments à afficher dans la barre des menus.",
     "メニューバーに表示する項目を選びます。",
@@ -718,7 +718,7 @@
     "설정을 불러오지 못했습니다. 닫고 다시 시도하세요.",
     "讀取設定失敗，請關閉後重試"
   ],
-  "按你的使用习惯，安排更新频率与连接方式。": [
+  "安排各项数据的更新频率与连接方式。": [
     "Choose refresh intervals and how to connect.",
     "Choisissez la fréquence d’actualisation et le mode de connexion.",
     "更新間隔と接続方法を設定します。",
@@ -1145,6 +1145,10 @@
     "한도 초기화: {0}",
     "額度恢復：{0}"
   ],
+  "恢复于 {0}": ["Resets at {0}", "Réinitialisation à {0}", "{0} にリセット", "{0} 초기화", "恢復於 {0}"],
+  "动态时间线": ["Timeline", "Chronologie", "タイムライン", "타임라인", "動態時間線"],
+  "拖动左侧手柄调整顺序": ["Drag to reorder", "Glisser pour réorganiser", "ドラッグして並べ替え", "드래그하여 순서 변경", "拖動左側把手調整順序"],
+  "更改自动保存": ["Changes saved automatically", "Enregistrement automatique", "変更を自動保存", "변경 사항 자동 저장", "變更自動儲存"],
   "恢复：{0}{1}": [
     "Resets: {0}{1}",
     "Réinitialisation : {0}{1}",
@@ -2531,12 +2535,19 @@
     "다시 확인",
     "重新偵測"
   ],
-  "请在浏览器中完成 Codex 登录…": [
-    "Complete your Codex sign-in in the browser…",
-    "Terminez la connexion à Codex dans votre navigateur…",
-    "ブラウザで Codex へのサインインを完了してください…",
-    "브라우저에서 Codex 로그인을 완료하세요…",
-    "請在瀏覽器中完成 Codex 登入…"
+  "请保持设置窗口打开，并在 15 分钟内完成浏览器授权。": [
+    "Keep Settings open and finish browser authorization within 15 minutes.",
+    "Gardez les réglages ouverts et autorisez la connexion dans le navigateur sous 15 minutes.",
+    "設定画面を開いたまま、15 分以内にブラウザで認証してください。",
+    "설정 창을 열어 둔 채 15분 안에 브라우저 인증을 완료하세요.",
+    "請保持設定視窗開啟，並在 15 分鐘內完成瀏覽器授權。"
+  ],
+  "Codex 登录已超时。请关闭旧授权页，在 MeterNest 中重新发起登录。": [
+    "Codex sign-in timed out. Close the old tab and restart sign-in in MeterNest.",
+    "Délai de connexion à Codex dépassé. Fermez l’ancien onglet et relancez la connexion dans MeterNest.",
+    "Codex ログインがタイムアウトしました。古いタブを閉じ、MeterNest で再度ログインしてください。",
+    "Codex 로그인 시간이 초과되었습니다. 기존 탭을 닫고 MeterNest에서 다시 로그인하세요.",
+    "Codex 登入已逾時。請關閉舊授權頁，在 MeterNest 中重新登入。"
   ],
   "正在切换账号…": [
     "Switching accounts…",
@@ -2755,6 +2766,13 @@
     "確定",
     "확인",
     "確定"
+  ],
+  "套餐有效期未知": [
+    "Plan expiry unknown",
+    "Expiration inconnue",
+    "プランの有効期限不明",
+    "요금제 만료일 알 수 없음",
+    "方案有效期未知"
   ],
   "套餐有效期至 {0}": [
     "Plan valid until {0}",

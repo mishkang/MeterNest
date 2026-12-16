@@ -1,22 +1,62 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="pine">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' https: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-src 'none'">
   <title>额度速览</title>
   <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="../themes.css">
 </head>
 <body data-view="panel">
-  <header id="overview-header"><h1>额度速览<span class="live-dot"></span></h1><button id="refresh" title="刷新数据">刷新</button></header>
+  <header id="overview-header"><svg class="waves" width="260" height="150" viewBox="0 0 260 150" fill="none" aria-hidden="true">
+      <path d="M-43 -15 C96 -92 165 165 282 105" stroke="currentColor" stroke-width=".65" opacity="0.210"/>
+      <path d="M-40 -15 C99 -88 167 159 282 102" stroke="currentColor" stroke-width=".65" opacity="0.207"/>
+      <path d="M-37 -15 C102 -84 169 153 282 99" stroke="currentColor" stroke-width=".65" opacity="0.204"/>
+      <path d="M-34 -15 C105 -80 171 147 282 96" stroke="currentColor" stroke-width=".65" opacity="0.201"/>
+      <path d="M-31 -15 C108 -76 173 141 282 93" stroke="currentColor" stroke-width=".65" opacity="0.198"/>
+      <path d="M-28 -15 C111 -72 175 135 282 90" stroke="currentColor" stroke-width=".65" opacity="0.195"/>
+      <path d="M-25 -15 C114 -68 177 129 282 87" stroke="currentColor" stroke-width=".65" opacity="0.192"/>
+      <path d="M-22 -15 C117 -64 179 123 282 84" stroke="currentColor" stroke-width=".65" opacity="0.189"/>
+      <path d="M-19 -15 C120 -60 181 117 282 81" stroke="currentColor" stroke-width=".65" opacity="0.186"/>
+      <path d="M-16 -15 C123 -56 183 111 282 78" stroke="currentColor" stroke-width=".65" opacity="0.183"/>
+      <path d="M-13 -15 C126 -52 185 105 282 75" stroke="currentColor" stroke-width=".65" opacity="0.180"/>
+      <path d="M-10 -15 C129 -48 187 99 282 72" stroke="currentColor" stroke-width=".65" opacity="0.177"/>
+      <path d="M-7 -15 C132 -44 189 93 282 69" stroke="currentColor" stroke-width=".65" opacity="0.174"/>
+      <path d="M-4 -15 C135 -40 191 87 282 66" stroke="currentColor" stroke-width=".65" opacity="0.171"/>
+      <path d="M-1 -15 C138 -36 193 81 282 63" stroke="currentColor" stroke-width=".65" opacity="0.168"/>
+      <path d="M2 -15 C141 -32 195 75 282 60" stroke="currentColor" stroke-width=".65" opacity="0.165"/>
+      <path d="M5 -15 C144 -28 197 69 282 57" stroke="currentColor" stroke-width=".65" opacity="0.162"/>
+      <path d="M8 -15 C147 -24 199 63 282 54" stroke="currentColor" stroke-width=".65" opacity="0.159"/>
+      <path d="M11 -15 C150 -20 201 57 282 51" stroke="currentColor" stroke-width=".65" opacity="0.156"/>
+      <path d="M14 -15 C153 -16 203 51 282 48" stroke="currentColor" stroke-width=".65" opacity="0.153"/>
+      <path d="M17 -15 C156 -12 205 45 282 45" stroke="currentColor" stroke-width=".65" opacity="0.150"/>
+      <path d="M20 -15 C159 -8 207 39 282 42" stroke="currentColor" stroke-width=".65" opacity="0.147"/>
+      <path d="M23 -15 C162 -4 209 33 282 39" stroke="currentColor" stroke-width=".65" opacity="0.144"/>
+      <path d="M26 -15 C165 0 211 27 282 36" stroke="currentColor" stroke-width=".65" opacity="0.141"/>
+      <path d="M29 -15 C168 4 213 21 282 33" stroke="currentColor" stroke-width=".65" opacity="0.138"/>
+      <path d="M32 -15 C171 8 215 15 282 30" stroke="currentColor" stroke-width=".65" opacity="0.135"/>
+      <path d="M35 -15 C174 12 217 9 282 27" stroke="currentColor" stroke-width=".65" opacity="0.132"/>
+      <path d="M38 -15 C177 16 219 3 282 24" stroke="currentColor" stroke-width=".65" opacity="0.129"/>
+      <path d="M41 -15 C180 20 221 -3 282 21" stroke="currentColor" stroke-width=".65" opacity="0.126"/>
+      <path d="M44 -15 C183 24 223 -9 282 18" stroke="currentColor" stroke-width=".65" opacity="0.123"/>
+      <path d="M47 -15 C186 28 225 -15 282 15" stroke="currentColor" stroke-width=".65" opacity="0.120"/>
+      <path d="M50 -15 C189 32 227 -21 282 12" stroke="currentColor" stroke-width=".65" opacity="0.117"/>
+      <path d="M53 -15 C192 36 229 -27 282 9" stroke="currentColor" stroke-width=".65" opacity="0.114"/>
+      <path d="M56 -15 C195 40 231 -33 282 6" stroke="currentColor" stroke-width=".65" opacity="0.111"/>
+      <path d="M59 -15 C198 44 233 -39 282 3" stroke="currentColor" stroke-width=".65" opacity="0.108"/>
+      <path d="M62 -15 C201 48 235 -45 282 0" stroke="currentColor" stroke-width=".65" opacity="0.105"/>
+      <path d="M65 -15 C204 52 237 -51 282 -3" stroke="currentColor" stroke-width=".65" opacity="0.102"/>
+      <path d="M68 -15 C207 56 239 -57 282 -6" stroke="currentColor" stroke-width=".65" opacity="0.099"/>
+    </svg><h1><span class="mark"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5l8 8 8-8v14"/></svg></span>额度速览<span class="live-dot"></span></h1><button id="refresh" title="刷新数据"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg><span id="refresh-text">刷新</span></button></header>
   <nav class="provider-tabs" role="tablist" aria-label="额度来源">
-    <button id="tab-codex" role="tab" aria-selected="true" aria-controls="codex-content" data-provider="codex">Codex</button>
-    <button id="tab-workbuddy" role="tab" aria-selected="false" aria-controls="workbuddy-content" tabindex="-1" data-provider="workbuddy">WorkBuddy</button>
+    <button id="tab-codex" role="tab" aria-selected="true" aria-controls="codex-content" data-provider="codex"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8l4 4-4 4m7 0h5M5 3h14q3 0 3 3v12q0 3-3 3H5q-3 0-3-3V6q0-3 3-3Z"/></svg>Codex</button>
+    <button id="tab-workbuddy" role="tab" aria-selected="false" aria-controls="workbuddy-content" tabindex="-1" data-provider="workbuddy"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M7 6h10q4 0 4 4v6q0 4-4 4H7q-4 0-4-4v-6q0-4 4-4ZM9 12v2m6-2v2M1 12v2m22-2v2"/></svg>WorkBuddy</button>
   </nav>
   <main>
     <div id="codex-content" class="provider-content" role="tabpanel" aria-labelledby="tab-codex">
     <section class="account-card" aria-labelledby="account-title">
-      <div class="account-heading"><h2 id="account-title">本机账号</h2><span id="identity" class="muted">通过本机 Codex 只读接口获取</span><button type="button" id="quota-account-picker" aria-label="选择额度账号" aria-expanded="false" aria-controls="quota-account-options" hidden><span aria-hidden="true">⇄</span></button><span id="plan" class="badge"></span></div>
+      <div class="account-heading"><h2 id="account-title">本机账号</h2><span id="identity" class="muted">通过本机 Codex 只读接口获取</span><button type="button" id="quota-account-picker" aria-label="选择额度账号" aria-expanded="false" aria-controls="quota-account-options" hidden><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h17l-4-4M21 16H4l4 4"/></svg></button><span id="plan" class="badge"></span></div>
       <div id="quota-account-options" role="group" aria-label="选择额度账号" hidden></div>
       <div id="usage" aria-live="polite"><p class="empty">正在读取额度…</p></div>
       <div class="account-foot"><p id="usage-time" class="footnote"></p><span id="reset-credits" class="footnote"></span></div>
@@ -36,7 +76,7 @@
     </div>
     <div id="workbuddy-content" class="provider-content" role="tabpanel" aria-labelledby="tab-workbuddy" hidden>
       <section class="account-card" aria-labelledby="workbuddy-title">
-        <div class="account-heading"><h2 id="workbuddy-title">本机账号</h2><span id="workbuddy-identity" class="muted">通过本机 WorkBuddy 读取</span><button type="button" id="points-account-picker" aria-label="选择积分账号" aria-expanded="false" aria-controls="points-account-options" hidden><span aria-hidden="true">⇄</span></button><span id="workbuddy-plan" class="badge">WorkBuddy</span></div>
+        <div class="account-heading"><h2 id="workbuddy-title">本机账号</h2><span id="workbuddy-identity" class="muted">通过本机 WorkBuddy 读取</span><button type="button" id="points-account-picker" aria-label="选择积分账号" aria-expanded="false" aria-controls="points-account-options" hidden><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h17l-4-4M21 16H4l4 4"/></svg></button><span id="workbuddy-plan" class="badge">WorkBuddy</span></div>
         <div id="points-account-options" role="group" aria-label="选择积分账号" hidden></div>
         <div id="workbuddy-usage" aria-live="polite"></div>
         <p id="workbuddy-time" class="footnote"></p>
@@ -61,19 +101,20 @@
 
     </div>
   </main>
-  <footer id="overview-footer"><p id="codex-refresh-summary"></p><p id="workbuddy-refresh-summary" hidden></p></footer>
+  <footer id="overview-footer"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2"/></svg><p id="codex-refresh-summary"></p><p id="workbuddy-refresh-summary" hidden></p></footer>
   <section id="record-detail" aria-labelledby="record-detail-title" hidden>
+    <div class="story-head">
     <div class="detail-navigation">
       <button type="button" class="link" id="record-back"><span class="back-chevron" aria-hidden="true"></span><span>返回列表</span></button>
       <button type="button" class="link" id="record-original">查看原文 ↗</button>
     </div>
-    <div class="section-heading">
-      <h2 id="record-detail-title"></h2>
-      <span id="record-detail-stage" class="badge"></span>
+    <div class="section-heading"><span><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8l4 4-4 4m7 0h5M5 3h14q3 0 3 3v12q0 3-3 3H5q-3 0-3-3V6q0-3 3-3Z"/></svg> Codex</span><span id="record-detail-stage" class="badge"></span></div>
+    <h2 id="record-detail-title"></h2>
+    <p id="record-detail-summary" hidden></p>
+    <div class="story-date"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><span id="record-detail-info"></span></div>
     </div>
-    <p id="record-detail-info" class="footnote"></p>
     <div id="record-detail-body" tabindex="0" aria-label="动态消息">
-      <p id="record-detail-summary" hidden></p>
+      <h2>动态时间线</h2>
       <ol id="record-messages"></ol>
     </div>
   </section>

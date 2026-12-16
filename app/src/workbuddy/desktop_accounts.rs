@@ -144,13 +144,19 @@ enum LoginState {
     NeedsRefresh,
 }
 
+fn has_desktop_token(value: &Value) -> bool {
+    // WorkBuddy seals individual fields on disk. Preserve the envelope and
+    // let the client or its runtime decode it for this machine.
+    value.as_str().is_some_and(|token| !token.trim().is_empty())
+        || (value["$wbEncrypted"].as_u64() == Some(1)
+            && value["envelope"]
+                .as_str()
+                .is_some_and(|envelope| !envelope.is_empty() && envelope.len() <= 65536))
+}
+
 fn validate_target(raw: &str, id: &str, now: i64) -> Result<LoginState, AppError> {
     let value: Value = serde_json::from_str(raw).map_err(|_| super::failure("AUTH_REQUIRED"))?;
-    if id_of(raw).as_deref() != Some(id)
-        || value["auth"]["accessToken"]
-            .as_str()
-            .is_none_or(|token| token.trim().is_empty())
-    {
+    if id_of(raw).as_deref() != Some(id) || !has_desktop_token(&value["auth"]["accessToken"]) {
         return Err(super::failure("AUTH_REQUIRED"));
     }
     let auth = &value["auth"];
@@ -166,9 +172,7 @@ fn validate_target(raw: &str, id: &str, now: i64) -> Result<LoginState, AppError
         return Ok(LoginState::Ready);
     }
     if refresh_until.is_some_and(|expiry| expiry > deadline)
-        && auth["refreshToken"]
-            .as_str()
-            .is_some_and(|token| !token.trim().is_empty())
+        && has_desktop_token(&auth["refreshToken"])
     {
         return Ok(LoginState::NeedsRefresh);
     }
@@ -189,14 +193,15 @@ pub(super) async fn switch(app: crate::desktop::AppHandle, id: &str) -> Result<(
     let marker = file.with_extension("info.logged-out");
     let logout = optional_file(&marker)?;
     let original = optional_file(&file)?;
-    let target = crate::vault::read(SERVICE, id)?.ok_or_else(|| super::failure("AUTH_REQUIRED"))?;
-    let state = validate_target(&target, id, crate::util::now_ms()).map_err(|error| {
-        if matches!(error.code.as_str(), "AUTH_EXPIRED" | "AUTH_REQUIRED") {
-            AppError::new(&error.code, "该账号的 WorkBuddy 客户端登录信息已失效，请在 WorkBuddy 中登录此账号后，在 MeterNest 导入。")
-        } else {
-            error
-        }
-    })?;
+    let login_unavailable = || {
+        AppError::new(
+            "DESKTOP_LOGIN_UNAVAILABLE",
+            "该账号的 WorkBuddy 客户端登录备份不可用，请在 WorkBuddy 中重新登录此账号。",
+        )
+    };
+    let target = crate::vault::read(SERVICE, id)?.ok_or_else(login_unavailable)?;
+    let state =
+        validate_target(&target, id, crate::util::now_ms()).map_err(|_| login_unavailable())?;
     if let Some(raw) = original.as_deref().filter(|_| logout.is_none()) {
         let previous = id_of(raw).ok_or_else(|| super::failure("SESSION_CHANGED"))?;
         if conflict(raw) {
@@ -243,6 +248,12 @@ pub(super) async fn switch(app: crate::desktop::AppHandle, id: &str) -> Result<(
             write_private(&marker, &body)?;
         }
         restore_login(&file, &target, original.as_deref())?;
+        if matches!(error.code.as_str(), "AUTH_EXPIRED" | "AUTH_REQUIRED") {
+            return Err(AppError::new(
+                "DESKTOP_LOGIN_UNVERIFIED",
+                "积分查询未能验证所选账号的登录，已恢复原登录。请在 WorkBuddy 中确认该账号的登录状态。",
+            ));
+        }
         return Err(error);
     }
     Ok(())
@@ -348,6 +359,28 @@ mod tests {
         assert!(check(&login).is_err());
         login["auth"]["expiresAt"] = serde_json::json!(30000);
         assert_eq!(check(&login).unwrap(), LoginState::Ready);
+    }
+
+    #[test]
+    fn protected_desktop_tokens_keep_their_account_and_expiry_checks() {
+        let protected = serde_json::json!({"$wbEncrypted":1,"envelope":"Zml4dHVyZQ=="});
+        let mut login = serde_json::json!({"account":{"uid":"123"},"auth":{
+            "accessToken":protected,"refreshToken":protected,
+            "expiresAt":30000,"refreshExpiresAt":40000
+        }});
+        let id = id_of(&login.to_string()).unwrap();
+        assert_eq!(
+            validate_target(&login.to_string(), &id, 10000).unwrap(),
+            LoginState::Ready
+        );
+        assert!(validate_target(&login.to_string(), "other", 10000).is_err());
+        assert_eq!(
+            validate_target(&login.to_string(), &id, 30000).unwrap(),
+            LoginState::NeedsRefresh
+        );
+        assert!(validate_target(&login.to_string(), &id, 40000).is_err());
+        login["auth"]["accessToken"]["envelope"] = serde_json::json!("");
+        assert!(validate_target(&login.to_string(), &id, 10000).is_err());
     }
 
     #[test]

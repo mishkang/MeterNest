@@ -74,7 +74,7 @@ function clientIconReader(source) {
   return model => {
     const key = `${model.id} ${model.name}`.toLowerCase()
     const exact = [model.id, model.name].map(item => String(item).toLowerCase()).find(item => catalog.has(item))
-    const brand = exact || [...catalog.keys()].find(item => !['fast', 'balanced', 'primary', 'deep', 'auto', 'auto-chat', 'default-model', 'default'].includes(item) && (key.includes(item) || item === 'openai' && key.includes('gpt'))) || 'default'
+    const brand = exact || [...catalog.keys()].find(item => !['fast', 'balanced', 'primary', 'deep', 'auto', 'auto-chat', 'default-model', 'default'].includes(item) && (key.includes(item) || item === 'openai' && key.includes('gpt')))
     const name = catalog.get(brand)
     if (!name) return null
     const svg = serialize(component(name, 0))
@@ -88,8 +88,8 @@ async function attachClientIcons(root, models, io = fs) {
   try {
     const directory = path.join(root, 'renderer', 'assets')
     const assets = await io.readdir(directory)
-    // WorkBuddy can bundle the icon catalog with contexts or in its shared chunk.
-    const names = [/^contexts[-\w]*\.js$/, /^common[-\w]*\.js$/].flatMap(pattern =>
+    // Recent clients moved the catalog to use-claw-control; older builds use shared chunks.
+    const names = [/^use-claw-control[-\w]*\.js$/, /^contexts[-\w]*\.js$/, /^common[-\w]*\.js$/].flatMap(pattern =>
       assets.filter(name => pattern.test(name)).slice(0, 8)
     )
     for (const name of names) {

@@ -165,11 +165,14 @@ pub fn validate_automation(value: Value) -> Result<Value, String> {
     Ok(normalize_automation(value))
 }
 
-// settings.js
+fn valid_theme(theme: &str) -> bool {
+    matches!(theme, "pine" | "celadon" | "aurora" | "fjord" | "mist" | "carbon" | "almond" | "iris" | "claret" | "yuzu")
+}
 pub fn defaults() -> Value {
     let default_network_mode = "proxy";
     json!({
         "language": "system",
+        "theme": "pine",
         "showResetFeed": true,
         "showWorkBuddyHistory": true,
         "openAtLogin": false,
@@ -235,7 +238,7 @@ pub fn patch_settings(previous: &Value, patch: &Value) -> Result<Value, String> 
                 }
                 next[field] = value.clone();
             }
-            "language" | "showResetFeed" | "showWorkBuddyHistory" | "openAtLogin"
+            "language" | "theme" | "showResetFeed" | "showWorkBuddyHistory" | "openAtLogin"
             | "networkMode" | "proxyUrl" | "showTrayValue" | "trayValueSource" => {
                 next[field] = value.clone();
             }
@@ -289,7 +292,13 @@ pub fn validate_settings(value: &Value) -> Result<Value, String> {
                 Some(value) => value.as_str().filter(|language| crate::i18n::valid_preference(language))
                     .ok_or_else(|| "界面语言无效".to_string())?,
             };
+            let theme = match value.get("theme") {
+                None => "pine",
+                Some(value) => value.as_str().filter(|theme| valid_theme(theme))
+                    .ok_or_else(|| "界面主题无效".to_string())?,
+            };
             Ok(json!({
+                "theme": theme,
                 "language": language,
                 "showResetFeed": show_reset_feed,
                 "showWorkBuddyHistory": show_workbuddy_history,
@@ -326,6 +335,11 @@ pub fn read_preferences(saved: &Value) -> Value {
                 "openAtLogin" | "showTrayValue" => {
                     if let Some(flag) = value.as_bool() {
                         merged[key] = json!(flag);
+                    }
+                }
+                "theme" => {
+                    if value.as_str().is_some_and(valid_theme) {
+                        merged[key] = value.clone();
                     }
                 }
                 "language" => {
@@ -393,5 +407,24 @@ mod patch_tests {
         assert_eq!(proxy["networkMode"], "proxy");
         assert_eq!(proxy["proxyUrl"], "socks5://127.0.0.1:7890");
         assert!(patch_settings(&proxy, &json!({"enabledProviders":{"codex":false,"workbuddy":false}})).is_err());
+    }
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::*;
+
+    #[test]
+    fn themes_survive_preference_reload_and_old_settings_default_to_pine() {
+        assert_eq!(read_preferences(&json!({}))["theme"], "pine");
+        let mut preferences = defaults();
+        for theme in [
+            "pine", "celadon", "aurora", "fjord", "mist", "carbon", "almond", "iris",
+            "claret", "yuzu",
+        ] {
+            preferences = patch_settings(&preferences, &json!({"theme": theme})).unwrap();
+            assert_eq!(read_preferences(&preferences)["theme"], theme);
+        }
+        assert!(patch_settings(&preferences, &json!({"theme": "unknown"})).is_err());
     }
 }

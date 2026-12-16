@@ -45,14 +45,28 @@ impl Account {
             "edu" => "Edu",
             other => other,
         }.to_owned();
-        let subscription_until = claims["https://api.openai.com/auth"]["chatgpt_subscription_active_until"]
-            .as_str()
-            .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
-            .map(|date| date.timestamp_millis());
+        let subscription_date = |token: &Value| {
+            let field = &token["https://api.openai.com/auth"]["chatgpt_subscription_active_until"];
+            if let Some(date) = field.as_str().and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok()) {
+                return Some(date.timestamp_millis());
+            }
+            let number = field.as_i64().or_else(|| field.as_str()?.parse().ok())?;
+            let ms = if number < 10_000_000_000 { number.checked_mul(1000)? } else { number };
+            chrono::DateTime::from_timestamp_millis(ms).map(|date| date.timestamp_millis())
+        };
+        let subscription_until = subscription_date(&claims).or_else(|| {
+            subscription_date(&jwt_decode(auth["tokens"]["access_token"].as_str()?))
+        });
         Ok(Self {
             id: identity.account_key, email, plan, subscription_until, source: None,
             needs_login: auth["tokens"]["refresh_token"].as_str().is_none_or(str::is_empty),
         })
+    }
+
+    fn inherit_subscription(&mut self, prior: &Account) {
+        if self.subscription_until.is_none() && self.id == prior.id && self.plan == prior.plan {
+            self.subscription_until = prior.subscription_until.filter(|until| *until > crate::util::now_ms());
+        }
     }
 
     fn view(&self, active: Option<&str>) -> Value {
@@ -183,12 +197,14 @@ impl Catalog {
                 let no_local_login = entry.is_none_or(|candidate| candidate.needs_login);
                 let archived = no_local_login && !account.needs_login && storage::saved_exists(&account.id)?;
                 view.needs_login = account.needs_login || (no_local_login && !archived);
-                // Older account records did not store a subscription date.
-                // Read the existing local credential without refreshing it.
-                if archived && view.subscription_until.is_none() {
-                    view.subscription_until = saved_read(&account.id).ok().flatten()
-                        .and_then(|raw| Account::from_auth(&raw).ok())
-                        .and_then(|archived| archived.subscription_until);
+            }
+            // A native refresh can omit the plan date, including on the active account.
+            view.inherit_subscription(account);
+            if view.subscription_until.is_none() && !matches!(view.plan.as_str(), "" | "Free") {
+                if let Some(prior) = saved_read(&account.id).ok().flatten()
+                    .and_then(|raw| Account::from_auth(&raw).ok())
+                {
+                    view.inherit_subscription(&prior);
                 }
             }
             if let Some(until) = view.subscription_until {
@@ -385,8 +401,9 @@ fn mark_lapsed(accounts: &mut [Account], id: &str) {
     }
 }
 
-fn upsert(accounts: &mut Vec<Account>, account: Account) {
+fn upsert(accounts: &mut Vec<Account>, mut account: Account) {
     if let Some(existing) = accounts.iter_mut().find(|entry| entry.id == account.id) {
+        account.inherit_subscription(existing);
         *existing = account;
     } else {
         accounts.push(account);
@@ -568,6 +585,23 @@ mod tests {
             "tokens": {"id_token": format!("header.{claims}.signature"),
                 "account_id": workspace, "access_token": "fixture-access", "refresh_token": "fixture-refresh"}
         }).to_string()
+    }
+
+    #[test]
+    fn active_plan_date_survives_missing_claim_but_never_crosses_plans_or_accounts() {
+        let previous = Account::from_auth(&auth("personal")).unwrap();
+        let mut current = previous.clone();
+        current.subscription_until = None;
+        let mut accounts = vec![previous.clone()];
+        upsert(&mut accounts, current.clone());
+        assert_eq!(accounts[0].subscription_until, previous.subscription_until);
+        current.plan = "Free".into();
+        current.inherit_subscription(&previous);
+        assert_eq!(current.subscription_until, None);
+        current.plan = previous.plan.clone();
+        current.id = "different".into();
+        current.inherit_subscription(&previous);
+        assert_eq!(current.subscription_until, None);
     }
 
     #[test]

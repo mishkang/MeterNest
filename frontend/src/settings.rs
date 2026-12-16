@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use wasm_bindgen::{closure::Closure, JsCast, JsValue};
+use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::spawn_local;
 use web_sys::{FocusEvent, HtmlDialogElement, HtmlInputElement, Node};
 
@@ -24,9 +24,9 @@ const PAGES: [(&str, &str, &str); 4] = [
     (
         "general",
         "显示与启动",
-        "选择你关心的内容，让菜单栏保持简洁。",
+        "选择要在速览和菜单栏中展示的信息。",
     ),
-    ("network", "刷新与网络", "按你的使用习惯，安排更新频率与连接方式。"),
+    ("network", "刷新与网络", "安排各项数据的更新频率与连接方式。"),
     ("codex-accounts", "账号管理", "添加、切换账号，管理各账号的自动任务。"),
     ("about", "关于", "Codex 与 WorkBuddy 的菜单栏额度助手。"),
 ];
@@ -339,6 +339,7 @@ fn select_tab(name: &str) {
 }
 
 fn render(value: &Value) {
+    crate::apply_theme(&value["theme"]);
     i18n::set(value["locale"].clone());
     LANGUAGE.setting(str_val(&value["language"]));
     set_check("show-reset-feed", option_on(&value["showResetFeed"]));
@@ -837,6 +838,7 @@ fn restore_general(field: &str, saved: &Value) {
         set_check(field, yes(&saved["automation"]["workbuddy"][*key]));
     } else {
         match field {
+            "theme" => crate::apply_theme(&saved["theme"]),
             "language" => LANGUAGE.setting(str_val(&saved["language"])),
             "sources" => {
                 for provider in SOURCES {
@@ -883,7 +885,9 @@ fn save_setting(field: &'static str, patch: Value) {
                     finish_save();
                     return;
                 }
-                if field == "language" {
+                if field == "theme" {
+                    crate::apply_theme(&saved["theme"]);
+                } else if field == "language" {
                     i18n::set(saved["locale"].clone());
                     LANGUAGE.setting(str_val(&saved["language"]));
                     NETWORK.setting(&value(&NETWORK.button()));
@@ -1051,79 +1055,6 @@ fn account_action(account: String, action: &'static str) {
     });
 }
 
-fn preferred_height() -> f64 {
-    let outer = |el: &El| {
-        el.get_bounding_client_rect().height()
-            + numeric_style(el, "margin-top")
-            + numeric_style(el, "margin-bottom")
-    };
-    // Measure each panel in the same layout before the native window is revealed.
-    let panels = children(&query(".settings-sections"), "[role=tabpanel]");
-    let original: Vec<_> = panels.iter().map(|page| page.hidden()).collect();
-    for page in &panels {
-        hidden(page, true);
-    }
-    let mut height: f64 = 0.0;
-    for page in &panels {
-        let zoom = page.style().get_property_value("zoom").unwrap_or_default();
-        hidden(page, false);
-        style(page, "zoom", "1");
-        height = height.max(outer(page));
-        hidden(page, true);
-        style(page, "zoom", &zoom);
-    }
-    for (page, was_hidden) in panels.iter().zip(original) {
-        hidden(page, was_hidden);
-    }
-    for el in [query(".settings-main"), query(".settings-sections")] {
-        height += numeric_style(&el, "padding-top") + numeric_style(&el, "padding-bottom");
-    }
-    for el in [query("header"), query("footer")] {
-        height += outer(&el);
-    }
-    height.ceil() + 2.0
-}
-
-fn observe_size() {
-    let section = query(".settings-sections");
-    let callback = {
-        let section = section.clone();
-        Closure::<dyn FnMut()>::new(move || {
-            let Some(page) = section
-                .query_selector("[role=tabpanel]:not([hidden])")
-                .ok()
-                .flatten()
-            else {
-                return;
-            };
-            let page: El = page.unchecked_into();
-            style(&page, "zoom", "1");
-            let available = section.client_height() as f64
-                - numeric_style(&section, "padding-top")
-                - numeric_style(&section, "padding-bottom");
-            let content =
-                (page.scroll_height() as f64).max(page.get_bounding_client_rect().height());
-            if page.id() == "codex-accounts-settings" || page.id() == "codex-automation-settings" {
-                return;
-            }
-            if available > 0.0 && content > available {
-                style(&page, "zoom", &(available / content).to_string());
-            }
-        })
-    };
-    if let Ok(observer) = web_sys::ResizeObserver::new(callback.as_ref().unchecked_ref()) {
-        observer.observe(&section);
-        for page in children(&section, "[role=tabpanel]") {
-            observer.observe(&page);
-        }
-        let callback = callback.into_js_value();
-        on(&window(), "beforeunload", move |_| {
-            observer.disconnect();
-            let _ = &callback;
-        });
-    }
-}
-
 fn bind_input(field: &'static str, commit: impl Fn() + 'static) {
     let input = id(field);
     let edited = Rc::new(Cell::new(false));
@@ -1165,6 +1096,10 @@ pub fn start() {
         });
     });
     LANGUAGE.init();
+    for button in all("[data-theme-choice]") {
+        let Some(theme) = button.get_attribute("data-theme-choice") else { continue };
+        click(&button, move || save_setting("theme", json!({"theme":theme})));
+    }
     NETWORK.init();
     for (page, _, _) in pages() {
         let tab = id(&format!("tab-{page}"));
@@ -1349,7 +1284,6 @@ pub fn start() {
     for time in ["06:00", "11:02", "16:05"] {
         add_time(time);
     }
-    observe_size();
     spawn_local(async move {
         match invoke("meternest_settings_read", json!({})).await {
             Ok(state) => {
@@ -1363,7 +1297,7 @@ pub fn start() {
                         add_time(str_val(time));
                     }
                 }
-                let height = preferred_height().min(1200.0);
+                let height = 866.0;
                 let _ = invoke("meternest_settings_fit", json!({"height":height})).await;
             }
             Err(_) => show_message(tr!("读取设置失败，请关闭后重试")),

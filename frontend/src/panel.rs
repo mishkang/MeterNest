@@ -10,7 +10,7 @@ use wasm_bindgen_futures::spawn_local;
 use web_sys::Node;
 
 const PAGE_SIZE: usize = 3;
-const WINDOW_HEIGHT: f64 = 530.0;
+const WINDOW_HEIGHT: f64 = 669.0;
 const MODEL_TOOLTIP_DELAY_MS: i32 = 350;
 type PendingTooltip = (i32, Closure<dyn FnMut()>);
 
@@ -141,7 +141,10 @@ fn quota_row(quota: &Value, label: &str) -> El {
     let class_name = if percent <= 15.0 { "quota low" } else if quota["key"] == "fable" { "quota fable" } else { "quota" };
     let row = el("div", class_name, "");
     let heading = el("div", "quota-heading", "");
-    append(&heading, &[el("span", "", label), el("strong", "", tr!("{0}% 剩余", percent))]);
+    let value = el("strong", "", percent.to_string());
+    let suffix = tr!("{0}% 剩余", "");
+    append(&value, &[el("small", "", "%"), el("span", "", suffix.trim_matches(['%', ' ']))]);
+    append(&heading, &[el("span", "", label.replace("小时额度", " 小时额度").replace("周额度", " 周额度")), value]);
     let track = el("div", "track", "");
     let fill = el("div", "fill", "");
     style(&fill, "width", &format!("{percent}%"));
@@ -149,7 +152,8 @@ fn quota_row(quota: &Value, label: &str) -> El {
     append(&row, &[heading, track]);
     let time = &quota["resetsAt"];
     if !time.is_null() {
-        let recovery = el("div", "quota-time", tr!("恢复：{0}{1}", date(time, true), remaining(time)));
+        let recovery = el("div", "quota-time", tr!("恢复于 {0}", date(time, true)));
+        append(&recovery, &[el("span", "", remaining(time).trim_start_matches([' ', '·']))]);
         attr(&recovery, "title", date(time, false));
         append(&row, &[recovery]);
     }
@@ -281,14 +285,12 @@ fn render_usage(state: &Value) {
             append(&container, &[quota_row(quota, &duration(&quota["windowDurationMins"]))]);
         }
     }
-    text(
-        "reset-credits",
-        if account["resetCredits"].is_null() {
-            String::new()
-        } else {
-            tr!("可用重置次数：{0}", number(&account["resetCredits"]))
-        },
-    );
+    let resets = id("reset-credits");
+    clear(&resets);
+    if !account["resetCredits"].is_null() {
+        let count = el("strong", "", number(&account["resetCredits"]).to_string());
+        append(&resets, &[el("span", "", tr!("可用重置次数：{0}", "").trim_end_matches('：')), count]);
+    }
     let time = id("usage-time");
     attr(&time, "title", date(&state["updatedAt"], false));
     let mut updated = update_time(
@@ -749,7 +751,7 @@ impl Panel {
             append(
                 &info,
                 &[
-                    model_icon(&value.icon_url, value.icon_template),
+                    model_icon(&value.icon_url, value.icon_template, &value.name),
                     el("h3", "model-name", &value.name),
                 ],
             );
@@ -840,6 +842,7 @@ impl Panel {
                     el("span", "muted", tr!("总剩余积分")),
                 ],
             );
+            let bar = el("div", "balance-bar", "");
             let categories = el("div", "credit-categories", "");
             for (kind, label) in [
                 ("base", "套餐基础积分"),
@@ -854,6 +857,13 @@ impl Panel {
                 }
                 let item = el("div", "credit-category", "");
                 attr(&item, "data-kind", kind);
+                let amount = number(&breakdown[kind]);
+                if amount > 0.0 {
+                    let part = el("span", "", "");
+                    attr(&part, "data-kind", kind);
+                    style(&part, "flex-grow", &amount.to_string());
+                    append(&bar, &[part]);
+                }
                 append(
                     &item,
                     &[
@@ -871,7 +881,7 @@ impl Panel {
                 );
                 append(&categories, &[item]);
             }
-            append(&usage, &[balance, categories]);
+            append(&usage, &[balance, bar, categories]);
         } else {
             append(
                 &usage,
@@ -1045,6 +1055,7 @@ impl Panel {
         if !state.is_object() {
             return;
         }
+        crate::apply_theme(&state["theme"]);
         hide_tip();
         let codex = enabled(&state, "codex");
         let workbuddy = enabled(&state, "workbuddy");
@@ -1106,7 +1117,7 @@ impl Panel {
             state["accountLoading"].as_bool().unwrap_or(yes(&state["loading"]))
         };
         disabled(&id("refresh"), loading);
-        text("refresh", tr!(if loading { "读取中…" } else { "刷新" }));
+        text("refresh-text", tr!(if loading { "读取中…" } else { "刷新" }));
         hidden(&id("codex-content"), work);
         hidden(&id("workbuddy-content"), !work);
         for tab in all("[data-provider]") {
@@ -1242,9 +1253,11 @@ impl Panel {
     }
 }
 
-fn model_icon(url: &str, template: bool) -> El {
+fn model_icon(url: &str, template: bool, name: &str) -> El {
     if url.is_empty() {
-        let icon = el("span", "model-icon model-icon-fallback", "");
+        let initials: String = name.split(|c: char| !c.is_alphanumeric())
+            .filter_map(|part| part.chars().next()).take(2).collect();
+        let icon = el("span", "model-icon model-icon-fallback", &initials.to_uppercase());
         attr(&icon, "aria-hidden", "true");
         return icon;
     }
@@ -1265,10 +1278,11 @@ fn model_icon(url: &str, template: bool) -> El {
     ] {
         attr(&icon, name, value);
     }
+    let name = name.to_owned();
     let old = icon.clone();
     on(&icon, "error", move |_| {
         if let Some(parent) = old.parent_node() {
-            let _ = parent.replace_child(&model_icon("", false), &old);
+            let _ = parent.replace_child(&model_icon("", false, &name), &old);
         }
     });
     attr(&icon, "src", url);
@@ -1442,7 +1456,7 @@ pub fn start() {
                 }),
                 Err(_) => {
                     disabled(&id("refresh"), false);
-                    text("refresh", tr!("刷新"));
+                    text("refresh-text", tr!("刷新"));
                 }
             }
         });

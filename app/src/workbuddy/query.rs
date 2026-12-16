@@ -150,7 +150,7 @@ pub async fn run_query(
 async fn attach_icons(models: &mut [meternest_model_rules::Model], shared: &Arc<Mutex<Transport>>) {
     let mut missing = models
         .iter_mut()
-        .filter(|model| model.icon_url.is_empty())
+        .filter(|model| !model.icon_url.starts_with("data:"))
         .collect::<Vec<_>>();
     if missing.is_empty() {
         return;
@@ -170,7 +170,9 @@ async fn attach_icons(models: &mut [meternest_model_rules::Model], shared: &Arc<
             if let Some(icons) = value.as_array() {
                 for (model, icon) in chunk.iter_mut().zip(icons) {
                     if let Some(url) = icon["iconUrl"].as_str() {
-                        model.icon_url = meternest_model_rules::icon_url(url);
+                        let local = meternest_model_rules::icon_url(url);
+                        if local.is_empty() { continue; }
+                        model.icon_url = local;
                         model.icon_template = icon["iconTemplate"] == true;
                     }
                 }
