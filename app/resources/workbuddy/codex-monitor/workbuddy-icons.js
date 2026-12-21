@@ -75,7 +75,9 @@ function clientIconReader(source) {
     const key = `${model.id} ${model.name}`.toLowerCase()
     const exact = [model.id, model.name].map(item => String(item).toLowerCase()).find(item => catalog.has(item))
     const brand = exact || [...catalog.keys()].find(item => !['fast', 'balanced', 'primary', 'deep', 'auto', 'auto-chat', 'default-model', 'default'].includes(item) && (key.includes(item) || item === 'openai' && key.includes('gpt')))
-    const name = catalog.get(brand)
+    // WorkBuddy uses DefaultModelIcon for unbranded built-in models.
+    // Keep a configured remote image when there is no local brand match.
+    const name = catalog.get(brand) || (!model.hasIcon && catalog.get('default'))
     if (!name) return null
     const svg = serialize(component(name, 0))
     if (!svg.startsWith('<svg ') || Buffer.byteLength(svg) > 65536) return null

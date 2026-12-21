@@ -250,7 +250,7 @@ async function startSession({ root, sharedDir, configDir, kind, expectedAccountK
     }
     const icons = async models => {
       if (kind !== 'models' || !Array.isArray(models) || models.length > 1000) throw failure('NETWORK_ERROR')
-      const items = models.map(({ id, name }) => ({ id: String(id).slice(0, 160), name: String(name).slice(0, 160) }))
+      const items = models.map(({ id, name, hasIcon }) => ({ id: String(id).slice(0, 160), name: String(name).slice(0, 160), hasIcon: hasIcon === true }))
       await attachClientIcons(root, items, fs)
       return items.map(({ iconUrl, iconTemplate }) => ({ iconUrl, iconTemplate }))
     }

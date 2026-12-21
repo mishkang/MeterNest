@@ -48,7 +48,8 @@
       <path d="M62 -15 C201 48 235 -45 282 0" stroke="currentColor" stroke-width=".65" opacity="0.105"/>
       <path d="M65 -15 C204 52 237 -51 282 -3" stroke="currentColor" stroke-width=".65" opacity="0.102"/>
       <path d="M68 -15 C207 56 239 -57 282 -6" stroke="currentColor" stroke-width=".65" opacity="0.099"/>
-    </svg><h1><span class="mark"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5l8 8 8-8v14"/></svg></span>额度速览<span class="live-dot"></span></h1><button id="refresh" title="刷新数据"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg><span id="refresh-text">刷新</span></button></header>
+    </svg><h1><span class="mark"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5l8 8 8-8v14"/></svg></span>额度速览<span class="live-dot"></span></h1><button id="proxy-launch" hidden title="使用代理启动 Codex"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 4 20 12 6 20Z"/></svg><span id="proxy-launch-text">启动</span></button><button id="refresh" title="刷新数据"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg><span id="refresh-text">刷新</span></button></header>
+  <div id="launch-notice" hidden role="status"><span id="launch-msg"></span><button id="launch-confirm" hidden>确认重启</button><button id="launch-dismiss" aria-label="关闭">×</button></div>
   <nav class="provider-tabs" role="tablist" aria-label="额度来源">
     <button id="tab-codex" role="tab" aria-selected="true" aria-controls="codex-content" data-provider="codex"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8l4 4-4 4m7 0h5M5 3h14q3 0 3 3v12q0 3-3 3H5q-3 0-3-3V6q0-3 3-3Z"/></svg>Codex</button>
     <button id="tab-workbuddy" role="tab" aria-selected="false" aria-controls="workbuddy-content" tabindex="-1" data-provider="workbuddy"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M7 6h10q4 0 4 4v6q0 4-4 4H7q-4 0-4-4v-6q0-4 4-4ZM9 12v2m6-2v2M1 12v2m22-2v2"/></svg>WorkBuddy</button>
@@ -56,7 +57,7 @@
   <main>
     <div id="codex-content" class="provider-content" role="tabpanel" aria-labelledby="tab-codex">
     <section class="account-card" aria-labelledby="account-title">
-      <div class="account-heading"><h2 id="account-title">本机账号</h2><span id="identity" class="muted">通过本机 Codex 只读接口获取</span><button type="button" id="quota-account-picker" aria-label="选择额度账号" aria-expanded="false" aria-controls="quota-account-options" hidden><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h17l-4-4M21 16H4l4 4"/></svg></button><span id="plan" class="badge"></span></div>
+      <div class="account-heading"><h2 id="account-title">本机账号</h2><span id="identity" class="muted">通过本机 Codex 只读接口获取</span><span id="account-error" class="account-error" hidden aria-label="额度查询失败">!</span><span id="plan" class="badge"></span><button type="button" id="quota-account-picker" aria-label="选择额度账号" aria-expanded="false" aria-controls="quota-account-options" hidden><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h17l-4-4M21 16H4l4 4"/></svg></button></div>
       <div id="quota-account-options" role="group" aria-label="选择额度账号" hidden></div>
       <div id="usage" aria-live="polite"><p class="empty">正在读取额度…</p></div>
       <div class="account-foot"><p id="usage-time" class="footnote"></p><span id="reset-credits" class="footnote"></span></div>
@@ -76,7 +77,7 @@
     </div>
     <div id="workbuddy-content" class="provider-content" role="tabpanel" aria-labelledby="tab-workbuddy" hidden>
       <section class="account-card" aria-labelledby="workbuddy-title">
-        <div class="account-heading"><h2 id="workbuddy-title">本机账号</h2><span id="workbuddy-identity" class="muted">通过本机 WorkBuddy 读取</span><button type="button" id="points-account-picker" aria-label="选择积分账号" aria-expanded="false" aria-controls="points-account-options" hidden><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h17l-4-4M21 16H4l4 4"/></svg></button><span id="workbuddy-plan" class="badge">WorkBuddy</span></div>
+        <div class="account-heading"><h2 id="workbuddy-title">本机账号</h2><span id="workbuddy-identity" class="muted">通过本机 WorkBuddy 读取</span><span id="workbuddy-error" class="account-error" hidden aria-label="积分查询失败">!</span><span id="workbuddy-plan" class="badge">WorkBuddy</span><button type="button" id="points-account-picker" aria-label="选择积分账号" aria-expanded="false" aria-controls="points-account-options" hidden><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h17l-4-4M21 16H4l4 4"/></svg></button></div>
         <div id="points-account-options" role="group" aria-label="选择积分账号" hidden></div>
         <div id="workbuddy-usage" aria-live="polite"></div>
         <p id="workbuddy-time" class="footnote"></p>
@@ -108,10 +109,9 @@
       <button type="button" class="link" id="record-back"><span class="back-chevron" aria-hidden="true"></span><span>返回列表</span></button>
       <button type="button" class="link" id="record-original">查看原文 ↗</button>
     </div>
-    <div class="section-heading"><span><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8l4 4-4 4m7 0h5M5 3h14q3 0 3 3v12q0 3-3 3H5q-3 0-3-3V6q0-3 3-3Z"/></svg> Codex</span><span id="record-detail-stage" class="badge"></span></div>
-    <h2 id="record-detail-title"></h2>
+    <div class="record-title-row"><h2 id="record-detail-title"></h2><span id="record-detail-stage" class="badge"></span></div>
     <p id="record-detail-summary" hidden></p>
-    <div class="story-date"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><span id="record-detail-info"></span></div>
+    <div class="story-date" id="record-detail-info"></div><dl id="record-facts" class="record-facts" hidden><div><dt>首次公告</dt><dd id="record-first-announcement"></dd></div><div><dt>到账时间</dt><dd id="record-arrival"></dd></div><div><dt>覆盖范围</dt><dd id="record-scope"></dd></div></dl>
     </div>
     <div id="record-detail-body" tabindex="0" aria-label="动态消息">
       <h2>动态时间线</h2>

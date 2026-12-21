@@ -28,22 +28,32 @@ pub fn close_menu(restore_focus: bool) {
 }
 
 fn run(action: &str, account: &str) {
+    run_with_pid(action, account, Value::Null);
+}
+
+fn run_with_pid(action: &str, account: &str, pid: Value) {
     if BUSY.replace(true) {
         return;
     }
     close_menu(false);
     disabled(&id("add-codex-account"), true);
+    disabled(&id("refresh-codex-accounts"), true);
+    if action == "refresh-all" {
+        flag(&id("refresh-codex-accounts"), "aria-busy", true);
+        text("refresh-codex-label", tr!("刷新中…"));
+    }
     hidden(&id("retry-codex-accounts"), true);
     let login = matches!(action, "add" | "relogin");
     hidden(&id("cancel-codex-login"), !login);
     disabled(&id("cancel-codex-login"), !login);
     text("codex-account-status", match action {
+        "list" | "refresh-all" => String::new(),
         "add" | "relogin" => tr!("请保持设置窗口打开，并在 15 分钟内完成浏览器授权。"),
-        "switch" => tr!("正在切换账号…"),
+        "switch" => tr!("正在检查…"),
         _ => tr!("正在检测本机 Codex 账号…"),
     });
     let action = action.to_owned();
-    let request = json!({"action":action,"id":account});
+    let request = json!({"action":action,"id":account,"pid":pid});
     spawn_local(async move {
         match invoke("meternest_codex_accounts", request).await {
             Ok(state) if yes(&state["cancelled"]) => {
@@ -52,8 +62,11 @@ fn run(action: &str, account: &str) {
             Ok(state) => {
                 render(&state);
                 let status = match action.as_str() {
+                    "refresh-all" if yes(&state["refreshTimedOut"]) => tr!("刷新超时，部分账号可能仍在更新。"),
+                    "refresh-all" if yes(&state["refreshIncomplete"]) => tr!("部分账号未能获取最新额度，请稍后重试。"),
                     "import" => tr!("账号已导入"),
-                    "switch" => tr!("账号已切换，可以打开 Codex。"),
+                    "switch" if yes(&state["launchFailed"]) => tr!("账号已切换，未能确认 Codex 启动，请检查客户端。"),
+                    "switch" => tr!("账号已切换。"),
                     "add" | "relogin" => tr!("账号登录成功"),
                     "remove" => tr!("账号已移除"),
                     _ => String::new(),
@@ -61,7 +74,7 @@ fn run(action: &str, account: &str) {
                 text("codex-account-status", status);
             }
             Err(error) => {
-                if action != "list" {
+                if !matches!(action.as_str(), "list" | "refresh-all") {
                     if let Ok(state) = invoke("meternest_codex_accounts", json!({"action":"list"})).await {
                         render(&state);
                     }
@@ -74,6 +87,11 @@ fn run(action: &str, account: &str) {
         let restore_focus = document().active_element().is_some_and(|element| element.id() == "cancel-codex-login");
         hidden(&id("cancel-codex-login"), true);
         disabled(&id("add-codex-account"), false);
+        if action == "refresh-all" {
+            flag(&id("refresh-codex-accounts"), "aria-busy", false);
+            text("refresh-codex-label", tr!("刷新列表"));
+        }
+        disabled(&id("refresh-codex-accounts"), false);
         if restore_focus {
             focus(&id("add-codex-account"));
         }
@@ -150,17 +168,21 @@ fn render_quota(container: &El, quota: &Value) {
         append(&details, &[el("span", "", tr!("可用重置次数：{0}", count))]);
     }
     let now = js_sys::Date::now();
-    let next_recovery = windows.iter()
-        .filter_map(|window| window["resetsAt"].as_f64())
-        .map(|seconds| seconds * 1000.0)
-        .filter(|time| time.is_finite() && *time > now)
-        .min_by(f64::total_cmp);
-    if let Some(at) = next_recovery {
+    for window in windows {
+        let Some(at) = window["resetsAt"].as_f64()
+            .map(|seconds| seconds * 1000.0)
+            .filter(|time| time.is_finite() && *time > now)
+        else { continue };
         let date = crate::i18n::date_format(at, &[
             ("month", "2-digit"), ("day", "2-digit"), ("hour", "2-digit"),
             ("minute", "2-digit"), ("second", "2-digit"), ("hourCycle", "h23"),
         ]);
-        append(&details, &[el("span", "", tr!("额度恢复：{0}", date))]);
+        let label = match number(&window["windowDurationMins"]) {
+            300.0 => tr!("5小时恢复：{0}", date),
+            10080.0 => tr!("7天恢复：{0}", date),
+            _ => tr!("额度恢复：{0}", date),
+        };
+        append(&details, &[el("span", "", label)]);
     }
     if let Some(sampled) = quota["sampledAt"].as_f64().filter(|at| {
         *at > 0.0 && (!windows.is_empty() || quota["resetCredits"].is_number())
@@ -169,10 +191,35 @@ fn render_quota(container: &El, quota: &Value) {
         append(&details, &[el("span", "", tr!("上次读取：{0}", date))]);
     }
     if details.has_child_nodes() {
-        attr(&details, "title", details.text_content().unwrap_or_default());
         append(container, &[details]);
     }
     hidden(container, !container.has_child_nodes());
+}
+
+fn render_subscription(metadata: &El, account: &Value) {
+    clear(metadata);
+    let plan = str_val(&account["plan"]);
+    if !plan.is_empty() {
+        append(metadata, &[el("span", "", plan)]);
+    }
+    if let Some(until) = account["subscriptionUntil"].as_f64().filter(|date| *date > 0.0) {
+        let date = crate::i18n::date_format(until, &[
+            ("timeZone", "Asia/Shanghai"),
+            ("year", "numeric"), ("month", "2-digit"), ("day", "2-digit"),
+            ("hour", "2-digit"), ("minute", "2-digit"), ("second", "2-digit"),
+            ("hourCycle", "h23"),
+        ]);
+        let label = if until > js_sys::Date::now() {
+            tr!("套餐有效期至 {0}", date)
+        } else {
+            tr!("上次记录到期时间：{0}", date)
+        };
+        append(metadata, &[el("span", "", label)]);
+    } else if matches!(plan, "Go" | "Plus" | "Pro" | "Business" | "Enterprise" | "Edu") {
+        append(metadata, &[el("span", "", tr!("套餐有效期未知"))]);
+    }
+    hidden(metadata, !metadata.has_child_nodes());
+    attr(metadata, "title", metadata.text_content().unwrap_or_default());
 }
 
 fn row(account: &Value, pending: bool) -> El {
@@ -195,25 +242,9 @@ fn row(account: &Value, pending: bool) -> El {
     }
     let copy = el("div", "row-copy", "");
     let metadata = el("div", "codex-account-meta", "");
-    let plan = str_val(&account["plan"]);
-    if !plan.is_empty() {
-        append(&metadata, &[el("span", "", plan)]);
-    }
-    if let Some(until) = account["subscriptionUntil"].as_f64().filter(|date| *date > js_sys::Date::now()) {
-        let date = crate::i18n::date_format(until, &[
-            ("timeZone", "Asia/Shanghai"),
-            ("year", "numeric"), ("month", "2-digit"), ("day", "2-digit"),
-            ("hour", "2-digit"), ("minute", "2-digit"), ("second", "2-digit"),
-            ("hourCycle", "h23"),
-        ]);
-        append(&metadata, &[el("span", "", tr!("套餐有效期至 {0}", date))]);
-    } else if matches!(plan, "Plus" | "Pro" | "Business" | "Enterprise" | "Edu") {
-        append(&metadata, &[el("span", "", tr!("套餐有效期未知"))]);
-    }
-    if metadata.has_child_nodes() {
-        attr(&metadata, "title", metadata.text_content().unwrap_or_default());
-        append(&title, &[metadata]);
-    }
+    attr(&metadata, "data-subscription-account", account_id);
+    render_subscription(&metadata, account);
+    append(&title, &[metadata]);
     append(&copy, &[title]);
     let quota = el("div", "codex-account-quota", "");
     attr(&quota, "data-quota-account", account_id);
@@ -317,6 +348,23 @@ pub fn start() {
     attr(&popup, "id", "codex-account-menu");
     hidden(&popup, true);
     append(&body(), &[popup]);
+    listen("codex-switch-progress", |event| {
+        if !BUSY.get() { return; }
+        text("codex-account-status", match str_val(&event["stage"]) {
+            "quit" => tr!("正在退出 Codex…"),
+            "switch" => tr!("正在切换账号…"),
+            "proxy" => tr!("正在使用代理启动 Codex…"),
+            "launch" => tr!("正在启动 Codex…"),
+            _ => return,
+        });
+    });
+    listen("meternest-codex-subscription", |event| {
+        for element in all("[data-subscription-account]") {
+            if get_attr(&element, "data-subscription-account") == str_val(&event["id"]) {
+                render_subscription(&element, &event);
+            }
+        }
+    });
     listen("meternest-codex-account-quota", |event| {
         for element in all("[data-quota-account]") {
             if get_attr(&element, "data-quota-account") == str_val(&event["id"]) {
@@ -324,6 +372,7 @@ pub fn start() {
             }
         }
     });
+    click(&id("refresh-codex-accounts"), || run("refresh-all", ""));
     click(&id("add-codex-account"), || run("add", ""));
     click(&id("cancel-codex-login"), cancel_login);
     click(&id("retry-codex-accounts"), refresh);
@@ -344,7 +393,24 @@ pub fn start() {
         }
         match operation.as_str() {
             "menu" => open_menu(action, &id),
-            "switch" => confirm("switch", id, tr!("将本机 Codex 切换到所选账号？")),
+            "switch" => {
+                let anchor = ANCHOR.with_borrow(Clone::clone);
+                close_menu(false);
+                spawn_local(async move {
+                    let Ok(state) = invoke("meternest_client_proxy", json!({"action":"read"})).await else {
+                        text("codex-account-status", tr!("客户端状态已变化，请重新确认切换。"));
+                        return;
+                    };
+                    if BUSY.get() || CONFIRM.with_borrow(Option::is_some) { return; }
+                    let pid = state["pid"].clone();
+                    let prompt = if pid.is_number() {
+                        tr!("切换账号将退出并重新启动 Codex。请先保存任务，是否继续？")
+                    } else {
+                        tr!("将本机 Codex 切换到所选账号？")
+                    };
+                    show_confirmation(prompt, anchor, move || run_with_pid("switch", &id, pid));
+                });
+            }
             "remove" => confirm("remove", id, tr!("从 MeterNest 移除此账号？")),
             "automation" => crate::settings::open_account_automation(id),
             "import" => run("import", &id),

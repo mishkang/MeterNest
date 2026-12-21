@@ -48,6 +48,8 @@ fn build_ui() -> Result<()> {
     ]))?;
     let bindgen =
         std::env::var_os("METERNEST_WASM_BINDGEN").unwrap_or_else(|| "wasm-bindgen".into());
+    fs::create_dir_all(root().join("ui/runtime/assets"))?;
+    fs::copy(root().join("ui/assets/tibo-sottiaux.png"), root().join("ui/runtime/assets/tibo-sottiaux.png"))?;
     execute(
         Command::new(bindgen)
             .current_dir(root())

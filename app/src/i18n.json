@@ -1,4 +1,20 @@
 {
+  "等待 Codex 退出超时，未切换账号。": ["Timed out waiting for Codex to quit. Account unchanged.", "Délai de fermeture de Codex dépassé. Compte inchangé.", "Codex の終了待ちがタイムアウトしました。切り替えていません。", "Codex 종료 대기 시간이 초과되어 전환하지 않았습니다.", "等待 Codex 結束逾時，未切換帳號。"],
+  "Codex 拒绝退出，未切换账号。": ["Codex refused to quit. Account unchanged.", "Codex a refusé de quitter. Compte inchangé.", "Codex が終了を拒否しました。切り替えていません。", "Codex가 종료를 거부하여 전환하지 않았습니다.", "Codex 拒絕結束，未切換帳號。"],
+  "代理不可用，未退出 Codex。": ["Proxy unavailable. Codex was left running.", "Proxy indisponible. Codex reste ouvert.", "プロキシが使えないため Codex を終了しませんでした。", "프록시를 사용할 수 없어 Codex를 종료하지 않았습니다.", "代理無法使用，未結束 Codex。"],
+  "客户端正在更新或不可用，请稍后重试。": ["Client updating or unavailable. Try again later.", "Client en cours de mise à jour ou indisponible. Réessayez plus tard.", "更新中または利用できません。後で再試行してください。", "업데이트 중이거나 사용할 수 없습니다. 나중에 다시 시도하세요.", "用戶端更新中或無法使用，請稍後重試。"],
+  "客户端状态已变化，请重新确认切换。": ["Client state changed. Confirm the switch again.", "État du client modifié. Confirmez à nouveau.", "状態が変わりました。切り替えを再確認してください。", "상태가 변경되었습니다. 전환을 다시 확인하세요.", "用戶端狀態已變更，請重新確認切換。"],
+  "正在启动 Codex…": ["Starting Codex…", "Démarrage de Codex…", "Codex を起動中…", "Codex 시작 중…", "正在啟動 Codex…"],
+  "正在使用代理启动 Codex…": ["Starting Codex with proxy…", "Démarrage de Codex avec le proxy…", "プロキシで Codex を起動中…", "프록시로 Codex 시작 중…", "正在使用代理啟動 Codex…"],
+  "正在退出 Codex…": ["Quitting Codex…", "Fermeture de Codex…", "Codex を終了中…", "Codex 종료 중…", "正在結束 Codex…"],
+  "账号已切换，未能确认 Codex 启动，请检查客户端。": ["Account switched. Check whether Codex started correctly.", "Compte changé. Vérifiez le démarrage de Codex.", "切り替えました。Codex の起動状態を確認してください。", "계정이 전환되었습니다. Codex 실행 상태를 확인하세요.", "帳號已切換，請檢查 Codex 是否正常啟動。"],
+  "账号已切换。": ["Account switched.", "Compte changé.", "アカウントを切り替えました。", "계정이 전환되었습니다.", "帳號已切換。"],
+  "切换账号将退出并重新启动 Codex。请先保存任务，是否继续？": ["Switching accounts will quit and reopen Codex. Save your work first. Continue?", "Codex va quitter puis redémarrer. Enregistrez votre travail. Continuer ?", "切り替えると Codex が再起動します。作業を保存してから続けますか？", "계정을 전환하면 Codex가 재시작됩니다. 작업을 저장한 후 계속할까요?", "切換帳號將結束並重新啟動 Codex。請先儲存工作，是否繼續？"],
+  "Codex 刷新规则": ["Codex refresh rules", "Actualisation de Codex", "Codex の更新", "Codex 새로고침 규칙", "Codex 重新整理規則"],
+  "按「Codex 额度」间隔只查当前账号。公开动态单独定时更新，点击「刷新」可同时更新两者。": ["The Codex quota interval applies only to the current account. Public updates have a separate schedule. Refresh updates both.", "La fréquence du quota Codex concerne le compte actif. Les actualités ont leur propre fréquence. « Actualiser » met à jour les deux.", "設定した間隔で現在のアカウントの利用枠のみ確認します。公開情報は別の間隔で更新され、「更新」で両方を確認できます。", "설정한 간격으로 현재 계정의 한도만 확인합니다. 공개 소식은 별도로 갱신되며 새로고침하면 둘 다 업데이트됩니다.", "依「Codex 額度」間隔只查目前帳號。公開動態另行定時更新，按「重新整理」可同時更新兩者。"],
+  "自动检查": ["Automatic checks", "Vérification automatique", "自動確認", "자동 확인", "自動檢查"],
+  "启动时检查所有可用账号。之后每个账号在 5 小时或 7 天额度恢复、套餐到期时刷新，至少每 30 分钟检查一次。": ["All available accounts are checked at startup. Each is checked when its 5-hour or 7-day quota resets or its plan expires, and at least every 30 minutes.", "Chaque compte disponible est vérifié au démarrage, au renouvellement des quotas de 5 h et 7 jours, à expiration du forfait et au moins toutes les 30 minutes.", "起動時に利用可能な全アカウントを確認します。各アカウントの 5 時間枠・7 日間枠のリセット時とプラン満了時に加え、少なくとも 30 分ごとに確認します。", "시작 시 사용 가능한 모든 계정을 확인합니다. 이후 계정별로 5시간 또는 7일 한도 초기화 시점과 요금제 만료 시점에 확인하며 최소 30분마다 확인합니다.", "啟動時檢查所有可用帳號。之後每個帳號在 5 小時或 7 天額度恢復、方案到期時更新，至少每 30 分鐘檢查一次。"],
+  "在「账号管理」中点击「刷新列表」，更新所有可用账号的额度、重置次数、套餐和有效期。": ["In Accounts, click Refresh list to update quotas, remaining resets, plans and expiration dates for all available accounts.", "Dans Comptes, cliquez sur « Actualiser la liste » pour actualiser les quotas, réinitialisations restantes, forfaits et dates d’expiration de tous les comptes disponibles.", "アカウント管理で「リストを更新」を押すと、利用可能な全アカウントの利用枠、リセット残数、プランと有効期限を更新します。", "계정 관리에서 목록 새로고침을 클릭하면 사용 가능한 모든 계정의 한도, 남은 초기화 횟수, 요금제 및 만료일이 업데이트됩니다.", "在「帳號管理」中按「重新整理列表」，更新所有可用帳號的額度、重設次數、方案和有效期。"],
   "需要授权": ["Authorization required", "Autorisation requise", "認証が必要です", "인증 필요", "需要授權"],
   "请在设置 → 账号管理 → WorkBuddy 中点击「⋯ → 重新登录」完成授权。": ["Go to Settings → Accounts → WorkBuddy and choose ⋯ → Sign in again.", "Dans Réglages → Comptes → WorkBuddy, choisissez ⋯ → Se reconnecter.", "設定 → アカウント管理 → WorkBuddy で「⋯ → 再ログイン」を選択してください。", "설정 → 계정 관리 → WorkBuddy에서 ⋯ → 다시 로그인을 선택하세요.", "請在設定 → 帳號管理 → WorkBuddy 中點擊「⋯ → 重新登入」完成授權。"],
   "显示上次读取的积分。": ["Showing the last known balance.", "Dernier solde connu.", "前回の残高を表示中です。", "마지막 잔액을 표시합니다.", "顯示上次讀取的積分。"],
@@ -1138,6 +1154,8 @@
     "{0}% 남음",
     "{0}% 剩餘"
   ],
+  "5小时恢复：{0}": ["5h reset: {0}", "Réinit. 5 h : {0}", "5時間枠リセット：{0}", "5시간 초기화: {0}", "5小時恢復：{0}"],
+  "7天恢复：{0}": ["7d reset: {0}", "Réinit. 7 j : {0}", "7日枠リセット：{0}", "7일 초기화: {0}", "7天恢復：{0}"],
   "额度恢复：{0}": [
     "Quota resets: {0}",
     "Réinitialisation du quota : {0}",
@@ -2514,6 +2532,11 @@
     "추가된 계정",
     "已新增帳號"
   ],
+  "刷新中…": ["Refreshing…", "Actualisation…", "更新中…", "새로고침 중…", "重新整理中…"],
+  "刷新超时，部分账号可能仍在更新。": ["Refresh timed out. Some accounts may still be updating.", "Délai dépassé. Certains comptes peuvent encore être en cours de mise à jour.", "更新がタイムアウトしました。一部のアカウントは更新中の可能性があります。", "시간이 초과되었습니다. 일부 계정은 아직 업데이트 중일 수 있습니다.", "重新整理逾時，部分帳號可能仍在更新。"],
+  "部分账号未能获取最新额度，请稍后重试。": ["Could not refresh some accounts’ quotas. Try again later.", "Certains quotas sont indisponibles. Réessayez plus tard.", "一部のアカウントの利用枠を更新できませんでした。後で再試行してください。", "일부 계정의 한도를 업데이트하지 못했습니다. 나중에 다시 시도하세요.", "部分帳號未能取得最新額度，請稍後重試。"],
+  "刷新列表": ["Refresh list", "Actualiser la liste", "リストを更新", "목록 새로고침", "重新整理列表"],
+  "暂时无法刷新，请检查网络和 Codex 显示设置。": ["Check your connection and Codex display settings.", "Vérifiez la connexion et les réglages d’affichage de Codex.", "接続と Codex の表示設定を確認してください。", "네트워크 및 Codex 표시 설정을 확인하세요.", "暫時無法重新整理，請檢查網路和 Codex 顯示設定。"],
   "添加账号": [
     "Add account",
     "Ajouter un compte",
@@ -2766,6 +2789,13 @@
     "確定",
     "확인",
     "確定"
+  ],
+  "上次记录到期时间：{0}": [
+    "Last recorded expiry: {0}",
+    "Dernière échéance connue : {0}",
+    "前回記録された有効期限：{0}",
+    "마지막으로 기록된 만료일: {0}",
+    "上次記錄到期時間：{0}"
   ],
   "套餐有效期未知": [
     "Plan expiry unknown",

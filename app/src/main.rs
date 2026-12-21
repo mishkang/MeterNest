@@ -3,6 +3,7 @@ compile_error!("MeterNest supports macOS only");
 
 mod automations;
 mod bridge;
+mod client_proxy;
 mod codex_accounts;
 mod constants;
 mod core;
@@ -29,6 +30,14 @@ use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent};
 
 fn main() {
     let argv: Vec<String> = std::env::args().collect();
+    #[cfg(debug_assertions)]
+    if argv.iter().any(|arg| arg == "--layout-probe") {
+        if let Err(error) = desktop::run(desktop::smoke::layout_probe, true) {
+            eprintln!("probe: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(debug_assertions)]
     if argv.iter().any(|arg| arg == "--desktop-smoke") {
         if let Err(error) = desktop::run(desktop::smoke::launch, true) {
@@ -77,6 +86,7 @@ fn launch(app: &AppHandle, argv: Vec<String>, tray_only: bool) -> Result<()> {
     handle.post_job(Box::new(move |core| {
         let ready = monitor::start(core, at_login);
         core.ready = ready;
+        client_proxy::startup(core);
         if ready {
             {
                 automations::scheduler::start(core);
@@ -248,6 +258,7 @@ fn build_core(
             pending_navigate: None,
         },
         ready: false,
+        client_proxy: Default::default(),
         codex_switching: false,
         workbuddy_accounts: Default::default(),
         codex_login_cancel: None,

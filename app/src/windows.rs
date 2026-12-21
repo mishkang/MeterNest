@@ -3,7 +3,7 @@ use crate::desktop::{AppHandle, View, WebviewWindow};
 use crate::macos;
 
 const PANEL_WIDTH: f64 = 386.0;
-pub const PANEL_HEIGHT: f64 = 669.0;
+pub const PANEL_HEIGHT: f64 = 664.0;
 // Transparent space for the CSS shadow. Keep in sync with panel.css.
 const PANEL_SHADOW_SIDE: f64 = 24.0;
 const PANEL_SHADOW_BOTTOM: f64 = 32.0;

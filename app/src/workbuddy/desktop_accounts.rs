@@ -42,6 +42,43 @@ fn uid(value: &Value) -> Option<String> {
         .or_else(|| value.as_u64().map(|n| n.to_string()))
 }
 
+pub(super) struct Nickname {
+    pub name: String,
+    pub saved_at: i64,
+    pub enterprise: bool,
+}
+
+fn snapshot_name(primary: &Value, expected: &str, now: i64) -> Option<Nickname> {
+    let saved_at = primary["savedAt"].as_i64()?;
+    // Match WorkBuddy's 30-day lifetime for the first-screen snapshot.
+    if saved_at > now || saved_at < now - 30 * 86_400_000 {
+        return None;
+    }
+    let user = uid(&primary["uid"])?;
+    let workspace = match &primary["enterpriseId"] {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        other => uid(other)?,
+    };
+    if workspace.is_empty() && primary["type"].as_str().is_some_and(|t| !t.is_empty() && t != "personal") {
+        return None;
+    }
+    if super::browser::account_id(&user, &workspace) != expected {
+        return None;
+    }
+    let name = primary["nickname"].as_str()?.trim();
+    if name.is_empty() || name.chars().count() > 200 || name.chars().any(char::is_control) {
+        return None;
+    }
+    Some(Nickname { name: name.to_owned(), saved_at, enterprise: !workspace.is_empty() })
+}
+
+pub(super) fn cached_name(expected: &str) -> Option<Nickname> {
+    let raw = read_owned(&super::ipc_client::snapshot_path()).ok()?;
+    let snapshot: Value = serde_json::from_str(&raw).ok()?;
+    snapshot_name(&snapshot["primary"], expected, crate::util::now_ms())
+}
+
 fn mismatch(raw: &str, snapshot: &Value) -> bool {
     let Ok(login) = serde_json::from_str::<Value>(raw) else {
         return true;
@@ -381,6 +418,21 @@ mod tests {
         assert!(validate_target(&login.to_string(), &id, 40000).is_err());
         login["auth"]["accessToken"]["envelope"] = serde_json::json!("");
         assert!(validate_target(&login.to_string(), &id, 10000).is_err());
+    }
+
+    #[test]
+    fn nickname_requires_a_fresh_matching_workspace() {
+        let now = 1_800_000_000_000;
+        let id = super::super::browser::account_id("12", "team");
+        let mut data = serde_json::json!({"uid":12,"enterpriseId":"team","nickname":" New ","savedAt":now});
+        assert_eq!(snapshot_name(&data, &id, now).unwrap().name, "New");
+        for other in [("12", ""), ("12", "other"), ("13", "team")] {
+            assert!(snapshot_name(&data, &super::super::browser::account_id(other.0, other.1), now).is_none());
+        }
+        assert!(snapshot_name(&data, &id, now + 31 * 86_400_000).is_none());
+        assert!(snapshot_name(&data, &id, now - 1).is_none());
+        data["nickname"] = serde_json::json!(" ");
+        assert!(snapshot_name(&data, &id, now).is_none());
     }
 
     #[test]

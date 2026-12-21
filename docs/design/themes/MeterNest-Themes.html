@@ -1,0 +1,500 @@
+<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MeterNest · 界面主题预览</title>
+<style>
+:root{--muted:#677772;--rule:#e6ebe7}*{box-sizing:border-box}body{margin:0;font:13px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:var(--ink,#1c322e);background:radial-gradient(ellipse at 35% 0,var(--backtop,#f3f4ee),transparent 70%),linear-gradient(135deg,var(--back1,#e1ebe4),var(--back2,#d6e3de));font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;--green:var(--accent,#147360);--lime:var(--bright,#d2f791);--pine:var(--strong,#103e35)}
+button,select,input{font:inherit;color:inherit;border:0;background:none;padding:0}button,select{cursor:pointer}button:hover{filter:brightness(.91)}button{display:inline-flex;align-items:center;justify-content:center;gap:6px}svg{vertical-align:middle;flex:none}b,strong{font-weight:600}main{min-height:100vh;display:flex;gap:28px;align-items:center;justify-content:center;padding:20px;flex-wrap:wrap}.window{background:var(--canvas,#fefefa);box-shadow:0 16px 26px -14px var(--shadow,#142e2d40),0 3px 9px #2145370d,0 0 0 1px #192c260f;border-radius:20px;overflow:hidden;width:386px}.hero{background:linear-gradient(112deg,var(--head1,#103d36),var(--head2,#124c3f));color:var(--heroInk,#fcfefa);position:relative;isolation:isolate}.waves{position:absolute;z-index:-1;top:0;right:0;pointer-events:none}.row,.between,.pair{display:flex;align-items:center;gap:8px}.between{justify-content:space-between}.pair{gap:5px}.top{padding:18px 20px 0}.mark{width:26px;height:26px;background:var(--lime);color:var(--logoInk,#15473c);display:grid;place-items:center;border-radius:8px}.brand{font-size:17px;letter-spacing:.2px;font-weight:600}.dot{background:#9ee89c;width:6px;height:6px;border-radius:50%}.refresh,.swap{border-radius:8px;background:var(--heroBtn,#ffffff12);border:1px solid var(--heroRule,#ffffff26);color:var(--heroInk,#f3faf7);height:28px;padding:0 10px;font-size:12px}.refresh:hover,.swap:hover{background:var(--hoverHead,#fff2);filter:none}.tabs{display:flex;border-bottom:1px solid var(--heroRule,#ffffff29);gap:22px;align-items:stretch;margin:8px 20px 0}.tabs button{font-weight:500;position:relative;height:41px;color:var(--heroSub,#bbd1ca);gap:7px;letter-spacing:.1px}.tabs button.on{color:var(--sheet,#fff);font-weight:600}.tabs button.on:after{content:'';position:absolute;height:2px;background:var(--lime);left:0;right:0;bottom:-1px;border-radius:4px}.tabs button.on svg{color:var(--lime)}.identity{padding:14px 20px 0;font-size:12px}.identity .local{color:var(--heroSub,#bad2c9);font-size:11px}.swap{height:22px;width:25px;padding:0;border-radius:6px}.plan{border-radius:6px;padding:3px 8px;color:var(--plan,#e1f7c5);background:var(--planbg,#d5f7ab21);font-size:11px;font-weight:500}.metrics{margin:16px 20px 0;height:120px;display:flex}.metric{width:50%;padding-right:18px}.metric+.metric{border-left:1px solid var(--heroRule,#ffffff26);padding:0 0 0 18px}.metric .title{font-size:12px;color:var(--heroInk,#e1f0e9)}.num{font-family:"Helvetica Neue",sans-serif;letter-spacing:-1.5px;font-size:37px;line-height:44px;font-weight:500;color:var(--hl,var(--lime))}.num small{font-size:21px;margin-left:2px;letter-spacing:0}.after{font-size:11px;font-weight:400;color:var(--heroSub,#c6dcd3);letter-spacing:0;margin-left:7px}.meter{height:5px;background:var(--track,#ffffff25);overflow:hidden;border-radius:10px;margin:4px 0 9px}.meter i{display:block;height:100%;background:var(--hl,var(--lime));border-radius:10px}.metric .meter{mask:repeating-linear-gradient(90deg,#000 0 calc(5% - 2px),transparent calc(5% - 2px) 5%)}
+.time{font-size:11px;line-height:16px;color:var(--heroInk,#e7f4ee)}.time span{display:block;color:var(--heroSub,#b7cfc5)}.updated{margin:12px 20px 0;border-top:1px solid var(--heroRule,#ffffff24);height:37px;color:var(--heroSub,#bfd5cd);font-size:11px}.updated b{color:white;font-size:12px}.balance{display:block}.balance .num{line-height:43px;font-size:35px;letter-spacing:-.9px}.balance .meter{display:flex;margin:7px 0 11px;gap:2px;background:none;height:6px}.balance .meter i{border-radius:1px}.thirds{display:grid;grid-template-columns:repeat(3,1fr);font-size:11px;color:var(--heroInk,#d9eae4)}.thirds b{display:block;font-size:15px;margin-top:4px;color:white;font-weight:500}.key{width:7px;height:7px;background:var(--hl);border-radius:2px}
+.lower{padding:0 20px}.section{height:48px;font-size:14px;font-weight:600}.link,.subtab{color:var(--green);font-size:12px;font-weight:500}.subtab{color:var(--muted);padding:4px 7px;border-radius:6px}.subtab.on{background:var(--soft,#e6f1e8);color:var(--accent,#15624e);font-weight:600}.event,.credit{height:74px;display:flex;position:relative;gap:10px;align-items:center;cursor:pointer}.event .copy{flex:1;padding-top:2px}.event+.event .copy,.credit+.credit{border-top:1px solid var(--rule)}.event:not(:last-child):before{content:'';width:1px;background:var(--line,#cae2d7);position:absolute;top:25px;bottom:-12px;left:8px}.event .tick{background:var(--soft,#e0f1e5);color:var(--accent,#18775d);align-self:flex-start;display:grid;place-items:center;margin-top:11px;width:17px;height:17px;border-radius:50%}.copy{height:100%;display:flex;flex-direction:column;justify-content:center;gap:4px}.copy strong{font-size:12.5px}.copy .meta,.tiny{color:var(--muted);font-size:11px}.description{font-size:12px;color:var(--muted,#4d605b)}.status{font-weight:500;color:var(--accent,#187258);font-size:11px}.arrow{color:var(--third,#9ba9a4)}.credit{flex-direction:column;justify-content:center;gap:6px;align-items:stretch}.credit .meter{margin:1px 0 0;height:4px;background:var(--meterbg,#e6eeea);--hl:var(--bar,#42a488)}.badge{font-size:10.5px;padding:2px 6px;border-radius:5px;background:#fbefd9;color:#996110;font-weight:500}.credit b{font-size:12px}.credit b span{font-size:14px;color:var(--green)}.pager{height:45px;color:var(--muted);font-size:12px;border-top:1px solid var(--rule);margin-top:3px}.pager button{font-size:11.5px;color:var(--strong,#35554c)}.pager button:disabled{opacity:.38}.foot{background:var(--footer,#f1f5ef);color:var(--muted,#64776e);font-size:11px;line-height:34px;text-align:center;justify-content:center;gap:6px}.choice{position:absolute;right:20px;top:137px;background:var(--sheet,white);color:var(--pine);padding:5px;border-radius:10px;box-shadow:0 5px 20px #0a262754;z-index:3}.choice button{display:flex;width:100%;justify-content:space-between;padding:9px;border-radius:7px;gap:26px;font-size:12px}.choice button:hover{background:var(--footer,#eff6ed)}
+nav{display:flex;justify-content:center;gap:5px;padding:12px;flex-wrap:wrap}nav a{color:var(--pine);padding:7px 13px;text-decoration:none;border-radius:8px}nav a.active{background:var(--pine);color:white}nav+main{min-height:calc(100vh - 58px)}
+</style>
+<div id="app"></div>
+<script>
+const paths={
+m:'M4 19V5l8 8 8-8v14',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',terminal:'M6 8l4 4-4 4m7 0h5M5 3h14q3 0 3 3v12q0 3-3 3H5q-3 0-3-3V6q0-3 3-3Z',bot:'M12 2v4M7 6h10q4 0 4 4v6q0 4-4 4H7q-4 0-4-4v-6q0-4 4-4ZM9 12v2m6-2v2M1 12v2m22-2v2',swap:'M3 8h17l-4-4M21 16H4l4 4',check:'M5 12l5 5L20 6',up:'M5 19 19 5M6 5h13v13',right:'M9 6l6 6-6 6',left:'M15 6l-6 6 6 6',down:'M6 9l6 6 6-6',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',screen:'M4 4h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM8 21h8m-4-3v3M2 9h20',people:'M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 20q0-6 8-6t8 6M17 5q5 3 0 6m2 4q3 1 3 5',info:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.2',lock:'M6 10H18q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2ZM8 10V7a4 4 0 0 1 8 0v3m-4 5v2',plus:'M12 4v16M4 12h16',globe:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18',dots:'M5 12h.1M12 12h.1M19 12h.1',grip:'M9 5h.1M9 12h.1M9 19h.1M15 5h.1M15 12h.1M15 19h.1'}
+function icon(name,w=16,sw=1.75){return `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`}
+function waves(){return `<svg class="waves" width="260" height="150" viewBox="0 0 260 150" fill="none" aria-hidden="true">${Array.from({length:38},(_,j)=>`<path d="M${j*3-43} -15 C${j*3+96} ${-92+j*4} ${165+j*2} ${165-j*6} 282 ${105-j*3}" stroke="var(--wave,#cff4b2)" stroke-width=".65" opacity="${.21-.003*j}"/>`).join('')}</svg>`}
+const mark=`<span class="mark">${icon('m',19,3.2)}</span>`
+const meter=(x,c)=>`<div class="meter"><i style="width:${x}%;${c?'background:'+c:''}"></i></div>`
+const people=['alex@example.com','riley@example.com','林小米','138****1186']
+function metric(t,v,d,delay,c){return `<div class="metric" style="--hl:${c}"><div class="title">${t}额度</div><div class="num">${v}<small>%</small><span class="after">剩余</span></div>${meter(v)}<div class="time">恢复于 ${d}<span>约 ${delay}后</span></div></div>`}
+const pointLabels=['套餐基础积分','平台奖励积分','购买积分']
+const pointColors=['var(--base)','var(--reward)','var(--purchased)']
+const pointData=[[500,2492.75,0],[500,2000,0]]
+function pointBreakdown(i,summary){
+const parts=pointData[i], total=parts.reduce((a,b)=>a+b,0).toLocaleString('en-US',{minimumFractionDigits:2})
+const bar='<div class="meter breakdown">'+parts.map((v,k)=>v?'<i style="flex-grow:'+v+';background:'+pointColors[k]+'"></i>':'').join('')+'</div>'
+const cols=pointLabels.map((label,k)=>'<div><label class="pair"><i class="key" style="--hl:'+pointColors[k]+'"></i>'+label+'</label><b>'+parts[k].toLocaleString('en-US')+'</b></div>').join('')
+return summary?'<div class="metrics balance"><div class="num">'+total+'<span class="after">总剩余积分</span></div>'+bar+'<div class="thirds">'+cols+'</div></div>':'<div><label>总剩余积分</label><b>'+total+'</b></div>'+cols+bar
+}
+function balance(alt){return pointBreakdown(alt,true)}
+const modelData=[
+['MiniMax-M3.1-Flash','0.08',1],['Kimi-K3.1-Pro','0.97',2],['DeepSeek-V4-Pro','0.51',1],
+['GLM-5.4','0.69',2],['Kimi-K3','1.62'],['DeepSeek-V4.1-Flash','0.11',1],
+['MiniMax-M4','0.33'],['Kimi-K2.8-Preview','0.77',2],['GLM-5.3-Flash','0.08',2],
+['Step-5','0.23'],['GLM-5.3','0.69'],['GLM-5.2','0.79',1]]
+/* Lobe Icons https://github.com/lobehub/lobe-icons
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+const modelLogos={"zhipu":"data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPlpoaXB1PC90aXRsZT48cGF0aCBkPSJNMTEuOTkxIDIzLjUwM2EuMjQuMjQgMCAwMC0uMjQ0LjI0OC4yNC4yNCAwIDAwLjI0NC4yNDkuMjQuMjQgMCAwMC4yNDUtLjI0OS4yNC4yNCAwIDAwLS4yMi0uMjQ3bC0uMDI1LS4wMDF6TTkuNjcxIDUuMzY1YTEuNjk3IDEuNjk3IDAgMDExLjA5OSAyLjEzMmwtLjA3MS4xNzItLjAxNi4wNC0uMDE4LjA1NGMtLjA3LjE2LS4xMDQuMzItLjEwNC40OTgtLjAzNS43MS40NyAxLjI3OSAxLjE4NiAxLjMxNGguMzY2YzEuMzA5LjA1MyAyLjMzOCAxLjE3MyAyLjI4NiAyLjUyMy0uMDUyIDEuMzMyLTEuMTUyIDIuMzgtMi40NzggMi4zMjdoLS4xNzRjLS43MTUuMDE4LTEuMjc0LjY0LTEuMjM5IDEuMzY4IDAgLjEyNC4wMTguMjMuMDUzLjMzNy4yMDkuMzczLjU0LjY1OC45Ni44Ljc1LjIzIDEuNTE3LS4xMjUgMS45LS43ODJsLjAxOC0uMDM1Yy40MDItLjY0IDEuMTctLjk2IDEuOTItLjcxMS44NTQuMjg0IDEuMzc4IDEuMjI2IDEuMDk5IDIuMTY3YTEuNjYxIDEuNjYxIDAgMDEtMi4wNzcgMS4xMDIgMS43MTEgMS43MTEgMCAwMS0uOTA3LS43MTFsLS4wMTctLjAzNWMtLjItLjMyMy0uNDYzLS41OC0uODUxLS43MTFsLS4wNTYtLjAxOGExLjY0NiAxLjY0NiAwIDAwLTEuOTU0Ljc0NiAxLjY2IDEuNjYgMCAwMS0xLjA2NS43NjQgMS42NzcgMS42NzcgMCAwMS0xLjk4OS0xLjI3OWMtLjIwOS0uOTA2LjMzMi0xLjgzIDEuMjU3LTIuMDQzYTEuNTEgMS41MSAwIDAxLjI5Ni0uMDM1aC4wMThjLjY4LS4wNzEgMS4xNTEtLjYyMiAxLjExNi0xLjMzM2ExLjMwNyAxLjMwNyAwIDAwLS4yMjctLjY5MyAyLjUxNSAyLjUxNSAwIDAxLS4zNjYtMS40MDMgMi4zOSAyLjM5IDAgMDEuMzY2LTEuMjA4Yy4xNC0uMTk1LjIxLS40NDQuMjI3LS42OTMuMDE4LS43MS0uNTA2LTEuMjYxLTEuMTg2LTEuMzMybC0uMDctLjAxOGExLjQzIDEuNDMgMCAwMS0uMjk5LS4wN2wtLjA1LS4wMTlhMS43IDEuNyAwIDAxLTEuMDQ3LTIuMTE0IDEuNjggMS42OCAwIDAxMi4wOTQtMS4xMDF6bS01LjU3NSAxMC4xMWMuMjYtLjI2NC42MzktLjM2Ny45OTQtLjI3LjM1NS4wOTYuNjMzLjM3OS43MjguNzQuMDk1LjM2Mi0uMDA3Ljc0OC0uMjY3IDEuMDEzLS40MDIuNDEtMS4wNTMuNDEtMS40NTUgMGExLjA2MiAxLjA2MiAwIDAxMC0xLjQ4MnptMTQuODQ1LS4yOTRjLjM1OS0uMDkuNzM4LjAyNC45OTIuMjk3LjI1NC4yNzQuMzQ0LjY2NS4yMzcgMS4wMjUtLjEwNy4zNi0uMzk2LjYzNC0uNzU2LjcxOC0uNTUxLjEyOC0xLjEtLjIyLTEuMjMtLjc4MWExLjA1IDEuMDUgMCAwMS43NTctMS4yNnptLS4wNjQtNC4zOWMuMzE0LjMyLjQ5Ljc1My40OSAxLjIwNiAwIC40NTItLjE3Ni44ODYtLjQ5IDEuMjA2LS4zMTUuMzItLjc0LjUtMS4xODUuNS0uNDQ0IDAtLjg3LS4xOC0xLjE4NC0uNWExLjcyNyAxLjcyNyAwIDAxMC0yLjQxMiAxLjY1NCAxLjY1NCAwIDAxMi4zNjkgMHptLTExLjI0My4xNjNjLjM2NC40ODQuNDQ3IDEuMTI4LjIxOCAxLjY5MWExLjY2NSAxLjY2NSAwIDAxLTIuMTg4LjkyM2MtLjg1NS0uMzYtMS4yNi0xLjM1OC0uOTA3LTIuMjI4YTEuNjggMS42OCAwIDAxMS4zMy0xLjAzOGMuNTkzLS4wOCAxLjE4My4xNjkgMS41NDcuNjUyem0xMS41NDUtNC4yMjFjLjM2OCAwIC43MDguMi44OTIuNTI0LjE4NC4zMjQuMTg0LjcyNCAwIDEuMDQ4YTEuMDI2IDEuMDI2IDAgMDEtLjg5Mi41MjRjLS41NjggMC0xLjAzLS40Ny0xLjAzLTEuMDQ4IDAtLjU3OS40NjItMS4wNDggMS4wMy0xLjA0OHptLTE0LjM1OCAwYy4zNjggMCAuNzA3LjIuODkxLjUyNC4xODQuMzI0LjE4NC43MjQgMCAxLjA0OGExLjAyNiAxLjAyNiAwIDAxLS44OTEuNTI0Yy0uNTY5IDAtMS4wMy0uNDctMS4wMy0xLjA0OCAwLS41NzkuNDYxLTEuMDQ4IDEuMDMtMS4wNDh6bTEwLjAzMS0xLjQ3NWMuOTI1IDAgMS42NzUuNzY0IDEuNjc1IDEuNzA2cy0uNzUgMS43MDUtMS42NzUgMS43MDUtMS42NzQtLjc2My0xLjY3NC0xLjcwNWMwLS45NDIuNzUtMS43MDYgMS42NzQtMS43MDZ6bS0yLjYyNi0uNjg0Yy4zNjItLjA4Mi42NTMtLjM1Ni43NjEtLjcxOGExLjA2MiAxLjA2MiAwIDAwLS4yMzgtMS4wMjggMS4wMTcgMS4wMTcgMCAwMC0uOTk2LS4yOTRjLS41NDcuMTQtLjg4MS43LS43NTIgMS4yNTcuMTMuNTU4LjY3NS45MDcgMS4yMjUuNzgzem0wIDE2Ljg3NmMuMzU5LS4wODcuNjQ0LS4zNi43NS0uNzJhMS4wNjIgMS4wNjIgMCAwMC0uMjM3LTEuMDE5IDEuMDE4IDEuMDE4IDAgMDAtLjk4NS0uMzAxIDEuMDM3IDEuMDM3IDAgMDAtLjc2Mi43MTdjLS4xMDguMzYxLS4wMTcuNzU0LjIzOSAxLjAyOC4yNDUuMjYzLjYwNi4zNzcuOTUzLjMwNWwuMDQzLS4wMXpNMTcuMTkgMy41YS42MzEuNjMxIDAgMDAuNjI4LS42NGMwLS4zNTUtLjI3OS0uNjQtLjYyOC0uNjRhLjYzMS42MzEgMCAwMC0uNjI4LjY0YzAgLjM1NS4yOC42NC42MjguNjR6bS0xMC4zOCAwYS42MzEuNjMxIDAgMDAuNjI4LS42NGMwLS4zNTUtLjI4LS42NC0uNjI4LS42NGEuNjMxLjYzMSAwIDAwLS42MjguNjRjMCAuMzU1LjI3OS42NC42MjguNjR6bS01LjE4MiA3Ljg1MmEuNjMxLjYzMSAwIDAwLS42MjguNjRjMCAuMzU0LjI4LjYzOS42MjguNjM5YS42My42MyAwIDAwLjYyNy0uNjA2bC4wMDEtLjAzNGEuNjIuNjIgMCAwMC0uNjI4LS42NHptNS4xODIgOS4xM2EuNjMxLjYzMSAwIDAwLS42MjguNjRjMCAuMzU1LjI3OS42NC42MjguNjRhLjYzMS42MzEgMCAwMC42MjgtLjY0YzAtLjM1NS0uMjgtLjY0LS42MjgtLjY0em0xMC4zOC4wMThhLjYzMS42MzEgMCAwMC0uNjI4LjY0YzAgLjM1NS4yOC42NC42MjguNjRhLjYzMS42MzEgMCAwMC42MjgtLjY0YzAtLjM1NS0uMjc5LS42NC0uNjI4LS42NHptNS4xODItOS4xNDhhLjYzMS42MzEgMCAwMC0uNjI4LjY0YzAgLjM1NC4yNzkuNjM5LjYyOC42MzlhLjYzMS42MzEgMCAwMC42MjgtLjY0YzAtLjM1NS0uMjgtLjY0LS42MjgtLjY0em0tLjM4NC00Ljk5MmEuMjQuMjQgMCAwMC4yNDQtLjI0OS4yNC4yNCAwIDAwLS4yNDQtLjI0OS4yNC4yNCAwIDAwLS4yNDQuMjQ5YzAgLjE0Mi4xMjIuMjQ5LjI0NC4yNDl6TTExLjk5MS40OTdhLjI0LjI0IDAgMDAuMjQ1LS4yNDhBLjI0LjI0IDAgMDAxMS45OSAwYS4yNC4yNCAwIDAwLS4yNDQuMjQ5YzAgLjEzMy4xMDguMjM2LjIyMy4yNDdsLjAyMS4wMDF6TTIuMDExIDYuMzZhLjI0LjI0IDAgMDAuMjQ1LS4yNDkuMjQuMjQgMCAwMC0uMjQ0LS4yNDkuMjQuMjQgMCAwMC0uMjQ0LjI0OS4yNC4yNCAwIDAwLjI0NC4yNDl6bTAgMTEuMjYzYS4yNC4yNCAwIDAwLS4yNDMuMjQ4LjI0LjI0IDAgMDAuMjQ0LjI0OS4yNC4yNCAwIDAwLjI0NC0uMjQ5LjI1Mi4yNTIgMCAwMC0uMjQ0LS4yNDh6bTE5Ljk5NS0uMDE4YS4yNC4yNCAwIDAwLS4yNDUuMjQ4LjI0LjI0IDAgMDAuMjQ1LjI1LjI0LjI0IDAgMDAuMjQ0LS4yNS4yNTIuMjUyIDAgMDAtLjI0NC0uMjQ4eiIgZmlsbD0iIzM4NTlGRiIgZmlsbC1ydWxlPSJub256ZXJvIj48L3BhdGg+PC9zdmc+","deepseek":"data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkRlZXBTZWVrPC90aXRsZT48cGF0aCBkPSJNMjMuNzQ4IDQuNDgyYy0uMjU0LS4xMjQtLjM2NC4xMTMtLjUxMi4yMzQtLjA1MS4wMzktLjA5NC4wOS0uMTM3LjEzNi0uMzcyLjM5Ny0uODA2LjY1Ny0xLjM3My42MjYtLjgyOS0uMDQ2LTEuNTM3LjIxNC0yLjE2My44NDgtLjEzMy0uNzgyLS41NzUtMS4yNDgtMS4yNDctMS41NDgtLjM1Mi0uMTU2LS43MDgtLjMxMS0uOTU1LS42NS0uMTcyLS4yNDEtLjIxOS0uNTEtLjMwNS0uNzc0LS4wNTUtLjE2LS4xMS0uMzIzLS4yOTMtLjM1LS4yLS4wMzEtLjI3OC4xMzYtLjM1Ni4yNzYtLjMxMy41NzItLjQzNCAxLjIwMi0uNDIyIDEuODQuMDI3IDEuNDM2LjYzMyAyLjU4IDEuODM4IDMuMzkzLjEzNy4wOTMuMTcyLjE4Ny4xMjkuMzIzLS4wODIuMjgtLjE4LjU1Mi0uMjY2LjgzMy0uMDU1LjE3OS0uMTM3LjIxNy0uMzI5LjE0YTUuNTI2IDUuNTI2IDAgMDEtMS43MzYtMS4xOGMtLjg1Ny0uODI4LTEuNjMxLTEuNzQyLTIuNTk3LTIuNDU4YTExLjM2NSAxMS4zNjUgMCAwMC0uNjg5LS40NzFjLS45ODUtLjk1Ny4xMy0xLjc0My4zODgtMS44MzYuMjctLjA5OC4wOTMtLjQzMi0uNzc5LS40MjgtLjg3Mi4wMDQtMS42Ny4yOTUtMi42ODcuNjg0YTMuMDU1IDMuMDU1IDAgMDEtLjQ2NS4xMzcgOS41OTcgOS41OTcgMCAwMC0yLjg4My0uMTAyYy0xLjg4NS4yMS0zLjM5IDEuMTAyLTQuNDk3IDIuNjIzQy4wODIgOC42MDYtLjIzMSAxMC42ODQuMTUyIDEyLjg1Yy40MDMgMi4yODQgMS41NjkgNC4xNzUgMy4zNiA1LjY1MyAxLjg1OCAxLjUzMyAzLjk5NyAyLjI4NCA2LjQzOCAyLjE0IDEuNDgyLS4wODUgMy4xMzMtLjI4NCA0Ljk5NC0xLjg2LjQ3LjIzNC45NjIuMzI3IDEuNzguMzk3LjYzLjA1OSAxLjIzNi0uMDMgMS43MDUtLjEyOC43MzUtLjE1Ni42ODQtLjgzNy40MTktLjk2MS0yLjE1NS0xLjAwNC0xLjY4Mi0uNTk1LTIuMTEzLS45MjYgMS4wOTYtMS4yOTYgMi43NDYtMi42NDIgMy4zOTItNy4wMDMuMDUtLjM0Ny4wMDctLjU2NSAwLS44NDUtLjAwNC0uMTcuMDM1LS4yMzcuMjMtLjI1NmE0LjE3MyA0LjE3MyAwIDAwMS41NDUtLjQ3NWMxLjM5Ni0uNzYzIDEuOTYtMi4wMTUgMi4wOTMtMy41MTcuMDItLjIzLS4wMDQtLjQ2Ny0uMjQ3LS41ODh6TTExLjU4MSAxOGMtMi4wODktMS42NDItMy4xMDItMi4xODMtMy41Mi0yLjE2LS4zOTIuMDI0LS4zMjEuNDcxLS4yMzUuNzYzLjA5LjI4OC4yMDcuNDg2LjM3MS43MzkuMTE0LjE2Ny4xOTIuNDE2LS4xMTMuNjAzLS42NzMuNDE2LTEuODQyLS4xNC0xLjg5Ny0uMTY3LTEuMzYxLS44MDItMi41LTEuODYtMy4zMDEtMy4zMDctLjc3NC0xLjM5My0xLjIyNC0yLjg4Ny0xLjI5OC00LjQ4Mi0uMDItLjM4Ni4wOTMtLjUyMi40NzctLjU5MmE0LjY5NiA0LjY5NiAwIDAxMS41MjktLjAzOWMyLjEzMi4zMTIgMy45NDYgMS4yNjUgNS40NjggMi43NzQuODY4Ljg2IDEuNTI1IDEuODg3IDIuMjAyIDIuODkxLjcyIDEuMDY2IDEuNDk0IDIuMDgyIDIuNDggMi45MTQuMzQ4LjI5Mi42MjUuNTE0Ljg5MS42NzctLjgwMi4wOS0yLjE0LjExLTMuMDU0LS42MTR6bTEtNi40NGEuMzA2LjMwNiAwIDAxLjQxNS0uMjg3LjMwMi4zMDIgMCAwMS4yLjI4OC4zMDYuMzA2IDAgMDEtLjMxLjMwNy4zMDMuMzAzIDAgMDEtLjMwNC0uMzA4em0zLjExIDEuNTk2Yy0uMi4wODEtLjM5OS4xNTEtLjU5LjE2YTEuMjQ1IDEuMjQ1IDAgMDEtLjc5OC0uMjU0Yy0uMjc0LS4yMy0uNDctLjM1OC0uNTUyLS43NThhMS43MyAxLjczIDAgMDEuMDE2LS41ODhjLjA3LS4zMjctLjAwOC0uNTM3LS4yMzktLjcyNy0uMTg3LS4xNTYtLjQyNi0uMTk5LS42ODgtLjE5OWEuNTU5LjU1OSAwIDAxLS4yNTQtLjA3OGMtLjExLS4wNTQtLjItLjE5LS4xMTQtLjM1OC4wMjgtLjA1NC4xNi0uMTg2LjE5Mi0uMjEuMzU2LS4yMDIuNzY3LS4xMzYgMS4xNDYuMDE2LjM1Mi4xNDQuNjE4LjQwOCAxLjAwMS43ODIuMzkxLjQ1MS40NjIuNTc2LjY4NS45MTQuMTc2LjI2NS4zMzYuNTM3LjQ0NS44NDguMDY3LjE5NS0uMDE5LjM1NC0uMjUuNDUyeiIgZmlsbD0iIzRENkJGRSI+PC9wYXRoPjwvc3ZnPg==","stepfun":"data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPlN0ZXBmdW48L3RpdGxlPjxwYXRoIGQ9Ik0yMi4wMTIgMGgxLjAzMnYuOTI3SDI0di45NjhoLS45NTZWMy43OGgtMS4wMzJWMS44OTZoLTEuODc4di0uOTdoMS44NzhWMHpNMi42IDEyLjM3MVYxLjg3aC45Njl2MTAuNTAyaC0uOTd6bTEwLjQyMy42NmgxMC45NXYuOTE4aC02LjIwOHY5LjU3OWgtNC43NDJWMTMuMDN6TTUuNjI5IDMuMzMzdjEyLjM1NkgwdjQuNTFoMTAuMzg2VjhMMjAuODU5IDhsLS4wMDMtNC42NjgtMTUuMjI3LjAwMXoiIGZpbGw9InVybCgjbG9iZS1pY29ucy1zdGVwZnVuLV9SXzBfKSIgZmlsbC1ydWxlPSJldmVub2RkIj48L3BhdGg+PGRlZnM+PGxpbmVhckdyYWRpZW50IGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIiBpZD0ibG9iZS1pY29ucy1zdGVwZnVuLV9SXzBfIiB4MT0iMS42NDYiIHgyPSIxOC4zNDIiIHkxPSIxLjkxNiIgeTI9IjIyLjA5MSI+PHN0b3Agc3RvcC1jb2xvcj0iIzAxQTlGRiI+PC9zdG9wPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzAxNjBGRiI+PC9zdG9wPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjwvc3ZnPg==","kimi":"data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPktpbWk8L3RpdGxlPjxwYXRoIGQ9Ik0yMS44NDYgMGExLjkyMyAxLjkyMyAwIDExMCAzLjg0NkgyMC4xNWEuMjI2LjIyNiAwIDAxLS4yMjctLjIyNlYxLjkyM0MxOS45MjMuODYxIDIwLjc4NCAwIDIxLjg0NiAweiIgZmlsbD0iIzE3ODNGRiI+PC9wYXRoPjxwYXRoIGQ9Ik0xMS4wNjUgMTEuMTk5bDcuMjU3LTcuMmMuMTM3LS4xMzYuMDYtLjQxLS4xMTYtLjQxSDE0LjNhLjE2NC4xNjQgMCAwMC0uMTE3LjA1MWwtNy44MiA3Ljc1NmMtLjEyMi4xMi0uMzAyLjAxMy0uMzAyLS4xNzlWMy44MmMwLS4xMjctLjA4My0uMjMtLjE4NS0uMjNIMy4xODZjLS4xMDMgMC0uMTg2LjEwMy0uMTg2LjIzVjE5Ljc3YzAgLjEyOC4wODMuMjMuMTg2LjIzaDIuNjljLjEwMyAwIC4xODYtLjEwMi4xODYtLjIzdi0zLjI1YzAtLjA2OS4wMjUtLjEzNS4wNjktLjE3OGwyLjQyNC0yLjQwNmEuMTU4LjE1OCAwIDAxLjIwNS0uMDIzbDYuNDg0IDQuNzcyYTcuNjc3IDcuNjc3IDAgMDAzLjQ1MyAxLjI4M2MuMTA4LjAxMi4yLS4wOTUuMi0uMjN2LTMuMDZjMC0uMTE3LS4wNy0uMjEyLS4xNjQtLjIyN2E1LjAyOCA1LjAyOCAwIDAxLTIuMDI3LS44MDdsLTUuNjEzLTQuMDY0Yy0uMTE3LS4wNzgtLjEzMi0uMjc5LS4wMjgtLjM4MXoiIGZpbGw9ImN1cnJlbnRDb2xvciI+PC9wYXRoPjwvc3ZnPg==","minimax":"data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPk1pbmltYXg8L3RpdGxlPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0ibG9iZS1pY29ucy1taW5pbWF4LV9SXzBfIiB4MT0iMCUiIHgyPSIxMDAuMTgyJSIgeTE9IjUwLjA1NyUiIHkyPSI1MC4wNTclIj48c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjRTIxNjdFIj48L3N0b3A+PHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjRkU2MDNDIj48L3N0b3A+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHBhdGggZD0iTTE2LjI3OCAyYzEuMTU2IDAgMi4wOTMuOTI3IDIuMDkzIDIuMDd2MTIuNTAxYS43NC43NCAwIDAwLjc0NC43MDkuNzQuNzQgMCAwMC43NDMtLjcwOVY5LjA5OWEyLjA2IDIuMDYgMCAwMTIuMDcxLTIuMDQ5QTIuMDYgMi4wNiAwIDAxMjQgOS4xdjYuNTYxYS42NDkuNjQ5IDAgMDEtLjY1Mi42NDUuNjQ5LjY0OSAwIDAxLS42NTMtLjY0NVY5LjFhLjc2Mi43NjIgMCAwMC0uNzY2LS43NTguNzYyLjc2MiAwIDAwLS43NjYuNzU4djcuNDcyYTIuMDM3IDIuMDM3IDAgMDEtMi4wNDggMi4wMjYgMi4wMzcgMi4wMzcgMCAwMS0yLjA0OC0yLjAyNnYtMTIuNWEuNzg1Ljc4NSAwIDAwLS43ODgtLjc1My43ODUuNzg1IDAgMDAtLjc4OS43NTJsLS4wMDEgMTUuOTA0QTIuMDM3IDIuMDM3IDAgMDExMy40NDEgMjJhMi4wMzcgMi4wMzcgMCAwMS0yLjA0OC0yLjAyNlYxOC4wNGMwLS4zNTYuMjkyLS42NDUuNjUyLS42NDUuMzYgMCAuNjUyLjI4OS42NTIuNjQ1djEuOTM0YzAgLjI2My4xNDIuNTA2LjM3Mi42MzguMjMuMTMxLjUxNC4xMzEuNzQ0IDBhLjczNC43MzQgMCAwMC4zNzItLjYzOFY0LjA3YzAtMS4xNDMuOTM3LTIuMDcgMi4wOTMtMi4wN3ptLTUuNjc0IDBjMS4xNTYgMCAyLjA5My45MjcgMi4wOTMgMi4wN3YxMS41MjNhLjY0OC42NDggMCAwMS0uNjUyLjY0NS42NDguNjQ4IDAgMDEtLjY1Mi0uNjQ1VjQuMDdhLjc4NS43ODUgMCAwMC0uNzg5LS43OC43ODUuNzg1IDAgMDAtLjc4OS43OHYxNC4wMTNhMi4wNiAyLjA2IDAgMDEtMi4wNyAyLjA0OCAyLjA2IDIuMDYgMCAwMS0yLjA3MS0yLjA0OFY5LjFhLjc2Mi43NjIgMCAwMC0uNzY2LS43NTguNzYyLjc2MiAwIDAwLS43NjYuNzU4djMuOGEyLjA2IDIuMDYgMCAwMS0yLjA3MSAyLjA0OUEyLjA2IDIuMDYgMCAwMTAgMTIuOXYtMS4zNzhjMC0uMzU3LjI5Mi0uNjQ2LjY1Mi0uNjQ2LjM2IDAgLjY1My4yOS42NTMuNjQ2VjEyLjljMCAuNDE4LjM0My43NTcuNzY2Ljc1N3MuNzY2LS4zMzkuNzY2LS43NTdWOS4wOTlhMi4wNiAyLjA2IDAgMDEyLjA3LTIuMDQ4IDIuMDYgMi4wNiAwIDAxMi4wNzEgMi4wNDh2OC45ODRjMCAuNDE5LjM0My43NTguNzY3Ljc1OC40MjMgMCAuNzY2LS4zMzkuNzY2LS43NThWNC4wN2MwLTEuMTQzLjkzNy0yLjA3IDIuMDkzLTIuMDd6IiBmaWxsPSJ1cmwoI2xvYmUtaWNvbnMtbWluaW1heC1fUl8wXykiIGZpbGwtcnVsZT0ibm9uemVybyI+PC9wYXRoPjwvc3ZnPg=="}
+function models(){
+const rows=modelData.map(([model,rate,offer])=>{
+const logo=modelLogos[{MiniMax:'minimax',Kimi:'kimi',DeepSeek:'deepseek',GLM:'zhipu',Step:'stepfun'}[model.split('-')[0]]]
+return '<div class="model"><img class="brand-icon" alt="" src="'+logo+'">'+model+(offer===1?'<span class="badge discount">夜间折扣</span>':offer===2?'<span class="badge">订阅优先</span>':'')+'<b>'+rate+'×</b></div>'
+}).join('')
+return '<div class="model-container"><div class="model-scroll" aria-label="模型倍率与优惠" tabindex="0" onscroll="this.nextElementSibling.firstChild.style.top=100*this.scrollTop/this.scrollHeight+\'%\'">'+rows+'</div><div class="rail" aria-hidden="true"><i style="height:'+800/modelData.length+'%"></i></div></div>'
+}
+paths.proxy='M5 3h14q2 0 2 2v4q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM5 13h14q2 0 2 2v4q0 2-2 2H5q-2 0-2-2v-4q0-2 2-2ZM7 7h.5M7 17h.5'
+const pickers={network:[['使用代理','proxy'],['直接连接','globe']],language:[['跟随 macOS','screen'],['简体中文','globe'],['English','globe']]}
+const picked={network:0,language:0}
+function picker(id){
+let idx=picked[id], opts=pickers[id], selected=opts[idx]
+return `<div class="picker" data-id="${id}"><button class="pick" aria-haspopup="menu" aria-expanded="false" onclick="togglePicker(this)">${icon(selected[1],15)}${selected[0]}${icon('down',14)}</button><div class="pickmenu" role="menu" hidden>${opts.map(([txt,pic],k)=>`<button role="menuitemradio" aria-checked="${k===idx}" onclick="choose(this,${k})">${icon(pic,15)}${txt}${k===idx?icon('check',15,2.3):''}</button>`).join('')}</div></div>`
+}
+function closeMenus(){
+document.querySelectorAll('.pick[aria-expanded=true]').forEach(btn=>{btn.setAttribute('aria-expanded','false');btn.nextElementSibling.hidden=true})
+}
+function togglePicker(btn){
+const list=btn.nextElementSibling, open=list.hidden
+closeMenus()
+if(!open)return
+list.hidden=false;btn.setAttribute('aria-expanded','true')
+list.classList.toggle('above',btn.getBoundingClientRect().bottom+list.offsetHeight+10>btn.closest('article').getBoundingClientRect().bottom)
+}
+function choose(opt,idx){
+const container=opt.closest('.picker'),id=container.dataset.id
+picked[id]=idx
+if(id==='network')container.closest('.card').querySelector('input').disabled=idx===1
+container.innerHTML=picker(id).replace(/^<div[^>]+>/,'').slice(0,-6)
+container.querySelector('.pick').focus()
+}
+document.addEventListener('click',e=>{
+if(!e.target.closest('.picker'))closeMenus()
+if(!e.target.closest('.swap,.choice'))document.querySelectorAll('.choice').forEach(x=>x.hidden=true)
+})
+document.addEventListener('focusin',e=>{if(!e.target.closest('.picker'))closeMenus()})
+document.addEventListener('keydown',e=>{
+const root=e.target.closest('.picker')
+if(e.key==='Escape'){closeMenus();if(root)root.firstElementChild.focus();return}
+if(!root||!['ArrowDown','ArrowUp'].includes(e.key))return
+e.preventDefault()
+if(root.lastElementChild.hidden)togglePicker(root.firstElementChild)
+const opts=[...root.lastElementChild.children],idx=opts.indexOf(e.target)
+opts[idx<0?picked[root.dataset.id]:(idx+(e.key==='ArrowDown'?1:-1)+opts.length)%opts.length].focus()
+})
+function events(){return ['12/12 12:09','12/03 15:47','12/02 12:44'].map((d,i)=>`<div class="event" role="button" tabindex="0" onclick="openStory(this,${i})"><span class="tick">${icon('check',12,2.5)}</span><div class="copy"><div class="between"><strong>额度重置${!i?' · GPT-6.3 Astra 发布':''}</strong><span class="pair status">已完成 <span class="arrow">${icon('right',13)}</span></span></div><div class="description">所有付费用户的 Codex 额度已重置。</div><div class="meta">${d}　·　2 条消息</div></div></div>`).join('')}
+function credits(sub){if(sub===2)return models();return [4.1,7,6].map((n,i)=>`<div class="credit"><div class="between"><div class="row"><strong>平台奖励积分</strong><span class="badge">${sub?'已过期':i+2+' 天内到期'}</span></div><b>剩余 <span>${sub?0:n}</span></b></div><div class="between tiny"><span>到期时间　2026/12/${(sub?10:18)+i} ${['19:56:18','20:58:14','23:29:31'][i]}</span><span>已用 ${['3.9/8','0/7','0/6'][i]}</span></div>${meter(sub?0:[51.25,100,100][i])}</div>`).join('')}
+function panel(wb=0,alt=0,sub=0){
+return `<article class="window panel"><div class="hero">${waves()}<div class="top between"><div class="row brand">${mark} 额度速览 <i class="dot"></i></div><button class="refresh" onclick="this.lastChild.textContent='已刷新'">${icon('refresh',14)}刷新</button></div>
+<div class="tabs">${['Codex','WorkBuddy'].map((t,i)=>`<button class="${wb===i?'on':''}" onclick="this.closest('article').outerHTML=panel(${i})">${icon(i?'bot':'terminal',17)}${t}</button>`).join('')}</div>
+<div class="between identity"><div class="row"><span class="local">${alt?'其他账号':'本机账号'}</span>${people[2*wb+alt]}</div><div class="row"><button class="swap" title="切换查看账号" onclick="this.closest('.hero').querySelector('.choice').toggleAttribute('hidden')">${icon('swap',14)}</button><span class="plan">${wb?'体验版':'Plus'}</span></div></div>
+<div class="choice" hidden>${[0,1].map(i=>`<button onclick="this.closest('article').outerHTML=panel(${wb},${i})">${people[2*wb+i]} ${i===alt?icon('check'):''}</button>`).join('')}</div>
+${wb?balance(alt):`<div class="metrics">${metric('5 小时',alt?49:86,alt?'12/16 13:20':'12/16 13:18',alt?'4 小时 28 分':'4 小时 26 分','var(--bright,#d2f791)')}${metric('1 周',alt?73:98,'12/23 08:18','6 天 23 小时','var(--second,#86e4cf)')}</div>`}
+<div class="updated between"><span>更新于　2026/12/16 08:51:${wb?'08':'11'}</span>${wb?'':'<span>可用重置次数　<b>'+(alt?2:1)+'</b></span>'}</div></div>
+<div class="lower"><div class="section between">${wb?'积分与模型':'最近额度动态'}${wb?`<div class="pair">${['有效期内','已过期','模型'].map((n,i)=>`<button onclick="this.closest('article').outerHTML=panel(1,${alt},${i})" class="subtab ${sub===i?'on':''}">${n}</button>`).join('')}</div>`:`<a class="link" href="https://codex-reset.pro/" target="_blank" rel="noopener noreferrer">查看全部 ${icon('up',14)}</a>`}</div><div>${wb?credits(sub):events()}</div>
+${wb&&sub===2?'':`<div class="pager between"><button disabled>${icon('left',14)}上一页</button><span>第 1 / ${wb?18:27} 页</span><button>下一页${icon('right',14)}</button></div>`}</div>
+<div class="row foot">${icon('clock',13)}自动刷新　${wb?'积分余额与明细每 3 分钟 · 模型倍率与优惠每 30 分钟':'本机额度每 2 分钟 · 公开额度动态每 10 分钟'}</div></article>`}
+</script>
+<style>
+.prefs{width:720px;max-width:100%;border-radius:17px;background:var(--surface,#f5f7f2);min-height:736px;display:flex;flex-direction:column}.prefs .hero{background:linear-gradient(108deg,var(--head1,#113c35),var(--head2,#145346))}.wtitle{height:42px;position:relative;justify-content:center;font-size:13px;color:var(--heroInk,#e0eee6);font-weight:500}.lights{position:absolute;left:17px;gap:8px;display:flex}.lights i{width:12px;height:12px;border-radius:100%;background:#ff6159}.lights i+i{background:#febc2e}.lights i+i+i{background:#2bc840}
+.prefs .tabs{border:0;justify-content:center;gap:45px;margin:3px 0 0}.prefs .tabs button{height:48px;padding:0 6px;color:var(--heroSub,#bdd2ca);font-size:13px}.prefs .tabs button.on{color:white}.prefs .tabs button.on:after{bottom:0;height:3px;border-radius:4px 4px 0 0}.prefs .waves{top:-14px}
+.content{padding:23px 30px 0;flex:1}.heading{font-size:21px;font-weight:600;letter-spacing:.25px}.muted{font-size:12px;line-height:18px;color:var(--muted);font-weight:400}.prefheading{font-size:14px;font-weight:600;margin:22px 1px 9px}.sources{display:grid;grid-template-columns:1fr 1fr;gap:14px}.card{background:var(--sheet,white);box-shadow:0 1px 2px #19393206;border:1px solid var(--rule,#dfe6de);border-radius:14px;padding:0 18px}.service{display:flex;align-items:center;gap:11px;min-height:78px}.service .s-icon{border-radius:11px;background:var(--soft,#e6f4eb);color:var(--accent,#126253);width:37px;height:37px;display:grid;place-items:center}.service.wb .s-icon{background:#fcf0de;color:#ae601e}.service .product{font-weight:600;font-size:15px}.item .muted,.service .muted{margin-top:3px;font-size:11.5px}.item{min-height:65px;display:flex;align-items:center;justify-content:space-between;gap:8px}.item+.item,.service+.item,.account+.account{border-top:1px solid var(--rule)}.item>div:first-child{font-weight:500}.item .switch,.service .switch{margin-left:auto}
+.switch{width:34px;height:20px;background:var(--button,#1b8068);position:relative;border-radius:20px;flex:none}.switch:before{content:'';position:absolute;right:2px;top:2px;width:16px;height:16px;background:var(--sheet,white);border-radius:50%;box-shadow:0 1px 3px #0002}.switch.off{background:var(--dim,#c3cfc9)}.switch.off:before{right:16px}.segments{display:flex;gap:3px;border-radius:9px;background:var(--meterbg,#e8efe9);padding:3px}.segments button{padding:0 14px;height:26px;font-size:12px;color:var(--muted,#596c64);border-radius:6px}.segments button.on{background:var(--sheet,white);box-shadow:0 1px 3px #16403114;color:var(--accent,#115c4b);font-weight:600}.prefsfooter{margin:18px 30px;display:flex;justify-content:space-between;font-size:11px;color:var(--muted,#71847a)}.prefs select,.prefs input{width:172px;border:1px solid var(--rule,#dfe6df);height:32px;padding:0 12px;border-radius:8px;background:var(--surface,#fafbf8);font-size:12px}.primary{background:var(--button,#126751);color:white;padding:8px 13px;border-radius:9px;font-weight:500;font-size:12px}.tools{margin:20px 0 15px}.tools .segments button{height:29px;padding:0 20px}.account{padding:17px 0}.accttop{gap:12px}.avatar{border-radius:12px;background:linear-gradient(150deg,var(--av1,#dcf4c1),var(--av2,#a7deca));width:40px;height:40px;display:grid;place-items:center;font-weight:600;color:var(--avInk,#195a44);font-size:17px}.avatar.alt{background:linear-gradient(145deg,#ffe6ba,#f5c2a3);color:#88512d}.account .name{font-size:14px;font-weight:600;line-height:23px}.tag{background:var(--soft,#e5f4e9);color:var(--accent,#116247);padding:2px 7px;border-radius:5px;font-weight:500;font-size:11px}.more{width:30px;height:28px;border-radius:8px;border:1px solid var(--rule,#e2e9e2)}.amounts{display:flex;gap:26px;margin:14px 0 11px 28px;background:var(--footer,#f5f8f3);padding:11px 14px 13px;border-radius:10px}.amounts>div{flex:1;font-size:12px}.amounts b{color:var(--accent,#176950)}.amounts .meter{height:5px;margin:7px 0 0;background:var(--meterbg,#dce8dd)}.details{margin-left:29px;font-size:11.5px;color:var(--muted,#61736c)}.prefs input[type=number]{width:70px}.about{display:flex;flex-direction:column;align-items:center;padding:35px;gap:14px}.about .mark{height:60px;width:60px;border-radius:15px;background:var(--pine);color:var(--lime)}.about .mark svg{width:40px;height:40px}.about b{font-size:22px}
+</style>
+<style>
+.account{padding:16px 0;display:grid;grid-template-rows:42px 68px 16px;row-gap:12px}
+.account+.account{border:0;box-shadow:inset 0 1px var(--rule)}
+.amounts{margin:0 0 0 28px;padding:10px 14px;align-items:center}
+.amounts .meter{height:6px;margin-top:9px}
+.amounts.points{display:grid;grid-template-columns:1.05fr 1fr 1fr .79fr;gap:7px 22px}
+.points label{display:flex;align-items:center;gap:5px;color:var(--muted,#586e64);font-size:11.5px;line-height:15px}
+.points b{display:block;font-size:14px;color:var(--ink,#23443b);margin-top:2px;line-height:19px;font-weight:550}
+.points>div:first-child{border-right:1px solid var(--rule,#d9e6dd)}
+.points>div:first-child b{font-size:17px;color:var(--accent,#11634e);font-weight:650}
+.points .meter,.balance .breakdown{display:flex;gap:2px;grid-column:1/-1;background:none}
+.points .meter{margin:0;height:5px}
+.breakdown i{flex-basis:0;border-radius:0}
+.points{--base:var(--bar1,#9ecf55);--reward:var(--bar,#44ac93);--purchased:var(--third,#98a7b4)}
+.balance{--base:var(--bright,#d2f791);--reward:var(--second,#76daca);--purchased:#a2b7b5}
+.picker{position:relative;width:172px;font-size:12px}
+.pick,.pickmenu button{height:33px;width:100%;justify-content:flex-start;gap:9px;border-radius:8px;padding:0 10px}
+.pick{background:var(--sheet,white);border:1px solid var(--rule,#dbe4de);box-shadow:0 1px 2px #153e3006}
+.pick svg,.pickmenu svg{color:var(--muted,#577568)}.pick svg:last-child,.pickmenu svg:last-child:not(:first-child){margin-left:auto}
+.pick[aria-expanded=true]{border-color:var(--accent,#378972);box-shadow:0 0 0 3px var(--focus,#28806a16)}
+.pick[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.pickmenu{position:absolute;z-index:5;top:calc(100% + 5px);left:0;width:100%;background:var(--sheet,#fff);border:1px solid var(--rule,#dfe8e1);border-radius:12px;padding:5px;box-shadow:0 8px 24px var(--shadow,#1439281b),0 2px 6px #10392a0a}
+.pickmenu.above{top:auto;bottom:calc(100% + 5px)}
+.pickmenu button{padding:0 8px;height:32px}
+.pickmenu button+button{margin-top:2px}
+.pickmenu button[aria-checked=true],.pickmenu button[aria-checked=true] svg{color:var(--accent,#11644c);font-weight:600;background:var(--soft,#e7f4e9)}
+.pickmenu button:hover,.pickmenu button:focus-visible{background:var(--footer,#f2f6f1);filter:none;outline:0}
+.pickmenu button[aria-checked=true]:focus-visible{box-shadow:inset 0 0 0 1px var(--line,#a9ceb9)}
+.pick:hover{filter:none;border-color:var(--line,#91b2a7)}
+.prefs input:disabled{opacity:.45}
+.model-scroll{height:264px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;outline-offset:2px}
+.model-scroll::-webkit-scrollbar{display:none}
+.model-container{position:relative;padding-bottom:6px}
+.rail{width:4px;position:absolute;right:-11px;top:1px;bottom:7px;background:var(--footer,#edf1ec);border-radius:5px;pointer-events:none}
+.rail i{position:absolute;width:100%;background:var(--third,#adbfB6);border-radius:6px}
+.model{display:flex;align-items:center;gap:8px;font-size:12px;height:33px}
+.model+.model{box-shadow:inset 0 1px var(--rule,#ebefea)}
+.model .badge{font-size:10px;padding:2px 5px}
+.model .discount{color:var(--accent,#126d57);background:#e5f4ec}
+.model .logo{width:19px;height:19px;display:grid;place-items:center;font-size:11px;border-radius:6px;font-weight:700;color:var(--ink);background:color-mix(in srgb,var(--ink) 10%,white)}
+.model b{margin-left:auto;color:var(--ink,#254a40);font-weight:550}
+.model:hover{background:var(--footer,#f1f6f0)}
+.model-scroll:focus-visible{outline:1px solid #acccbc}
+</style>
+<style>
+.model img.brand-icon{width:19px;height:19px;object-fit:contain;flex:none}
+.event:focus-visible,.event:hover{outline:0;background:var(--footer,#f2f7f0);border-radius:9px}
+.event:hover .arrow{color:var(--accent,#147360)}
+.panel a{color:inherit;text-decoration:none}
+.panel a:hover{text-decoration:underline;text-underline-offset:3px}
+.panel .section a.link{color:var(--green);display:flex;gap:4px;align-items:center}
+.story{height:664px;display:flex;flex-direction:column;background:var(--surface,#f7f9f4)}
+.story .hero{padding:16px 20px 20px;flex:none}
+.story-nav{font-size:12px;color:var(--heroInk,#f5fff6);margin:0 -3px 20px}
+.story-nav button:focus-visible,.story-nav a:focus-visible{outline:1px solid var(--lime);outline-offset:3px;border-radius:4px}
+.story-nav a{font-size:11.5px;padding:5px 8px;border-radius:7px;background:var(--heroBtn,#ffffff10);border:1px solid var(--heroRule,#ffffff29)}
+.story-kicker{font-weight:500;font-size:12px;color:var(--heroInk,#cde1d6)}
+.story-kicker .pair svg{color:var(--lime)}
+.story-status{background:var(--planbg,#dbffb61a);color:var(--lime);font-weight:500;border-radius:7px;padding:4px 8px;font-size:11px}
+.story h1{font-size:21px;letter-spacing:-.3px;line-height:1.35;margin:10px 0 8px;font-weight:600}
+.story-summary{color:var(--heroInk,#e0eee6);font-size:13px;line-height:20px}
+.story-date{display:flex;align-items:center;gap:6px;color:var(--heroSub,#c0d8cc);font-size:11px;padding-top:13px;border-top:1px solid var(--heroRule,#ffffff24);margin-top:17px}
+.story-body{flex:1;overflow:auto;overscroll-behavior:contain;padding:0 20px 16px;scrollbar-width:thin}
+.story-head{font-size:14px;line-height:52px;font-weight:600}
+.story-head .tiny{font-weight:400;display:flex;align-items:center;gap:5px}
+.post{display:flex;gap:10px;position:relative;align-items:flex-start}
+.post+.post{margin-top:14px}
+.post:not(:last-of-type):before{content:"";width:1px;background:var(--line,#c6d9cb);position:absolute;left:11px;top:32px;height:calc(100% - 5px)}
+.story-node{flex:none;display:grid;place-items:center;border-radius:50%;background:var(--meterbg,#e5ece3);color:var(--muted,#426659);width:23px;height:23px;margin-top:8px}
+.post:last-of-type .story-node{background:var(--button,#1b7961);color:white}
+.story-card{flex:1;min-width:0;padding:14px 15px 12px;border:1px solid var(--rule,#dfe8de);border-radius:13px;background:var(--sheet,white);box-shadow:0 2px 4px #153e3004}
+.story-card strong{font-size:13px;font-weight:600}
+.post:last-of-type strong{color:var(--green)}
+.story-card p{font-size:13px;line-height:1.7;margin:10px 0 12px;color:var(--strong,#354f46)}
+.story-card .en{background:var(--footer,#f3f7f1);padding:10px;border-radius:7px;font-size:12.5px;margin-top:0;color:var(--muted,#51665d)}
+.story .actions{padding-top:10px;border-top:1px solid var(--rule);font-size:11.5px;color:var(--accent,#156852)}
+.story .actions button[aria-expanded=true] svg{transform:rotate(180deg)}
+.story .foot{border-top:1px solid var(--rule,#e1e9df);flex:none;background:var(--footer,#eff4ed);line-height:36px}
+.account-tools{position:relative}
+.more[aria-expanded=true],.more:hover{background:var(--soft,#e6f4e9);border-color:var(--line,#b8d7c5);color:var(--accent,#12644f);filter:none}
+.account-menu{position:absolute;z-index:8;right:0;top:calc(100% + 6px);background:var(--sheet,#fff);border:1px solid var(--rule,#dfe8e1);box-shadow:0 10px 26px var(--shadow,#103e3521),0 2px 6px #103e3509;padding:5px;border-radius:12px;width:154px}
+.account-menu.above{top:auto;bottom:calc(100% + 6px)}
+.account-menu button{display:flex;width:100%;height:33px;font-size:12px;justify-content:flex-start;padding:0 10px;border-radius:7px;gap:10px;color:var(--ink,#253e36)}
+.account-menu svg{color:var(--muted,#526f62)}
+.account-menu button:hover,.account-menu button:focus-visible{background:var(--soft,#e8f3e9);color:var(--accent,#145e49);filter:none;outline:0}
+.account-menu .danger,.account-menu .danger svg{color:#bd433e}
+.account-menu .danger:hover,.account-menu .danger:focus-visible{background:#fff0ec;color:#af3531}
+.account-menu hr{background:var(--rule);height:1px;margin:4px 5px;border:none}
+.prefs{position:relative}
+.shade{position:absolute;inset:0;background:#102b2540;display:grid;place-items:center;z-index:10}
+.confirm-box{width:350px;background:var(--sheet,white);box-shadow:0 20px 56px #14322a33;border-radius:16px;padding:21px}
+.confirm-box h3{font-size:16px;margin:0 0 8px}
+.confirm-box .muted{margin:6px 0 14px}
+.confirm-box .item{border-top:1px solid var(--rule)}
+.confirm-box .row{justify-content:flex-end;margin-top:14px}
+.confirm-box button.secondary{border:1px solid #dfe8df;border-radius:9px;font-size:12px;padding:7px 14px}
+.confirm-box .destructive{background:#b43f36}
+</style>
+<script>
+const updates=[
+[['12/12 05:00','配合 GPT-6.3 Astra 发布和 OpenAI 成立十一周年，预计在太平洋时间晚 8 点前重置额度。','A quota reset was planned by 8 PM Pacific to mark the Astra release and OpenAI’s eleventh anniversary.','2131494304573215049'],['12/12 12:09','本轮重置已完成，付费用户可以查看更新后的 Codex 额度。','The reset for the Astra release is complete.','2131602423676641488']],
+[['12/02 12:44','上轮重置的同步耗时较长。下一次重置计划在次日结束前完成，暂未公布具体时间。','After a longer rollout, the next reset was scheduled for the end of the following day.','2127987172976529572'],['12/03 15:47','已确认这次 Codex 额度重置全部完成。','Completion of the new quota reset has been confirmed.','2128395632465576043']],
+[['12/01 14:13','全球额度重置预计于太平洋时间次日下午 4 点左右进行。','A worldwide reset was planned for around 4 PM Pacific the next day.','2127647342405054646'],['12/02 12:44','本次同步比预计时间更长，目前重置已全部完成。','The rollout took longer than expected, but the reset is now complete.','2127987172976529572']]
+]
+Object.assign(paths,{notice:'M3 9h5l11-5v16L8 15H3ZM8 9v6m-3 0 2 6h4l-2-5m13-6v4',bolt:'M14 2 5 14h6l-1 8 9-12h-6Z',trash:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7'})
+const source='https://codex-reset.pro/'
+const goSource=(id)=>'<a class="pair" target="_blank" rel="noopener noreferrer" href="https://x.com/thsottiaux/status/'+id+'">查看原文 '+icon('up',13)+'</a>'
+function story(i){
+const posts=updates[i]
+return `<article class="window panel story"><div class="hero">${waves()}
+<div class="between story-nav"><button onclick="backList(this)">${icon('left',15)}返回列表</button>${goSource(posts[1][3])}</div>
+<div class="between story-kicker"><div class="pair">${icon('terminal',16)} Codex</div><span class="pair story-status">${icon('check',13,2.4)}已完成</span></div>
+<h1>额度重置${!i?' · GPT-6.3 Astra 发布':''}</h1><div class="story-summary">所有付费用户的 Codex 额度已重置。</div>
+<div class="story-date">${icon('clock',14)} 2026/${posts[1][0]}　·　${posts.length} 条消息</div></div>
+<div class="story-body"><div class="between story-head">动态时间线<span class="tiny">北京时间</span></div>
+${posts.map(([date,cn,en,id],n)=>`<section class="post"><span class="story-node">${icon(n?'check':'notice',14,2)}</span><div class="story-card"><div class="between"><strong>${n?'完成':'预告'}</strong><time class="tiny">${date}</time></div><p>${cn}</p><p class="en" lang="en" hidden>${en}</p><div class="between actions"><button aria-expanded="false" onclick="english(this)"><span>查看英文</span>${icon('down',13)}</button>${goSource(id)}</div></div></section>`).join('')}
+</div><div class="row foot"><a href="${source}" target="_blank" rel="noopener noreferrer">来源　Codex Reset FM ${icon('up',12)}</a></div></article>`
+}
+function openStory(el,i){
+const old=el.closest('article')
+old.insertAdjacentHTML('afterend',story(i))
+const page=old.nextElementSibling
+old.remove()
+page.returnList=()=>{page.replaceWith(old);el.focus({preventScroll:true})}
+page.querySelector('.story-nav button').focus({preventScroll:true})
+}
+function backList(el){const current=el.closest('.story');if(current.returnList)current.returnList();else current.outerHTML=panel()}
+function english(b){
+const txt=b.closest('.story-card').querySelector('.en')
+txt.hidden=!txt.hidden;b.setAttribute('aria-expanded',String(!txt.hidden))
+b.firstElementChild.textContent=txt.hidden?'查看英文':'收起英文'
+if(!txt.hidden)b.closest('.story-card').scrollIntoView({block:'nearest'})
+}
+const previewActive=[0,0],previewRemoved=[new Set(),new Set()]
+const taskState=[[true,false],[false,false]]
+function accountMenu(wb,i){
+const active=previewActive[wb]===i
+let list=active?['自动任务']:['切换账号','自动任务','移除账号']
+const symbols={'自动任务':'bolt','切换账号':'swap','移除账号':'trash'}
+return `<div class="account-tools"><button class="more" aria-label="${people[wb*2+i]} 的账号操作" aria-haspopup="menu" aria-expanded="false" onclick="openActions(this)">${icon('dots',16,3)}</button><div class="account-menu" role="menu" hidden>${list.map(t=>`${t==='移除账号'?'<hr>':''}<button role="menuitem" class="${t==='移除账号'?'danger':''}" onclick="previewAction(${wb},${i},'${t}')">${icon(symbols[t],16)}${t}</button>`).join('')}</div></div>`
+}
+function hideActions(){
+document.querySelectorAll('.account-menu:not([hidden])').forEach(menu=>{menu.hidden=true;menu.previousElementSibling.setAttribute('aria-expanded','false')})
+}
+function openActions(btn){
+const list=btn.nextElementSibling,opening=list.hidden
+hideActions()
+if(!opening)return
+btn.setAttribute('aria-expanded','true');list.hidden=false
+list.classList.toggle('above',btn.getBoundingClientRect().bottom+list.offsetHeight+12>btn.closest('article').getBoundingClientRect().bottom)
+}
+function previewAction(wb,i,name){
+hideActions()
+const task=name==='自动任务',remove=name==='移除账号',p=wb?'WorkBuddy':'Codex'
+let title=task?p+' 自动任务':remove?'移除这个账号？':'将本机 '+p+' 切换到所选账号？'
+document.querySelector('.prefs').insertAdjacentHTML('beforeend',`<div class="shade"><div role="dialog" aria-modal="true" class="confirm-box"><h3>${title}</h3><div class="muted">${people[wb*2+i]}　·　仅在预览中生效</div>${task?item(wb?'每日自动签到':'每周和 5 小时窗口到期预热','',toggle(taskState[wb][i])):''}<div class="row"><button class="secondary" onclick="this.closest('.shade').remove()">取消</button><button class="primary ${remove?'destructive':''}" onclick="runAction(${wb},${i},'${name}')">${task?'完成':'确定'}</button></div></div></div>`)
+document.querySelector('.shade .secondary').focus()
+}
+function runAction(wb,i,name){
+if(name==='自动任务')taskState[wb][i]=!document.querySelector('.shade .switch').classList.contains('off')
+else if(name==='移除账号')previewRemoved[wb].add(i)
+else previewActive[wb]=i
+showSettings(2,wb)
+}
+document.addEventListener('click',e=>{if(!e.target.closest('.account-tools'))hideActions();if(e.target.matches('.shade'))e.target.remove()})
+document.addEventListener('focusin',e=>{if(!e.target.closest('.account-tools'))hideActions()})
+document.addEventListener('keydown',e=>{
+if(e.key==='Escape'){
+const dlg=document.querySelector('.shade');if(dlg){dlg.remove();return}
+const menu=document.querySelector('.account-menu:not([hidden])');if(menu){menu.previousElementSibling.focus();hideActions();return}
+const current=e.target.closest('.story');if(current)backList(current)
+}
+if(e.target.matches('.event')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.click()}
+const root=e.target.closest('.account-tools')
+if(!root||!['ArrowDown','ArrowUp'].includes(e.key))return
+e.preventDefault()
+if(root.lastElementChild.hidden)openActions(root.firstElementChild)
+const actions=Array.from(root.querySelectorAll('[role=menuitem]')),idx=actions.indexOf(e.target)
+actions[idx===-1?(e.key==='ArrowDown'?0:actions.length-1):(idx+(e.key==='ArrowDown'?1:-1)+actions.length)%actions.length].focus()
+})
+const toggle=(on=true)=>`<button aria-label="开关" class="switch ${on?'':'off'}" onclick="this.classList.toggle('off')"></button>`
+const item=(t,sub,control=toggle())=>`<div class="item"><div>${t}${sub?`<div class="muted">${sub}</div>`:''}</div>${control}</div>`
+const heading=(t,s='')=>`<div class="prefheading between">${t}<span class="muted">${s}</span></div>`
+const segment=(opts,idx=0,fn='')=>`<div class="segments">${opts.map((n,i)=>`<button class="${idx===i?'on':''}" onclick="${fn?fn+'('+i+')':"this.parentNode.querySelector('.on').classList.remove('on');this.classList.add('on')"}">${n}</button>`).join('')}</div>`
+function service(wb){return `<div class="card"><div class="service ${wb?'wb':''}"><span class="s-icon">${icon(wb?'bot':'terminal',23)}</span><div><div class="product">${wb?'WorkBuddy':'Codex'}</div><div class="muted">${wb?'账号与总剩余积分':'套餐额度与窗口恢复时间'}</div></div>${toggle()}</div>${item(wb?'积分与模型':'最近额度动态',wb?'关闭后仅更新总积分':'关闭后停止获取动态及相关通知')}</div>`}
+function display(){return `${themePicker()}${heading('显示内容','至少保留一个来源')}<div class="sources">${service(0)}${service(1)}</div>${heading('菜单栏与启动')}<div class="card">${item('在图标右侧显示数值','关闭后仅显示图标','<div class="row" style="gap:16px">'+segment(['Codex 额度','WorkBuddy 积分'])+toggle()+'</div>')}${item('登录系统时启动','下次登录时仅启动菜单栏，首次自动查询延迟 10 秒。')}</div>${heading('语言')}<div class="card">${item('界面语言','适用于速览、设置、菜单、通知和错误提示。',picker('language'))}</div>`}
+function network(){return `${heading('自动刷新间隔','最少 1 分钟，隐藏的来源或动态暂停更新。')}<div class="card">${['Codex 额度','WorkBuddy 积分','Codex 公开额度动态','WorkBuddy 模型倍率与优惠'].map((n,i)=>item(n,['','刷新余额和已开启的积分明细','刷新 Codex Reset FM 的公开重置消息','更新模型列表、积分倍率和限时优惠'][i],`<div class="row"><input type="number" min="1" value="${[2,3,10,30][i]}"> 分钟</div>`)).join('')}</div>${heading('网络连接')}<div class="card">${item('Codex 与公开动态','',picker('network'))}${item('代理地址','支持 HTTP / HTTPS / SOCKS。WorkBuddy 独立直连。','<input value="http://127.0.0.1:7899" '+(picked.network?'disabled':'')+'>')}</div>`}
+function account(wb,i){let nm=people[wb*2+i];return `<div class="account"><div class="between"><div class="row accttop"><span class="arrow">${icon('grip',16,3.1)}</span><span class="avatar ${i?'alt':''}">${nm[0].toUpperCase()}</span><div><div class="row"><span class="name">${nm}</span>${previewActive[wb]!==i?'':'<span class="tag">当前登录</span>'}</div><div class="muted">${wb?'体验版':'Plus　套餐有效期至 2026 年 12 月 '+(16+i)+' 日 '+(i?'14:30:05':'17:42:10')}</div></div></div>${accountMenu(wb,i)}</div>
+<div class="amounts ${wb?'points':''}">${wb?pointBreakdown(i,false):['5 小时额度','1 周额度'].map((n,k)=>{let v=[[86,98],[49,73]][i][k];return `<div><div class="between">${n} <b>${v}% 剩余</b></div>${meter(v,k?'var(--bar,#53ab96)':'var(--bar1,#207963)')}</div>`}).join('')}</div>
+<div class="between details">${wb?'':`<span>可用重置次数　${i+1}</span><span>额度恢复　12/16 ${i?'13:20:14':'13:18:19'}</span>`}<span>上次读取　12/16 08:${i?'50':'51'}</span></div></div>`}
+function accounts(i=0){return `<div class="tools between">${segment(['Codex','WorkBuddy'],i,'showAccounts')}<button class="primary">${icon('plus',15,2)}添加账号</button></div>${heading('已添加账号','拖动左侧手柄调整顺序')}<div class="card">${[0,1].filter(k=>!previewRemoved[i].has(k)).map(k=>account(i,k)).join('')}</div>`}
+function about(){return `<div class="about">${mark}<b>MeterNest</b><div class="muted">版本 0.9.7</div></div><div class="card">${item('查看额度与积分','在菜单栏查看 Codex 额度、恢复时间和 WorkBuddy 积分。','')}${item('按账号设置自动任务','在账号管理中配置 Codex 预热和 WorkBuddy 每日签到。','')}${item('本机加密保存','账号凭据在本机加密保存。','')}</div>`}
+let active=0
+const pageNames=['显示与启动','刷新与网络','账号管理','关于']
+function settings(i=0,wb=0){active=i;return `<article class="window prefs"><div class="hero">${waves()}<div class="wtitle row"><div class="lights"><i></i><i></i><i></i></div>MeterNest · 设置</div><div class="tabs">${pageNames.map((name,j)=>`<button onclick="showSettings(${j})" class="${i===j?'on':''}">${icon(['screen','refresh','people','info'][j],17)}${name}</button>`).join('')}</div></div>
+<div class="content"><div class="between"><div class="heading">${pageNames[i]}</div>${i<2?`<div class="pair muted">${icon('check',15,2.1)}更改自动保存</div>`:''}</div><div class="muted" style="margin-top:6px">${['选择要在速览和菜单栏中展示的信息。','安排各项数据的更新频率与连接方式。','添加、切换账号，管理各账号的自动任务。','Codex 与 WorkBuddy 菜单栏助手。'][i]}</div>${[display,network,accounts,about][i](wb)}</div>
+<div class="prefsfooter"><span>MeterNest 0.9.7</span><span class="pair">${icon('lock',12)}账号凭据在本机加密保存</span></div></article>`}
+function showSettings(i,wb=0){document.querySelector('.prefs').outerHTML=settings(i,wb);paint()}
+function showAccounts(wb){showSettings(2,wb)}
+</script>
+<style>
+[data-theme="fjord"]{--head1:#102f5d;--head2:#155389;--bright:#87edff;--second:#ffd49b;--heroInk:#f9fcff;--heroSub:#c1dcef;--accent:#195ea1;--bar:#4099c9;--ink:#162e49;--muted:#566f86;--canvas:#fcfdff;--surface:#f1f6fb;--sheet:#ffffff;--rule:#dfe8f1;--soft:#e4f1fc;--back1:#e0ebf4;--back2:#ccdce9;--backtop:#fcfdff;--strong:#162e49;--logoInk:#102f5d;--plan:#87edff;--planbg:#87edff1a;--heroRule:#f9fcff28;--heroBtn:#f9fcff0c;--track:#f9fcff22;--hoverHead:#f9fcff1c;--wave:#87edff;--line:#195ea140;--third:#566f86a6;--meterbg:#dfe8f1;--bar1:#195ea1;--footer:#f1f6fb;--button:#195ea1;--av1:#e4f1fc;--av2:#4099c970;--avInk:#162e49;--dim:#566f8655;--focus:#195ea118;--shadow:#162e4926;--action-ink:#fff;--green:#195ea1;--lime:#87edff;--pine:#162e49}
+[data-theme="iris"]{--head1:#392951;--head2:#694379;--bright:#ffd1e0;--second:#cbbdff;--heroInk:#fff9fe;--heroSub:#e5d7ed;--accent:#795099;--bar:#b889d6;--ink:#352642;--muted:#73627c;--canvas:#fefbff;--surface:#f6f2fa;--sheet:#ffffff;--rule:#eae1f0;--soft:#f0e5f8;--back1:#ece5f1;--back2:#ddd1e5;--backtop:#fefbff;--strong:#352642;--logoInk:#392951;--plan:#ffd1e0;--planbg:#ffd1e01a;--heroRule:#fff9fe28;--heroBtn:#fff9fe0c;--track:#fff9fe22;--hoverHead:#fff9fe1c;--wave:#ffd1e0;--line:#79509940;--third:#73627ca6;--meterbg:#eae1f0;--bar1:#795099;--footer:#f6f2fa;--button:#795099;--av1:#f0e5f8;--av2:#b889d670;--avInk:#352642;--dim:#73627c55;--focus:#79509918;--shadow:#35264226;--action-ink:#fff;--green:#795099;--lime:#ffd1e0;--pine:#352642}
+[data-theme="almond"]{--head1:#fff5e5;--head2:#f5e0c5;--bright:#a14120;--second:#536c39;--heroInk:#402719;--heroSub:#75513a;--accent:#9b421e;--bar:#c9834b;--ink:#432e24;--muted:#7a6351;--canvas:#fffdf8;--surface:#fbf5ec;--sheet:#fffefa;--rule:#eee0ce;--soft:#f9ebd9;--back1:#ede1d1;--back2:#dfcdb7;--backtop:#fffdf8;--strong:#432e24;--logoInk:#fff;--plan:#a14120;--planbg:#a141201a;--heroRule:#40271924;--heroBtn:#4027190c;--track:#40271922;--hoverHead:#4027191c;--wave:#9b421e;--line:#9b421e40;--third:#7a6351a6;--meterbg:#eee0ce;--bar1:#9b421e;--footer:#fbf5ec;--button:#9b421e;--av1:#f9ebd9;--av2:#c9834b70;--avInk:#432e24;--dim:#7a635155;--focus:#9b421e18;--shadow:#432e2426;--action-ink:#fff;--green:#9b421e;--lime:#a14120;--pine:#432e24}
+[data-theme="mist"]{--head1:#fdfefe;--head2:#e3e9ef;--bright:#1c2837;--second:#466787;--heroInk:#18222e;--heroSub:#516171;--accent:#354c68;--bar:#6a86a0;--ink:#212931;--muted:#5b6875;--canvas:#ffffff;--surface:#f4f6f8;--sheet:#ffffff;--rule:#e0e6eb;--soft:#e9eef4;--back1:#e1e6eb;--back2:#d0d6dd;--backtop:#ffffff;--strong:#212931;--logoInk:#fff;--plan:#1c2837;--planbg:#1c28371a;--heroRule:#18222e24;--heroBtn:#18222e0c;--track:#18222e22;--hoverHead:#18222e1c;--wave:#354c68;--line:#354c6840;--third:#5b6875a6;--meterbg:#e0e6eb;--bar1:#354c68;--footer:#f4f6f8;--button:#354c68;--av1:#e9eef4;--av2:#6a86a070;--avInk:#212931;--dim:#5b687555;--focus:#354c6818;--shadow:#21293126;--action-ink:#fff;--green:#354c68;--lime:#1c2837;--pine:#212931}
+[data-theme="carbon"]{--head1:#191a1e;--head2:#2c2c31;--bright:#ffca7e;--second:#bbc8ff;--heroInk:#fbf9f4;--heroSub:#c3c4cf;--accent:#ffd18b;--bar:#9eaee4;--ink:#f3f3f4;--muted:#b3b4c0;--canvas:#222327;--surface:#1d1e22;--sheet:#292b31;--rule:#3a3c44;--soft:#403831;--back1:#36383e;--back2:#13151a;--backtop:#42444a;--strong:#f3f3f4;--logoInk:#191a1e;--plan:#ffca7e;--planbg:#ffca7e1a;--heroRule:#fbf9f428;--heroBtn:#fbf9f40c;--track:#fbf9f422;--hoverHead:#fbf9f41c;--wave:#ffca7e;--line:#ffd18b40;--third:#b3b4c0a6;--meterbg:#3a3c44;--bar1:#ffca7e;--footer:#1d1e22;--button:#ffca7e;--av1:#403831;--av2:#9eaee470;--avInk:#f3f3f4;--dim:#494c56;--focus:#ffd18b18;--shadow:#0005;--action-ink:#202126;--green:#ffd18b;--lime:#ffca7e;--pine:#f3f3f4}
+[data-theme="celadon"]{--head1:#ecfaf5;--head2:#b9e4e2;--bright:#00655b;--second:#425d8b;--heroInk:#143633;--heroSub:#345957;--accent:#036c62;--bar:#5c92b7;--ink:#163634;--muted:#4b6b6a;--canvas:#fcfffe;--surface:#f0f8f6;--sheet:#ffffff;--rule:#dcece8;--soft:#dcf4ec;--back1:#e0f0ed;--back2:#c9dfde;--backtop:#fcfffe;--strong:#163634;--logoInk:#fff;--plan:#00655b;--planbg:#00655b1a;--heroRule:#14363324;--heroBtn:#1436330c;--track:#14363322;--hoverHead:#1436331c;--wave:#036c62;--line:#036c6240;--third:#4b6b6aa6;--meterbg:#dcece8;--bar1:#036c62;--footer:#f0f8f6;--button:#036c62;--av1:#dcf4ec;--av2:#5c92b770;--avInk:#163634;--dim:#4b6b6a55;--focus:#036c6218;--shadow:#16363426;--action-ink:#fff;--green:#036c62;--lime:#00655b;--pine:#163634}
+[data-theme="yuzu"]{--head1:#fff4b9;--head2:#ffd567;--bright:#312b19;--second:#8d4319;--heroInk:#302819;--heroSub:#64502b;--accent:#895012;--bar:#c68c35;--ink:#332a21;--muted:#756048;--canvas:#fffef9;--surface:#f9f6ed;--sheet:#ffffff;--rule:#eae4d4;--soft:#fdf0c6;--back1:#f2ede0;--back2:#e3dcc5;--backtop:#fffef9;--strong:#332a21;--logoInk:#fff;--plan:#312b19;--planbg:#312b191a;--heroRule:#30281924;--heroBtn:#3028190c;--track:#30281922;--hoverHead:#3028191c;--wave:#895012;--line:#89501240;--third:#756048a6;--meterbg:#eae4d4;--bar1:#895012;--footer:#f9f6ed;--button:#895012;--av1:#fdf0c6;--av2:#c68c3570;--avInk:#332a21;--dim:#75604855;--focus:#89501218;--shadow:#332a2126;--action-ink:#fff;--green:#895012;--lime:#312b19;--pine:#332a21}
+[data-theme="claret"]{--head1:#561d2d;--head2:#8f3446;--bright:#ffe1a9;--second:#ffaec0;--heroInk:#fffaf6;--heroSub:#f0ccd0;--accent:#91374b;--bar:#c46d82;--ink:#3c252a;--muted:#795f63;--canvas:#fffbfa;--surface:#faf3f1;--sheet:#ffffff;--rule:#eededc;--soft:#f9e7e6;--back1:#f2e4e0;--back2:#e4cece;--backtop:#fffbfa;--strong:#3c252a;--logoInk:#561d2d;--plan:#ffe1a9;--planbg:#ffe1a91a;--heroRule:#fffaf628;--heroBtn:#fffaf60c;--track:#fffaf622;--hoverHead:#fffaf61c;--wave:#ffe1a9;--line:#91374b40;--third:#795f63a6;--meterbg:#eededc;--bar1:#91374b;--footer:#faf3f1;--button:#91374b;--av1:#f9e7e6;--av2:#c46d8270;--avInk:#3c252a;--dim:#795f6355;--focus:#91374b18;--shadow:#3c252a26;--action-ink:#fff;--green:#91374b;--lime:#ffe1a9;--pine:#3c252a}
+[data-theme="aurora"]{--head1:#101930;--head2:#143a4c;--bright:#73f3cd;--second:#c3b0ff;--heroInk:#edfaff;--heroSub:#b5d1e0;--accent:#73e7c5;--bar:#b5a6f9;--ink:#e6f2fa;--muted:#a3b7ce;--canvas:#121e30;--surface:#101b2b;--sheet:#1a2a40;--rule:#2a3c51;--soft:#173b40;--back1:#142d3b;--back2:#0b1121;--backtop:#42444a;--strong:#e6f2fa;--logoInk:#101930;--plan:#73f3cd;--planbg:#73f3cd1a;--heroRule:#edfaff28;--heroBtn:#edfaff0c;--track:#edfaff22;--hoverHead:#edfaff1c;--wave:#73f3cd;--line:#73e7c540;--third:#a3b7cea6;--meterbg:#2a3c51;--bar1:#73f3cd;--footer:#101b2b;--button:#73f3cd;--av1:#173b40;--av2:#b5a6f970;--avInk:#e6f2fa;--dim:#494c56;--focus:#73e7c518;--shadow:#0005;--action-ink:#202126;--green:#73e7c5;--lime:#73f3cd;--pine:#e6f2fa}
+</style>
+<style>
+/* The Pine reference colors are preserved in each variable fallback. */
+.hero .tabs button.on,.prefs .hero .tabs button.on,.hero .updated b,.hero .thirds b{color:var(--heroInk,white)}
+.hero .tabs button.on:after,.hero .mark{background:var(--bright,#d2f791)}
+.hero .tabs button.on svg,.story .hero .story-status,.story-kicker .pair svg{color:var(--bright,#d2f791)}
+.hero .dot{background:#9ee89c}
+.hero .choice{color:var(--ink,#103e35)}
+.hero .waves{color:var(--wave,#cff4b2)}
+.primary,.post:last-of-type .story-node,.switch:before{color:var(--action-ink,white)}
+.switch:before{background:var(--action-ink,white)}
+.primary.destructive{color:white}
+:is([data-theme="carbon"],[data-theme="aurora"]) :is(.badge,.s-icon,.discount){filter:brightness(.95)}
+:is([data-theme="carbon"],[data-theme="aurora"]) .brand-icon{background:#fff;border-radius:6px;padding:1px}
+:is([data-theme="carbon"],[data-theme="aurora"]) .account-menu .danger,:is([data-theme="carbon"],[data-theme="aurora"]) .account-menu .danger svg{color:#ff958f}
+:is([data-theme="carbon"],[data-theme="aurora"]) .account-menu .danger:hover{background:#462d2c}
+:is([data-theme="carbon"],[data-theme="aurora"]) input{color-scheme:dark}
+:is([data-theme="carbon"],[data-theme="aurora"]) .credit .meter{--hl:#a7bafa}
+:is([data-theme="carbon"],[data-theme="aurora"]) .avatar.alt{color:#693b1f}
+:is([data-theme="carbon"],[data-theme="aurora"]) .segments button.on{background:#464852;color:#fff}
+:is([data-theme="carbon"],[data-theme="aurora"]) .pick,:is([data-theme="carbon"],[data-theme="aurora"]) .pickmenu,:is([data-theme="carbon"],[data-theme="aurora"]) .account-menu,:is([data-theme="carbon"],[data-theme="aurora"]) .choice{background:#303137}
+:is([data-theme="carbon"],[data-theme="aurora"]) .model:hover{background:#37383f}
+:is([data-theme="carbon"],[data-theme="aurora"]) .switch.off:before{background:#dddde6}
+:is([data-theme="carbon"],[data-theme="aurora"]) .avatar:not(.alt){background:linear-gradient(140deg,#ffda96,#e9ab61);color:#492e0e}
+:is([data-theme="carbon"],[data-theme="aurora"]) .meter i{filter:brightness(1.03)}
+:is([data-theme="carbon"],[data-theme="aurora"]) .switch:not(.off){background:#ffc578}
+html:is([data-theme="carbon"],[data-theme="aurora"]) .shade{background:#0007}
+[data-theme="almond"] .hero,[data-theme="mist"] .hero,:is([data-theme="carbon"],[data-theme="aurora"]) .hero{box-shadow:inset 0 -1px var(--heroRule)}
+[data-theme="almond"] .hero .dot,[data-theme="mist"] .hero .dot{background:#288160}
+[data-theme="mist"] .hero .waves,[data-theme="almond"] .hero .waves{opacity:.57}
+[data-theme="mist"] .model .discount,[data-theme="mist"] .badge{background:#eef1f4;color:#394960}
+[data-theme="mist"] .avatar.alt{background:linear-gradient(135deg,#d9e6f1,#b4c6db);color:#324960}
+[data-theme="mist"] .service.wb .s-icon{background:#e6eaf0;color:#485870}
+[data-theme="mist"] .model .discount{background:#e6f1ec;color:#2d624a}
+[data-theme="almond"] .service.wb .s-icon,[data-theme="almond"] .avatar.alt{background:#e8ecda;color:#516632}
+[data-theme="iris"] .service.wb .s-icon{background:#f9ebf2;color:#a94774}
+[data-theme="iris"] .avatar.alt{background:linear-gradient(135deg,#fce2f4,#edbdd4);color:#762752}
+[data-theme="fjord"] .service.wb .s-icon{background:#fff1e2;color:#b96815}
+:is([data-theme="carbon"],[data-theme="aurora"]) .service.wb .s-icon{background:#363850;color:#c9ceff}
+:is([data-theme="carbon"],[data-theme="aurora"]) .badge{background:#463629;color:#ffd088}
+:is([data-theme="carbon"],[data-theme="aurora"]) .model .discount{background:#273f38;color:#9fe1c3}
+.theme-row{display:grid;grid-template-columns:repeat(6,1fr);gap:9px}
+.theme-card{position:relative;flex-direction:column;gap:5px;font-size:11.5px;font-weight:500;border-radius:10px;padding:4px 4px 5px;background:var(--sheet,#fff);border:1px solid var(--rule,#dfe6de);min-width:0}
+.theme-card:hover{filter:none;border-color:var(--accent,#147360)}
+.theme-card[aria-pressed=true]{box-shadow:0 0 0 1px var(--accent,#147360);color:var(--accent,#147360);border-color:var(--accent,#147360)}
+.theme-card .picked{width:15px;height:15px;position:absolute;top:7px;right:7px;border-radius:50%;color:var(--p0);background:var(--p2);display:grid;place-items:center}
+.theme-card[aria-pressed=false] .picked{display:none}
+.thumb{overflow:hidden;height:38px;background:var(--basecolor);border-radius:6px;width:100%;display:block;box-shadow:inset 0 0 0 .7px #80808c2e}
+.thumb .mini{display:flex;height:26px;padding:5px 7px;background:linear-gradient(115deg,var(--p0),var(--p1));gap:4px;align-items:flex-end}
+.thumb .mini:before,.thumb .mini:after{content:"";height:3px;border-radius:3px;display:block;background:var(--p2);width:27%}
+.thumb .mini:after{background:var(--p3);width:21%}
+.thumb .strip{display:block;margin:5px 7px;width:62%;height:2px;background:var(--subcolor);opacity:.3;border-radius:2px}
+.prefs{min-height:790px}
+.content{padding-top:20px}
+.prefheading{margin:15px 1px 8px}
+.sources .service{min-height:69px}.sources .item{min-height:60px}
+.prefsfooter{margin:15px 30px}
+.theme-title{margin-top:15px}
+.theme-title .muted{color:var(--accent,#147360)}
+body{background-attachment:fixed}
+nav.preview{padding:14px 20px 0;gap:16px;align-items:center}
+nav.preview+main{min-height:calc(100vh - 56px);padding:16px}
+.preview-sections,.preview-colors{display:flex;align-items:center;gap:3px;background:var(--sheet,#fff);padding:4px;border-radius:12px;box-shadow:0 2px 12px #0a18210d}
+nav.preview a{padding:8px 13px;color:var(--muted,#677772);font-weight:500;font-size:12px;display:flex;align-items:center;gap:6px}
+nav.preview a.active{background:var(--soft,#e6f4e9);color:var(--accent,#147360)}
+.preview-colors button{width:28px;height:28px;border-radius:24px;display:grid;place-items:center}
+.preview-colors button i{width:20px;height:20px;border-radius:50%;background:linear-gradient(132deg,var(--p1) 58%,var(--p2) 59%);box-shadow:inset 0 0 0 1px #92939a30}
+.preview-colors button[aria-pressed=true] i{outline:1.5px solid var(--accent,#147360);outline-offset:2px}
+.preview-colors span{padding:0 8px 0 7px;font-size:12px;font-weight:500;min-width:52px}
+.demo-all{display:grid;grid-template-columns:repeat(3,386px);align-items:start;gap:32px 26px;justify-content:center;padding:22px 30px 38px;background:#eceeee;min-height:100vh}
+.demo-all .sample{color:var(--ink,#1c322e)}
+.sample-head{width:100%;height:48px;display:flex;align-items:center;justify-content:space-between;padding:0 4px;color:#202a2b}
+.sample-head b{font-size:16px;font-weight:600}
+.sample-head span{font-size:13px;font-weight:500;margin-left:7px;color:#677374}
+.sample-head i{height:15px;width:15px;border:1px solid #24242b13;border-radius:50%}
+.demo-all .window{box-shadow:0 6px 18px #1b232516,0 0 0 1px #1217210d}
+@media(max-width:1240px){.demo-all{grid-template-columns:repeat(2,386px)}}
+@media(max-width:855px){.demo-all{grid-template-columns:386px}}
+@media(max-width:640px){.prefs .tabs{gap:6px}.prefs .tabs button{font-size:11px}.theme-row{grid-template-columns:repeat(3,1fr)}.content{padding:16px}.sources{grid-template-columns:1fr}.prefs .item{flex-wrap:wrap;padding:12px 0}.item .row{flex-wrap:wrap}.prefs .details{flex-wrap:wrap}.account{grid-template-rows:auto auto auto}.amounts.points{grid-template-columns:1fr 1fr}.prefs .segments button{padding:0 6px}nav.preview{gap:8px}.prefs .avatar{display:none}}
+:is([data-theme="carbon"],[data-theme="aurora"]) .model img.brand-icon{border-radius:5px;background:#f6f6f9;padding:1.5px}
+:is([data-theme="carbon"],[data-theme="aurora"]) .wtitle{color:#e5e6ed}
+:is([data-theme="carbon"],[data-theme="aurora"]) .switch:not(.off):before{background:#292422}
+:is([data-theme="carbon"],[data-theme="aurora"]) .choice button:hover{background:#403831}
+:is([data-theme="carbon"],[data-theme="aurora"]) .hero .dot{background:#a2e5ab}
+:is([data-theme="carbon"],[data-theme="aurora"]) .model .discount{color:#a7e8cf}
+[data-theme="mist"] .avatar:not(.alt){background:linear-gradient(135deg,#e5eef2,#d6dde5)}
+.theme-card:focus-visible,nav.preview :focus-visible{outline:2px solid var(--accent,#147360);outline-offset:3px}
+[data-theme="aurora"] .prefs .switch:not(.off){background:#73e7c5}
+[data-theme="aurora"] .prefs :is(.pick,.pickmenu,.account-menu),[data-theme="aurora"] .hero .choice{background:#1d3049}
+[data-theme="aurora"] .prefs .avatar:not(.alt){background:linear-gradient(120deg,#72eac1,#bde5f7);color:#13352f}
+[data-theme="aurora"] .prefs .theme-card .picked{color:var(--p0)}
+[data-theme="aurora"] .model:hover{background:#21364f}
+[data-theme="aurora"] .credit .meter{--hl:#7ad9c9}
+[data-theme="aurora"] .prefs .avatar.alt{background:linear-gradient(130deg,#d5d0f8,#acaff8);color:#30295e}
+[data-theme="aurora"] .prefs .service.wb .s-icon{background:#303555;color:#d6c9ff}
+:is([data-theme="celadon"],[data-theme="yuzu"]) .hero{box-shadow:inset 0 -1px var(--heroRule)}
+:is([data-theme="celadon"],[data-theme="yuzu"]) .hero .dot{background:#1a7b58}
+:is([data-theme="celadon"],[data-theme="yuzu"]) .hero .waves{opacity:.66}
+[data-theme="celadon"] .avatar.alt,[data-theme="celadon"] .service.wb .s-icon{background:#e4eaf8;color:#365780}
+[data-theme="yuzu"] .prefs .switch:not(.off),[data-theme="yuzu"] .primary:not(.destructive){background:#433820}
+[data-theme="yuzu"] .avatar.alt{background:#f5e1b3;color:#754812}
+[data-theme="claret"] .avatar.alt{background:#f5e1cd;color:#843636}
+.theme-row{grid-template-columns:repeat(5,1fr)}
+.prefs{min-height:866px}
+.preview-colors span{min-width:62px}
+.demo-all{min-height:0;grid-template-columns:repeat(2,386px);row-gap:16px;background:#f0f1f2}
+@media(max-width:855px){.demo-all{grid-template-columns:386px}}
+@media(max-width:620px){.theme-row{grid-template-columns:repeat(3,1fr)}}
+.onlycards .event:before{display:none}.onlycards .lower{height:130px;overflow:hidden}
+.onlycards .event:nth-child(n+2),.onlycards .foot,.onlycards .pager{display:none}
+.onlycards .sample-head{height:46px}
+.onlycards{padding:12px 0 32px} @media(min-width:2060px){.demo-all{grid-template-columns:repeat(5,386px)}}
+</style>
+<script>
+const themes=[["pine","松林绿","Pine","103d36 124c3f d2f791 86e4cf fcfefa bbd1ca 147360 42a488 1c322e 677772 fefefa f5f7f2 ffffff e6ebe7 e5f4e9 e1ebe4 d6e3de"],["celadon","青瓷","Celadon","ecfaf5 b9e4e2 00655b 425d8b 143633 345957 036c62 5c92b7 163634 4b6b6a fcfffe f0f8f6 ffffff dcece8 dcf4ec e0f0ed c9dfde"],["aurora","极光夜","Aurora","101930 143a4c 73f3cd c3b0ff edfaff b5d1e0 73e7c5 b5a6f9 e6f2fa a3b7ce 121e30 101b2b 1a2a40 2a3c51 173b40 142d3b 0b1121"],["fjord","海湾蓝","Fjord","102f5d 155389 87edff ffd49b f9fcff c1dcef 195ea1 4099c9 162e49 566f86 fcfdff f1f6fb ffffff dfe8f1 e4f1fc e0ebf4 ccdce9"],["mist","雾银","Mist","fdfefe e3e9ef 1c2837 466787 18222e 516171 354c68 6a86a0 212931 5b6875 ffffff f4f6f8 ffffff e0e6eb e9eef4 e1e6eb d0d6dd"],["carbon","石墨夜","Carbon","191a1e 2c2c31 ffca7e bbc8ff fbf9f4 c3c4cf ffd18b 9eaee4 f3f3f4 b3b4c0 222327 1d1e22 292b31 3a3c44 403831 36383e 13151a"],["almond","杏仁白","Almond","fff5e5 f5e0c5 a14120 536c39 402719 75513a 9b421e c9834b 432e24 7a6351 fffdf8 fbf5ec fffefa eee0ce f9ebd9 ede1d1 dfcdb7"],["iris","鸢尾紫","Iris","392951 694379 ffd1e0 cbbdff fff9fe e5d7ed 795099 b889d6 352642 73627c fefbff f6f2fa ffffff eae1f0 f0e5f8 ece5f1 ddd1e5"],["claret","赤霞红","Claret","561d2d 8f3446 ffe1a9 ffaec0 fffaf6 f0ccd0 91374b c46d82 3c252a 795f63 fffbfa faf3f1 ffffff eededc f9e7e6 f2e4e0 e4cece"],["yuzu","柚子黄","Yuzu","fff4b9 ffd567 312b19 8d4319 302819 64502b 895012 c68c35 332a21 756048 fffef9 f9f6ed ffffff eae4d4 fdf0c6 f2ede0 e3dcc5"]]
+const app=document.getElementById('app')
+function theme(id){return themes.find(t=>t[0]===id)||themes[0]}
+function colorChip(t){
+const c=t[3].split(' ')
+return '--p0:#'+c[0]+';--p1:#'+c[1]+';--p2:#'+c[2]+';--p3:#'+c[3]+';--basecolor:#'+c[10]+';--subcolor:#'+c[8]
+}
+function themePicker(){
+return '<div class="prefheading between theme-title">界面主题<span class="muted" data-current-theme></span></div><div class="theme-row" role="group" aria-label="选择界面主题">'+themes.map(t=>`<button type="button" title="${t[1]} · ${t[2]}" data-choice="${t[0]}" class="theme-card" onclick="selectTheme(this.dataset.choice)" style="${colorChip(t)}"><span class="thumb"><span class="mini"></span><span class="strip"></span></span>${t[1]}<span class="picked">${icon('check',11,3)}</span></button>`).join('')+'</div>'
+}
+const storageKey='meternest.theme.prototype.v1'
+let remembered='pine'
+function readTheme(){
+try{return theme(localStorage.getItem(storageKey)||remembered)[0]}catch{return remembered}
+}
+function paint(){
+const current=theme(document.documentElement.dataset.theme)
+document.querySelectorAll('[data-choice]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.choice===current[0])))
+document.querySelectorAll('[data-current-theme]').forEach(el=>el.textContent=current[1]+' · '+current[2])
+document.querySelectorAll('[data-current-name]').forEach(el=>el.textContent=current[1])
+}
+function selectTheme(id,persist=true){
+document.documentElement.dataset.theme=theme(id)[0]
+if(persist){remembered=theme(id)[0];try{localStorage.setItem(storageKey,theme(id)[0])}catch{}}
+paint()
+}
+function toolbar(view){
+return `<nav class="preview"><div class="preview-sections"><a href="#panels" class="${view==='panels'?'active':''}">${icon('screen',15)}额度速览</a><a href="#settings" class="${view==='settings'?'active':''}">${icon('settings',15)}设置窗口</a><a href="#gallery" class="${view==='gallery'?'active':''}">主题对比</a></div><div class="preview-colors" role="group" aria-label="快速预览主题">${themes.map(t=>`<button data-choice="${t[0]}" aria-label="${t[1]}" title="${t[1]} · ${t[2]}" style="${colorChip(t)}" onclick="selectTheme(this.dataset.choice)"><i></i></button>`).join('')}<span data-current-name></span></div></nav>`
+}
+paths.settings='M3 6h4m4 0h10M3 18h10m4 0h4M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0'
+function gallery(){
+return '<div class="demo-all'+(location.hash==='#compare'?' onlycards':'')+'">'+themes.map(t=>`<div class="sample" data-theme="${t[0]}"><button type="button" class="sample-head" title="应用此主题并返回速览" onclick="selectTheme('${t[0]}');location.hash='panels'"><b>${t[1]}<span>${t[2]}</span></b><div class="pair">${t[3].split(' ').slice(1,4).map(c=>'<i style="background:#'+c+'"></i>').join('')}</div></button>${panel()}</div>`).join('')+'</div>'
+}
+function render(){
+const [key='panels',id]=location.hash.slice(1).split('/')
+const plain=['compare','pair','display','menu','details','network','test'].includes(key)
+const view=key==='settings'?'settings':(key==='gallery'?'gallery':'panels')
+selectTheme((key==='gallery'||key==='compare')?'pine':(id||readTheme()),false)
+let content
+if(key==='compare'||view==='gallery')content=gallery()
+else if(key==='pair')content='<main>'+panel(1,0,2)+settings()+'</main>'
+else if(key==='details')content='<main>'+story(0)+panel(1,0,2)+'</main>'
+else if(key==='menu'||key==='network'||key==='display'||view==='settings')content='<main>'+settings(key==='menu'?2:key==='network'?1:0)+'</main>'
+else content='<main>'+panel()+panel(1,0,2)+'</main>'
+app.innerHTML=(plain?'':toolbar(view))+content
+if(view==='gallery'){
+const btns=document.querySelector('.preview-colors')
+if(btns)btns.remove()
+}
+if(key==='menu')openActions(document.querySelectorAll('.more')[1])
+paint()
+}
+window.onhashchange=render;render()
+</script></html>
+

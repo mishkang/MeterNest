@@ -30,6 +30,7 @@ struct Login {
 #[serde(default)]
 struct Account {
     name: String,
+    name_at: i64,
     notify: bool,
     daily: bool,
     balance: Value,
@@ -73,6 +74,57 @@ fn catalog(core: &Core) -> BTreeMap<String, Account> {
 }
 
 pub(crate) use super::desktop_accounts::active as desktop_id;
+
+impl Account {
+    fn set_name(&mut self, name: String, at: i64) {
+        self.name = name;
+        self.name_at = at;
+        if self.balance.is_object() {
+            self.balance["identity"] = json!(self.name);
+        }
+    }
+
+    fn set_balance(&mut self, mut balance: Value) {
+        // A list refresh may have renamed this account while the request ran.
+        if balance.is_object() && !self.name.is_empty() && (self.browser_authorized || self.name_at > 0) {
+            balance["identity"] = json!(self.name);
+        }
+        self.balance = balance;
+        self.at = now_ms();
+    }
+
+    fn apply_nickname(&mut self, profile: super::desktop_accounts::Nickname) -> bool {
+        if profile.saved_at <= self.name_at {
+            return false;
+        }
+        let mut name = profile.name;
+        if profile.enterprise {
+            if let Some((_, workspace)) = self.name.rsplit_once(" · ") {
+                name.push_str(" · ");
+                name.push_str(workspace);
+            }
+        }
+        self.set_name(name, profile.saved_at);
+        true
+    }
+}
+
+pub(crate) fn sync_desktop_name(core: &mut Core) {
+    if core.workbuddy_accounts.switching { return; }
+    let Some(id) = desktop_id() else { return };
+    let mut rows = catalog(core);
+    let Some(row) = rows.get_mut(&id) else { return };
+    let Some(profile) = super::desktop_accounts::cached_name(&id) else { return };
+    let old = row.name.clone();
+    if !row.apply_nickname(profile) { return; }
+    let changed = old != row.name;
+    if let Err(error) = core.store.set(CATALOG, json!(rows)) {
+        eprintln!("MeterNest: could not save WorkBuddy nickname: {error}");
+    } else if changed {
+        emit(core, "");
+        crate::monitor::publish(core);
+    }
+}
 
 pub(crate) fn sync_desktop_archive(core: &mut Core) {
     if core.workbuddy_accounts.switching {
@@ -119,8 +171,7 @@ pub(crate) fn remember_desktop(core: &mut Core, expected: Option<&str>, account:
     let mut rows = catalog(core);
     let Some(row) = rows.get_mut(id) else { return };
     if row.browser_authorized { return; }
-    row.balance = account.clone();
-    row.at = now_ms();
+    row.set_balance(account.clone());
     if let Err(error) = core.store.set(CATALOG, json!(rows)) {
         eprintln!("MeterNest: could not save WorkBuddy balance: {error}");
     }
@@ -147,13 +198,17 @@ fn independent(data: &Value) -> bool {
 }
 
 pub(crate) fn apply_fallback(core: &Core, data: &mut Value) {
-    if core.workbuddy_accounts.switching || !independent(data) {
+    if core.workbuddy_accounts.switching {
         return;
     }
     let Some(id) = desktop_id() else { return };
     let Some(row) = catalog(core).remove(&id) else { return };
-    let busy = core.workbuddy_accounts.busy.contains(&id);
-    render_balance(data, row, busy);
+    if independent(data) {
+        let busy = core.workbuddy_accounts.busy.contains(&id);
+        render_balance(data, row, busy);
+    } else if row.name_at > 0 && data["account"]["status"] == "ready" {
+        data["account"]["identity"] = json!(row.name);
+    }
 }
 
 fn render_balance(data: &mut Value, row: Account, busy: bool) {
@@ -257,6 +312,7 @@ fn login_failed(core: &mut Core, error: AppError) {
 pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> {
     let id = args["id"].as_str().unwrap_or("");
     if matches!(args["action"].as_str(), Some("list" | "switch-client")) {
+        sync_desktop_name(core);
         sync_desktop_archive(core);
     }
     let mut accounts = catalog(core);
@@ -350,13 +406,13 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
                         }
                         row.desktop_saved = true;
                         row.desktop_lapsed = false;
-                        let display_name = row.name.clone();
                         core.store.set(
                             CATALOG,
                             serde_json::to_value(rows).map_err(serialization_error)?,
                         )?;
+                        sync_desktop_name(core);
                         if authorized {
-                            register(core, &id, display_name)?;
+                            register(core, &id, None)?;
                             start_query(core, id, false, false)?;
                         }
                         Ok::<(), AppError>(())
@@ -422,6 +478,7 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
                             if saved.is_ok() {
                                 crate::automations::scheduler::update_settings(core);
                             }
+                            sync_desktop_name(core);
                             crate::monitor::refresh_workbuddy(core, true);
                             emit(
                                 core,
@@ -567,7 +624,7 @@ fn finish_login(core: &mut Core, result: Result<(Session, String), AppError>) {
         handle.post_job(Box::new(move |core| {
             core.workbuddy_accounts.busy.remove(&id);
             core.workbuddy_accounts.login = None;
-            let saved = saved.and_then(|()| register(core, &id, name));
+            let saved = saved.and_then(|()| register(core, &id, Some(name)));
             match saved {
                 Ok(()) => {
                     emit(core, "WorkBuddy 账号已授权。");
@@ -579,11 +636,15 @@ fn finish_login(core: &mut Core, result: Result<(Session, String), AppError>) {
     });
 }
 
-fn register(core: &mut Core, id: &str, name: String) -> Result<(), AppError> {
+fn register(core: &mut Core, id: &str, name: Option<String>) -> Result<(), AppError> {
     let mut rows = catalog(core);
     let row = rows.entry(id.into()).or_default();
     let first = !row.browser_authorized;
-    row.name = name;
+    if let Some(name) = name {
+        if !name.trim().is_empty() && (name != "WorkBuddy" || row.name.is_empty()) {
+            row.set_name(name, now_ms());
+        }
+    }
     row.browser_authorized = true;
     row.needs_login = false;
     row.error.clear();
@@ -664,8 +725,7 @@ fn start_query(core: &mut Core, id: String, claim: bool, manual: bool) -> Result
             let report = claim && row.notify && core.packaged;
             match result {
                 Ok((balance, checkin)) => {
-                    row.at = now_ms();
-                    row.balance = balance;
+                    row.set_balance(balance);
                     row.error.clear();
                     if let Some(checkin) = checkin {
                         row.checkin = checkin;
@@ -746,6 +806,37 @@ pub(crate) fn tick(core: &mut Core, now: i64) {
 #[cfg(test)]
 mod independent_tests {
     use super::*;
+
+    #[test]
+    fn existing_personal_account_can_adopt_a_new_nickname() {
+        let mut row: Account = serde_json::from_value(json!({"name":"Old · Alias"})).unwrap();
+        assert!(row.apply_nickname(super::super::desktop_accounts::Nickname {
+            name: "New".into(), enterprise: false, saved_at: 123,
+        }));
+        assert_eq!(row.name, "New");
+        assert_eq!(row.name_at, 123);
+    }
+
+    #[test]
+    fn rename_preserves_workspace_and_rejects_older_snapshots() {
+        let mut row = Account {
+            name: "Old · Team".into(), name_at: 10, daily: true,
+            balance: json!({"identity":"Old · Team","balance":42}),
+            ..Default::default()
+        };
+        let profile = |saved_at| super::super::desktop_accounts::Nickname {
+            name: "New".into(), enterprise: true, saved_at,
+        };
+        assert!(!row.apply_nickname(profile(9)));
+        assert_eq!(row.name, "Old · Team");
+        assert!(row.apply_nickname(profile(11)));
+        assert_eq!(row.name, "New · Team");
+        assert_eq!(row.balance, json!({"identity":"New · Team","balance":42}));
+        assert!(row.daily);
+        assert!(!row.apply_nickname(profile(11)));
+        row.set_balance(json!({"identity":"Old · Team","balance":43}));
+        assert_eq!(row.balance, json!({"identity":"New · Team","balance":43}));
+    }
 
     #[test]
     fn browser_accounts_without_desktop_sessions_display_their_own_balances() {

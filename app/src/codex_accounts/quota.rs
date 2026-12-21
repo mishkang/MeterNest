@@ -80,8 +80,7 @@ pub fn startup_view(store: &Store, account_key: &str) -> Option<(Value, i64)> {
     }), sampled_at))
 }
 
-pub fn remember(store: &mut Store, id: &str, account: &Value, sampled_at: i64) -> Value {
-    let quota = summarize(account, sampled_at);
+fn save_summary(store: &mut Store, id: &str, quota: Value) -> Value {
     let mut quotas = store.get(QUOTAS).as_object().cloned().unwrap_or_default();
     if !quotas.contains_key(id) && quotas.len() >= MAX_ACCOUNTS {
         prune(&mut quotas);
@@ -94,7 +93,34 @@ pub fn remember(store: &mut Store, id: &str, account: &Value, sampled_at: i64) -
 }
 
 pub fn remember_and_publish(core: &mut crate::core::Core, id: &str, account: &Value, sampled_at: i64) {
-    let mut quota = remember(&mut core.store, id, account, sampled_at);
+    super::subscription::refresh(core, Some(id), account["plan"].as_str().unwrap_or(""), false);
+    publish_full(core, id, account, sampled_at);
+}
+
+// Explicit list refresh already requested the subscription for every account.
+pub fn publish_full(core: &mut crate::core::Core, id: &str, account: &Value, sampled_at: i64) {
+    let quota = save_summary(&mut core.store, id, summarize(account, sampled_at));
+    publish(core, id, quota);
+}
+
+// A panel click updates usage, without replacing plan or reset-credit metadata.
+fn merge_windows(previous: &Value, account: &Value, sampled_at: i64) -> Value {
+    let mut quota = previous.clone();
+    let mut fresh = summarize(account, sampled_at);
+    for key in ["windows", "buckets", "sampledAt"] {
+        quota[key] = fresh[key].take();
+    }
+    quota
+}
+
+pub fn publish_windows(core: &mut crate::core::Core, id: &str, account: &Value, sampled_at: i64) {
+    let previous = core.store.get(QUOTAS);
+    let quota = merge_windows(&previous[id], account, sampled_at);
+    let quota = save_summary(&mut core.store, id, quota);
+    publish(core, id, quota);
+}
+
+fn publish(core: &crate::core::Core, id: &str, mut quota: Value) {
     quota["cached"] = json!(core.monitor.codex_quota_session.as_ref().is_none_or(|session| session.account_key != id));
     if core.monitor.panel_created && quota["cached"] == true {
         if let Some(panel) = core.app.get_webview_window("panel") {
@@ -117,6 +143,7 @@ fn prune(quotas: &mut Map<String, Value>) {
 }
 
 pub fn attach(store: &Store, catalog: &mut Value) {
+    super::subscription::attach(store, catalog);
     let quotas = store.get(QUOTAS);
     for list in ["accounts", "detected"] {
         if let Some(rows) = catalog[list].as_array_mut() {
@@ -145,6 +172,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn panel_refresh_only_replaces_usage_and_sample_time() {
+        let old = json!({"plan":"Plus","resetCredits":1,"sampledAt":5});
+        let usage = json!({"plan":"Pro","resetCredits":0,"buckets":[{"id":"codex",
+            "primary":{"windowDurationMins":300,"remainingPercent":42,"resetsAt":123},
+            "secondary":{"windowDurationMins":10080,"remainingPercent":33,"resetsAt":456}
+        }]});
+        let updated = merge_windows(&old, &usage, 10);
+        assert_eq!(updated["plan"], "Plus");
+        assert_eq!(updated["resetCredits"], 1);
+        assert_eq!(updated["windows"][0]["remainingPercent"], 42);
+        assert_eq!(updated["windows"][1]["resetsAt"], 456);
+        assert_eq!(updated["sampledAt"], 10);
+        assert_eq!(updated["buckets"], usage["buckets"]);
+        assert!(merge_windows(&Value::Null, &usage, 10)["plan"].is_null());
+    }
+
+    #[test]
     fn keeps_each_accounts_quota_and_preserves_missing_windows() {
         let fixture = super::super::login::Profile::create().unwrap();
         let mut store = Store::open_at(fixture.0.join("settings.json")).unwrap();
@@ -157,8 +201,8 @@ mod tests {
                 },"secondary":null}
             ],
         });
-        remember(&mut store, "one", &usage, 10);
-        remember(&mut store, "two", &json!({}), 20);
+        save_summary(&mut store, "one", summarize(&usage, 10));
+        save_summary(&mut store, "two", summarize(&json!({}), 20));
         let mut catalog = json!({
             "accounts":[{"id":"one"},{"id":"two"}], "detected":[{"id":"unknown"}]
         });

@@ -167,6 +167,7 @@ fn save_settings(core: &mut crate::core::Core, patch: &Value) -> Result<Value, A
     }
     monitor::update_refresh_settings(core);
     monitor::update_network_settings(core, &previous_proxy);
+    if previous_proxy != core.proxy_url() { crate::client_proxy::reset(core); }
     monitor::update_provider_settings(core);
     monitor::update_tray_title(core);
     crate::automations::scheduler::update_settings(core);
@@ -271,9 +272,35 @@ pub fn meternest_automation_run(source: String, window: crate::desktop::WebviewW
     })
 }
 
-fn codex_accounts(window: WebviewWindow, state: CoreHandle, operation: crate::codex_accounts::Operation) -> Result<Value, AppError> {
+// Keep the original settings request open while per-account events update rows.
+// Only check local task state here. Never issue another quota or subscription request.
+fn finish_list_refresh(core: &mut crate::core::Core, tx: Reply, mut catalog: Value,
+    started: std::time::Instant, sampled_since: i64) {
+    let pending = monitor::codex_quota::list_pending(core)
+        || crate::automations::scheduler::accounts::list_pending(core);
+    if pending && started.elapsed().as_secs() < 120 && !core.monitor.disposed {
+        core.handle.post_after(150, Box::new(move |core| {
+            finish_list_refresh(core, tx, catalog, started, sampled_since);
+        }));
+        return;
+    }
+    crate::codex_accounts::quota::attach(&core.store, &mut catalog);
+    catalog["refreshTimedOut"] = json!(pending);
+    catalog["refreshIncomplete"] = json!(catalog["accounts"].as_array().into_iter().flatten().any(|row|
+        row["needsLogin"] != true && row["quota"]["sampledAt"].as_i64().unwrap_or(0) < sampled_since
+    ));
+    let _ = tx.send(Ok(catalog));
+}
+
+fn codex_accounts(window: WebviewWindow, state: CoreHandle, operation: crate::codex_accounts::Operation, refresh_all: bool) -> Result<Value, AppError> {
     let label = window.label().to_owned();
     call(state, &label, &["settings"], move |core, tx| {
+        if refresh_all && (!core.monitor.network || core.monitor.disposed || core.codex_switching
+            || !monitor::enabled(core, "codex")) {
+            let _ = tx.send(Err(AppError::message("暂时无法刷新，请检查网络和 Codex 显示设置。")));
+            return;
+        }
+        let sampled_since = crate::util::now_ms();
         let changes_native = operation.changes_native();
         let browser_login = operation.browser_login();
         if browser_login && (core.codex_login_cancel.is_some() || !window.is_visible().unwrap_or(false)) {
@@ -286,10 +313,16 @@ fn codex_accounts(window: WebviewWindow, state: CoreHandle, operation: crate::co
         } else {
             None
         };
-        if changes_native && (core.codex_switching || core.scheduler.busy.get("codex") == Some(&true)) {
+        if changes_native && (core.client_proxy.busy || core.codex_switching || core.scheduler.busy.get("codex") == Some(&true)) {
             let _ = tx.send(Err(AppError::message("Codex 正在执行任务，请稍后再切换账号。")));
             return;
         }
+        let plan = if let crate::codex_accounts::Operation::Switch(_, pid) = &operation {
+            match crate::client_proxy::SwitchPlan::new(core, *pid) {
+                Ok(plan) => Some(plan),
+                Err(error) => { let _ = tx.send(Err(error)); return; }
+            }
+        } else { None };
         let cancel = browser_login.then(|| {
             let (sender, receiver) = tokio::sync::watch::channel(false);
             core.codex_login_cancel = Some(sender);
@@ -302,7 +335,7 @@ fn codex_accounts(window: WebviewWindow, state: CoreHandle, operation: crate::co
         }
         let handle = core.handle.clone();
         handle.clone().spawn_task(async move {
-            let (result, changed) = crate::codex_accounts::run(path, proxy, operation, cancel).await;
+            let (result, changed, sync_id) = crate::codex_accounts::run(plan.as_ref(), path, proxy, operation, cancel).await;
             handle.post_job(Box::new(move |core| {
                 if browser_login {
                     core.codex_login_cancel = None;
@@ -318,19 +351,45 @@ fn codex_accounts(window: WebviewWindow, state: CoreHandle, operation: crate::co
                     monitor::codex_login_change_finished(core, changed);
                     crate::automations::scheduler::arm(core);
                 }
-                let result = result.map(|mut value| {
+                let result = result.and_then(|mut value| {
                     if let Some(id) = removed {
                         crate::codex_accounts::quota::forget(&mut core.store, &id);
+                        crate::codex_accounts::subscription::forget(core, &id);
                         crate::automations::scheduler::accounts::forget(core, &id);
                     }
+                    if let Some((id, added)) = sync_id {
+                        if added {
+                            crate::automations::scheduler::accounts::initialize_new(core, &id)?;
+                        }
+                        crate::codex_accounts::subscription::refresh(core, Some(&id), "", true);
+                    } else if reading {
+                        crate::codex_accounts::subscription::refresh(core, None, "", refresh_all);
+                    }
                     crate::codex_accounts::quota::attach(&core.store, &mut value);
-                    value
+                    Ok(value)
                 });
                 let read_quota = reading && result.is_ok();
                 let result = match result {
                     Err(error) if error.code == "CODEX_LOGIN_CANCELLED" => Ok(json!({"cancelled":true})),
                     result => result,
                 };
+                if refresh_all {
+                    if let Ok(catalog) = result {
+                        monitor::codex_quota::refresh_list(core);
+                        crate::automations::scheduler::accounts::refresh_saved(core);
+                        finish_list_refresh(core, tx, catalog, std::time::Instant::now(), sampled_since);
+                        return;
+                    }
+                }
+                if let Some(plan) = plan.filter(|_| changed) {
+                    plan.resume(core, Box::new(move |started| {
+                        let _ = tx.send(result.map(|mut catalog| {
+                            catalog["launchFailed"] = json!(!started);
+                            catalog
+                        }));
+                    }));
+                    return;
+                }
                 let _ = tx.send(result);
                 if read_quota {
                     monitor::refresh_provider(core, "codex", false);
@@ -385,6 +444,7 @@ pub fn queue_settings_request(
     }
     state.post_job(Box::new(move |core| {
         let result = match command.as_str() {
+            "meternest_client_proxy" => crate::client_proxy::command(core, &args),
             "meternest_settings_read" => Ok(settings_snapshot(core)),
             "meternest_workbuddy_accounts" => crate::workbuddy::accounts::command(core, &args),
             "meternest_settings_save" => save_settings(core, &args["value"]),
@@ -427,6 +487,9 @@ pub fn dispatch(window: WebviewWindow, command: &str, args: Value) -> Result<Val
     match command {
         "codex_monitor_read" => codex_monitor_read(window,state),
         "codex_monitor_select" => codex_monitor_select(string("provider")?,window,state),
+        "codex_proxy_launch" => call(state, window.label(), &["panel"], move |core, tx| {
+            let _ = tx.send(crate::client_proxy::panel_launch(core, &args));
+        }),
         "codex_monitor_refresh" => codex_monitor_refresh(string("provider")?,window,state),
         "codex_monitor_fit" => codex_monitor_fit(string("provider")?,num("height")?,window,state).map(|ok|json!(ok)),
         "codex_monitor_hide" => codex_monitor_hide(window,state).map(|ok|json!(ok)),
@@ -434,7 +497,7 @@ pub fn dispatch(window: WebviewWindow, command: &str, args: Value) -> Result<Val
         "meternest_codex_accounts" => {
             use crate::codex_accounts::Operation;
             let operation = match args["action"].as_str() {
-                Some("list") => Operation::List,
+                Some("list" | "refresh-all") => Operation::List,
                 Some("layout") => return account_layout(window, state),
                 Some("cancel-login") => return call(state, window.label(), &["settings"], move |core, tx| {
                     let accepted = core.codex_login_cancel.as_ref().is_some_and(|login| login.send(true).is_ok());
@@ -443,11 +506,11 @@ pub fn dispatch(window: WebviewWindow, command: &str, args: Value) -> Result<Val
                 Some("add") => Operation::Add,
                 Some("import") => Operation::Import(string("id")?),
                 Some("relogin") => Operation::Relogin(string("id")?),
-                Some("switch") => Operation::Switch(string("id")?),
+                Some("switch") => Operation::Switch(string("id")?, args["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok())),
                 Some("remove") => Operation::Remove(string("id")?),
                 _ => return Err(AppError::message("无效的账号操作。")),
             };
-            codex_accounts(window, state, operation)
+            codex_accounts(window, state, operation, args["action"] == "refresh-all")
         }
         "meternest_settings_ready" => meternest_settings_ready(window),
         "meternest_settings_fit" => meternest_settings_fit(num("height")?,window,state).map(|ok|json!(ok)),

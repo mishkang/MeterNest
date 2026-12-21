@@ -29,6 +29,7 @@ files! {
     ("/runtime/bootstrap.js", "text/javascript; charset=utf-8"),
     ("/runtime/meternest_ui.js", "text/javascript; charset=utf-8"),
     ("/runtime/meternest_ui_bg.wasm", "application/wasm"),
+    ("/runtime/assets/tibo-sottiaux.png", "image/png"),
 }
 
 pub fn serve(request: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {

@@ -159,7 +159,7 @@ async fn attach_icons(models: &mut [meternest_model_rules::Model], shared: &Arc<
     for chunk in missing.chunks_mut(32) {
         let items: Vec<_> = chunk
             .iter()
-            .map(|model| json!({"id":model.id,"name":model.name}))
+            .map(|model| json!({"id":model.id,"name":model.name,"hasIcon":!model.icon_url.is_empty()}))
             .collect();
         if let Ok(value) = shared
             .lock()

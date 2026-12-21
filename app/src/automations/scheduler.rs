@@ -1957,11 +1957,14 @@ pub fn start(core: &mut Core) {
 }
 
 fn restore_codex_history(core: &mut Core) {
+    core.scheduler.background.identifying_native = true;
     let epoch = epoch_of(core, "codex");
     let handle = core.handle.clone();
     handle.clone().spawn_task(async move {
         let credentials = crate::automations::codex_client::read_credentials().await;
         handle.post_job(Box::new(move |core| {
+            core.scheduler.background.identifying_native = false;
+            arm(core);
             if core.scheduler.disposed || epoch_of(core, "codex") != epoch
                 || core.scheduler.busy.get("codex").copied().unwrap_or(false)
                 || core.scheduler.display_keys.get("codex").and_then(|key| key.as_ref()).is_some()

@@ -55,20 +55,10 @@ pub(super) fn snapshot_path() -> PathBuf {
 }
 
 fn cached_identity() -> String {
-    let mut identity = String::new();
-    if let Ok(body) = std::fs::read_to_string(snapshot_path()) {
-        if body.len() < 65536 {
-            if let Ok(value) = serde_json::from_str::<Value>(&body) {
-                identity = value
-                    .get("primary")
-                    .and_then(|primary| primary.get("nickname"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
-            }
-        }
-    }
-    identity
+    super::desktop_accounts::active()
+        .and_then(|id| super::desktop_accounts::cached_name(&id))
+        .map(|profile| profile.name)
+        .unwrap_or_default()
 }
 
 struct Discovery {

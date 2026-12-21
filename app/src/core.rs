@@ -50,6 +50,7 @@ pub struct Core {
     pub wake: SystemWake,
     pub settings: SettingsState,
     pub ready: bool,
+    pub client_proxy: crate::client_proxy::State,
     pub codex_switching: bool,
     pub workbuddy_accounts: crate::workbuddy::accounts::State,
     pub codex_login_cancel: Option<tokio::sync::watch::Sender<bool>>,

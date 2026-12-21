@@ -5,6 +5,7 @@ type ReadResult = Result<(Value, Option<local_client::CodexSession>), AppError>;
 type Reply = Box<dyn FnOnce(&mut Core, Result<Value, AppError>) + Send>;
 
 struct Request {
+    panel_windows: bool,
     account: Option<String>,
     since: Option<i64>,
     reply: Reply,
@@ -24,7 +25,30 @@ pub(crate) fn check(
     since: i64,
     reply: impl FnOnce(&mut Core, Result<Value, AppError>) + Send + 'static,
 ) {
-    enqueue(core, Request { account: Some(account), since: Some(since), reply: Box::new(reply) });
+    enqueue(core, Request { panel_windows: false, account: Some(account), since: Some(since), reply: Box::new(reply) });
+}
+
+pub(crate) fn list_pending(core: &Core) -> bool {
+    core.monitor.codex_flight.is_some() || !core.monitor.subscription_requests.is_empty()
+}
+
+// Join any active local read, but keep list refresh independent of the public feed.
+pub(crate) fn refresh_list(core: &mut Core) {
+    enqueue(core, Request {
+        panel_windows: false, account: None, since: None,
+        reply: Box::new(|core, result| {
+            let Some(quota) = result.ok().filter(|q| q["status"] == "ready") else { return };
+            let Some(session) = &core.monitor.codex_quota_session else { return };
+            let id = session.account_key.clone();
+            crate::codex_accounts::quota::publish_full(core, &id, &quota, now_ms());
+        }),
+    });
+}
+
+pub(super) fn refresh_windows(core: &mut Core) {
+    enqueue(core, Request {
+        panel_windows: true, account: None, since: None, reply: Box::new(|_, _| {}),
+    });
 }
 
 pub(super) fn refresh(core: &mut Core) {
@@ -34,7 +58,7 @@ pub(super) fn refresh(core: &mut Core) {
     }) {
         return;
     }
-    enqueue(core, Request { account: None, since: None, reply: Box::new(|_, _| {}) });
+    enqueue(core, Request { panel_windows: false, account: None, since: None, reply: Box::new(|_, _| {}) });
 }
 
 fn fresh_sample(account: &Value, since: i64) -> bool {
@@ -89,7 +113,9 @@ fn complete(core: &mut Core, result: ReadResult) {
     let mut followups = flight.deferred;
     core.monitor.state["accountLoading"] = json!(false);
     if valid {
-        apply_result(core, &result, flight.proxy);
+        let manual = flight.requests.iter().any(|r| r.panel_windows);
+        let shared = flight.requests.iter().any(|r| !r.panel_windows);
+        apply_result(core, &result, flight.proxy, manual, shared);
     }
     for request in flight.requests {
         if !valid {
@@ -128,7 +154,7 @@ fn result_for(request: &Request, result: &ReadResult, flight_started_at: i64) ->
     }
 }
 
-fn apply_result(core: &mut Core, result: &ReadResult, proxy: String) {
+fn apply_result(core: &mut Core, result: &ReadResult, proxy: String, manual: bool, shared: bool) {
     let sampled_at = now_ms();
     let retry = result.as_ref().err().is_some_and(|error| error.code == "SESSION_CHANGED");
     let interval = interval_of(core, "codex");
@@ -143,16 +169,28 @@ fn apply_result(core: &mut Core, result: &ReadResult, proxy: String) {
                     &mut core.store, id, "poll", crate::codex_accounts::quota::unavailable_result(account),
                 );
             }
+            let mut view = account.clone();
+            if manual && !shared && session.is_some() && session == &core.monitor.codex_quota_session
+                && account["status"] == "ready" && core.monitor.state["account"]["status"] == "ready"
+            {
+                for key in ["identity", "plan", "resetCredits"] {
+                    view[key] = core.monitor.state["account"][key].clone();
+                }
+            }
             core.monitor.codex_quota_session = session.clone()
                 .filter(|_| matches!(account["status"].as_str(), Some("ready" | "unavailable")));
             core.monitor.codex_sample_proxy = Some(proxy);
-            core.monitor.state["account"] = account.clone();
+            core.monitor.state["account"] = view;
             core.monitor.state["accountError"] = json!("");
             core.monitor.state["updatedAt"] = json!(to_iso(sampled_at));
             if let Some(session) = &core.monitor.codex_quota_session {
                 let id = session.account_key.clone();
-                if account["status"] == "ready" {
-                    crate::codex_accounts::quota::remember_and_publish(core, &id, account, sampled_at);
+                let ready = (account["status"] == "ready").then_some(account);
+                if shared {
+                    crate::automations::scheduler::accounts::first_native_sample(core, &id, ready, sampled_at);
+                }
+                if manual && ready.is_some() {
+                    crate::codex_accounts::quota::publish_windows(core, &id, account, sampled_at);
                 }
             }
         }
@@ -161,6 +199,9 @@ fn apply_result(core: &mut Core, result: &ReadResult, proxy: String) {
                 &mut core.store, error.account_identity.as_deref(), "poll",
                 crate::codex_accounts::quota::failure_result(error),
             );
+            if let Some(id) = error.account_identity.as_deref().filter(|_| shared && !retry) {
+                crate::automations::scheduler::accounts::first_native_sample(core, id, None, sampled_at);
+            }
             let cached = core.monitor.can_keep_codex_quota(error);
             if !cached {
                 let preview = core.monitor.startup_codex_quota.take().filter(|(session, _, _)| {
@@ -190,8 +231,8 @@ mod tests {
 
     #[test]
     fn refresh_and_warmup_share_a_fresh_read_and_reject_other_accounts() {
-        let refresh = Request { account: None, since: None, reply: Box::new(|_, _| {}) };
-        let warmup = Request { account: Some("second".into()), since: Some(100), reply: Box::new(|_, _| {}) };
+        let refresh = Request { panel_windows: false, account: None, since: None, reply: Box::new(|_, _| {}) };
+        let warmup = Request { panel_windows: false, account: Some("second".into()), since: Some(100), reply: Box::new(|_, _| {}) };
         let session = local_client::CodexSession { account_key: "second".into(), revision: "revision".into() };
         let quota = |started_at| json!({"quotaSample":{"startedAt":started_at,"completedAt":101}});
         let prior = Ok((quota(99), Some(session.clone())));

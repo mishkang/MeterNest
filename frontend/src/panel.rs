@@ -10,7 +10,7 @@ use wasm_bindgen_futures::spawn_local;
 use web_sys::Node;
 
 const PAGE_SIZE: usize = 3;
-const WINDOW_HEIGHT: f64 = 669.0;
+const WINDOW_HEIGHT: f64 = 664.0;
 const MODEL_TOOLTIP_DELAY_MS: i32 = 350;
 type PendingTooltip = (i32, Closure<dyn FnMut()>);
 
@@ -255,21 +255,18 @@ fn render_usage(state: &Value) {
         str_val(&state["accountError"]),
         str_val(&account["message"]),
     ));
+    let error_icon = id("account-error");
+    hidden(&error_icon, error.is_empty());
+    if !error.is_empty() { attr(&error_icon, "title", &error); }
     if account["status"] != "ready" {
         append(
             &container,
             &[el(
                 "p",
                 "empty",
-                if error.is_empty() {
-                    tr!("正在读取额度…")
-                } else {
-                    error
-                },
+                if error.is_empty() { tr!("正在读取额度…") } else { String::new() },
             )],
         );
-    } else if !str_val(&state["accountError"]).is_empty() {
-        append(&container, &[el("p", "empty", error)]);
     }
     for bucket in seq(&account["buckets"]) {
         if seq(&account["buckets"]).len() > 1 {
@@ -579,6 +576,15 @@ impl Panel {
         set_text(&stage, &label);
         hidden(&stage, label.is_empty());
         text("record-detail-info", info(record, &posts));
+        let completed = posts.iter().find(|p| str_val(&p["role"]) == "complete").or_else(|| posts.last());
+        let announced = posts.iter().find(|p| str_val(&p["role"]) == "announce").or_else(|| posts.first());
+        let facts = id("record-facts");
+        let arrival = completed.map(|p| date(&p["at"], true)).unwrap_or_default();
+        let first = announced.map(|p| date(&p["at"], true)).unwrap_or_default();
+        set_text(&id("record-arrival"), &arrival);
+        set_text(&id("record-first-announcement"), &first);
+        set_text(&id("record-scope"), if codex_summary(record, &posts).contains("所有付费用户") { "所有付费用户" } else { "" });
+        hidden(&facts, arrival.is_empty() && first.is_empty());
         let desc = id("record-detail-summary");
         let summary = codex_summary(record, &posts);
         set_text(&desc, summary);
@@ -613,7 +619,16 @@ impl Panel {
                 "complete" => "完成",
                 _ => "消息",
             };
-            append(&meta, &[el("strong", "", tr!(role)), datetime]);
+            let avatar = el("img", "message-avatar", "");
+            // Keep the avatar next to the page assets so it resolves both in
+            // the development WebView and in the packaged app.
+            attr(&avatar, "src", "../runtime/assets/tibo-sottiaux.png");
+            attr(&avatar, "alt", "Tibo");
+            attr(&avatar, "aria-hidden", "true");
+            let author = el("span", "message-author", "Tibo");
+            let handle = el("span", "message-handle", "@thsottiaux");
+            let role_class = match role { "预告" => "badge pending", "完成" => "badge done", _ => "badge" };
+            append(&meta, &[el("strong", role_class, tr!(role)), avatar, author, handle, datetime]);
             append(&row, &[meta]);
             let translation = str_val(&post["translation"]);
             if !translation.is_empty() {
@@ -820,6 +835,12 @@ impl Panel {
             "workbuddy-plan",
             tr!(fallback(str_val(&account["plan"]), "WorkBuddy")),
         );
+        let error_icon = id("workbuddy-error");
+        let workbuddy_error = fallback(str_val(&data["error"]), str_val(&account["message"]));
+        hidden(&error_icon, workbuddy_error.is_empty());
+        if !workbuddy_error.is_empty() {
+            attr(&error_icon, "title", &i18n::message(workbuddy_error));
+        }
         let usage = id("workbuddy-usage");
         let time = id("workbuddy-time");
         attr(&time, "title", date(&data["updatedAt"], false));
@@ -831,9 +852,6 @@ impl Panel {
         let message = i18n::message(str_val(&data["error"]));
         let ready = account["status"] == "ready";
         if ready {
-            if !message.is_empty() {
-                append(&usage, &[el("p", "empty", message)]);
-            }
             let balance = el("div", "credit-balance", "");
             append(
                 &balance,
@@ -1116,6 +1134,8 @@ impl Panel {
         } else {
             state["accountLoading"].as_bool().unwrap_or(yes(&state["loading"]))
         };
+        hidden(&id("proxy-launch"), work);
+        if work { hidden(&id("launch-notice"), true); }
         disabled(&id("refresh"), loading);
         text("refresh-text", tr!(if loading { "读取中…" } else { "刷新" }));
         hidden(&id("codex-content"), work);
@@ -1224,7 +1244,20 @@ impl Panel {
         for (group, hide) in groups.iter().zip(saved_visibility) {
             hidden(group, hide);
         }
-        if !has_class(&body(), "compact-view") {
+        if !has_class(&body(), "compact-view") && !has_class(&body(), "single-provider") {
+            return;
+        }
+        if has_class(&body(), "single-provider") && !has_class(&body(), "compact-view") {
+            let tabs = query(".provider-tabs");
+            hidden(&tabs, false);
+            let tabs_height = tabs.get_bounding_client_rect().height()
+                + numeric_style(&tabs, "margin-top")
+                + numeric_style(&tabs, "margin-bottom");
+            hidden(&tabs, true);
+            send(
+                "codex_monitor_fit",
+                json!({"provider": self.provider.clone(), "height": WINDOW_HEIGHT - tabs_height}),
+            );
             return;
         }
         let provider = self.provider.clone();
@@ -1436,6 +1469,34 @@ pub fn start() {
             });
         }
     }
+    fn launch_result(v: Value) {
+        disabled(&id("proxy-launch"), false);
+        let msg = str_val(&v["message"]);
+        let pid = v["pid"].as_i64();
+        hidden(&id("launch-confirm"), pid.is_none());
+        attr(&id("launch-confirm"), "data-pid", pid.unwrap_or_default().to_string());
+        text("launch-msg", if pid.is_some() { "代理参数不匹配，保存工作后再重启 Codex。" } else { msg });
+        hidden(&id("launch-notice"), msg.is_empty() || msg == "代理已配置" || id("proxy-launch").has_attribute("hidden"));
+    }
+    fn proxy_launch(pid: Option<i64>) {
+        hidden(&id("launch-notice"), true);
+        disabled(&id("proxy-launch"), true);
+        spawn_local(async move {
+            match invoke("codex_proxy_launch", json!({"pid":pid})).await {
+                Ok(v) if v.is_null() => (),
+                Ok(v) => launch_result(v),
+                Err(_) => launch_result(json!({"message":"启动失败，请检查代理设置"})),
+            }
+        });
+    }
+    listen("panel-launch-result", launch_result);
+    click(&id("proxy-launch"), || proxy_launch(None));
+    click(&id("launch-confirm"), || {
+        if let Ok(pid) = get_attr(&id("launch-confirm"), "data-pid").parse() {
+            proxy_launch(Some(pid));
+        }
+    });
+    click(&id("launch-dismiss"), || hidden(&id("launch-notice"), true));
     click(&id("refresh"), || {
         let (revision, provider) = PANEL.with_borrow(|ui| {
             (

@@ -31,14 +31,38 @@ pub fn launch(app: &AppHandle) -> super::Result<()> {
 fn run(app: &AppHandle) {
     let result = verify(app, "panel", r#"
         const state = await window.__METER_NEST__.invoke('codex_monitor_read', {});
-        return !!state && document.querySelectorAll('[role=tab]').length >= 2
+        const avatar = await new Promise(resolve => {
+          const image = new Image();
+          image.onload = () => resolve(image.naturalWidth === 400 && image.naturalHeight === 400);
+          image.onerror = () => resolve(false);
+          image.src = '../runtime/assets/tibo-sottiaux.png';
+        });
+        return !!state && avatar && document.querySelectorAll('[role=tab]').length >= 2
           && getComputedStyle(document.querySelector('body')).marginTop === '0px'
-          && getComputedStyle(document.querySelector('body')).borderTopLeftRadius === '14px';
+          && getComputedStyle(document.querySelector('body')).borderTopLeftRadius === '20px';
     "#).and_then(|_| verify(app, "settings", r#"
         const state = await window.__METER_NEST__.invoke('meternest_settings_read', {});
         const network = document.querySelector('#tab-network');
         network.click();
-        return typeof state.version === 'string' && network.getAttribute('aria-selected') === 'true';
+        const card = document.querySelector('#cp-card');
+        const dialog = document.querySelector('#cp-dialog');
+        const cp = () => window.__METER_NEST__.invoke('meternest_client_proxy',{action:'read'});
+        const toggle = document.querySelector('#cp-enabled');
+        if (toggle.disabled) return false;
+        if ((await cp()).config.enabled) throw Error('Client proxy must default off');
+        toggle.click();
+        await new Promise(resolve => setTimeout(resolve, 100));
+        if (!(await cp()).config.enabled) throw Error('Proxy toggle not saved');
+        toggle.click();
+        await new Promise(resolve => setTimeout(resolve, 100));
+        if ((await cp()).config.enabled) throw Error('Proxy toggle not disabled');
+        const before = [innerWidth,innerHeight].join();
+        document.querySelector('#cp-open').click();
+        const shown = dialog.open && dialog.offsetWidth > 0 && dialog.scrollHeight <= dialog.clientHeight + 1;
+        document.querySelector('#cp-close').click();
+        return shown && !dialog.open && card.offsetHeight > 0 && before === [innerWidth,innerHeight].join()
+          && document.querySelectorAll('#network-settings input[type=number]').length === 4
+          && typeof state.version === 'string' && network.getAttribute('aria-selected') === 'true';
     "#));
     let result = result
         .and_then(|_| verify_settings_reopen(app))
@@ -96,7 +120,7 @@ fn verify_settings_save_bounds(app: &AppHandle) -> Result<(), String> {
         const labels = () => [...menu.children].map(item => item.textContent).join('/');
         const expired = [...rows.children].find(row => row.textContent.includes('Smoke WorkBuddy Two'));
         expired.querySelector('.account-more').click();
-        if (labels() !== '重新登录/自动任务/移除账号') throw Error('Expired WorkBuddy account menu: ' + labels());
+        if (labels() !== '重新授权积分/自动任务/移除账号') throw Error('Expired WorkBuddy account menu: ' + labels());
         row.querySelector('.account-more').click();
         if (labels() !== '切换账号/自动任务/移除账号') throw Error('WorkBuddy account menu: ' + labels());
         const item = [...menu.children].find(item => item.textContent === '自动任务');
@@ -313,4 +337,82 @@ fn verify(app: &AppHandle, label: &str, code: &str) -> Result<(), String> {
         std::thread::sleep(Duration::from_millis(100));
     }
     Err(format!("{label}: native WebView test timed out ({last})"))
+}
+
+// Isolated native WebView regression checks for the four overview layouts.
+pub fn layout_probe(app: &AppHandle) -> super::Result<()> {
+    use serde_json::json;
+    let scenario = std::env::var("MN_PROBE").unwrap_or_default();
+    // scenario: (codex, workbuddy, feed, history, visible provider)
+    let (codex, workbuddy, feed, history, provider) = match scenario.as_str() {
+        "workbuddy-only" => (false, true, true, true, "workbuddy"),
+        "a" | "codex-only" => (true, false, true, true, "codex"),
+        "b" | "workbuddy" => (true, true, true, true, "workbuddy"),
+        _ => (true, true, true, true, "codex"),
+    };
+    let mut store = crate::store::Store::in_memory();
+    store.set("preferences", json!({
+        "enabledProviders": {"codex": codex, "workbuddy": workbuddy},
+        "showResetFeed": feed, "showWorkBuddyHistory": history, "theme": "fjord"
+    }))?;
+    let (mut core, receiver) = crate::build_core(app.clone(), false, store);
+    let handle = core.handle.clone();
+    app.set_core(handle.clone());
+    core.ready = true;
+    crate::desktop::install_tray(crate::tray_menu("zh-Hans")?)?;
+    std::thread::spawn(move || crate::core::run_loop(core, receiver));
+    handle.post_job(Box::new(move |core| {
+        if !crate::windows::ensure_panel_window(core) {
+            core.app.exit(2);
+            return;
+        }
+        let state = &mut core.monitor.state;
+        state["provider"] = json!(provider);
+        state["account"] = json!({
+            "status": "ready", "identity": "probe@example.com", "plan": "plus",
+            "buckets": [{
+                "primary": {"windowDurationMins": 300, "remainingPercent": 35, "resetsAt": "2026-12-22T08:00:00.000Z"},
+                "secondary": {"windowDurationMins": 10080, "remainingPercent": 74, "resetsAt": "2026-12-27T08:00:00.000Z"}
+            }]
+        });
+        state["updatedAt"] = json!("2026-12-21T07:39:39.000Z");
+        state["records"] = json!([
+            {"id": "r1", "title": "额度重置 · GPT-6.3 Astra", "stage": "completed", "stageLabel": "已完成",
+             "publishedAt": "2026-12-20T06:21:00.000Z", "summary": "所有付费用户的 Codex 额度已重置。", "link": "https://codex-reset.pro/", "posts": [
+                 {"role":"announce","at":"2026-12-19T12:00:00Z","translation":"额度即将重置。","text":"Reset scheduled."},
+                 {"role":"complete","at":"2026-12-20T06:21:00Z","translation":"额度已重置。","text":"Reset complete."}
+             ]},
+            {"id": "r2", "title": "额度重置 · GPT-6.3 Astra 发布", "stage": "completed", "stageLabel": "已完成",
+             "publishedAt": "2026-12-12T12:09:00.000Z", "summary": "所有付费用户的 Codex 额度已重置。", "messages": []},
+            {"id": "r3", "title": "额度重置", "stage": "completed", "stageLabel": "已完成",
+             "publishedAt": "2026-12-03T15:47:00.000Z", "summary": "所有付费用户的 Codex 额度已重置。", "messages": []}
+        ]);
+        state["feedUpdatedAt"] = json!("2026-12-21T07:39:39.000Z");
+        state["workbuddy"] = json!({
+            "loading": false, "error": "", "updatedAt": "2026-12-21T07:39:39.000Z",
+            "account": {
+                "status": "ready", "identity": "梦尔", "plan": "WorkBuddy", "balance": 3350.89,
+                "creditDetails": vec![json!({"name":"平台奖励积分","total":100,"used":30,"remaining":70,"expiresAt":"2099-12-22T08:00:00Z"}); 3],
+                "breakdown": {"base": 2790.0, "reward": 73.89, "purchased": 500.0, "bonus": 0, "other": 0}
+            }
+        });
+        let app = core.app.clone();
+        std::thread::spawn(move || {
+            let expected = if codex && workbuddy { 664 } else { 614 };
+            let script = include_str!("layout_probe.js")
+                .replace("EXPECTED_HEIGHT", &expected.to_string())
+                .replace("EXPECTED_PROVIDER", provider);
+            match verify(&app, "panel", &script) {
+                Ok(()) => {
+                    println!("PASS {provider}: panel={expected} card=205 history=329 footer=34 gap=0");
+                    app.exit(0);
+                }
+                Err(error) => {
+                    eprintln!("{provider}: {error}");
+                    app.exit(1);
+                }
+            }
+        });
+    }));
+    Ok(())
 }

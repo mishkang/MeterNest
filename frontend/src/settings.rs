@@ -1,3 +1,5 @@
+#[path = "client_proxy.rs"]
+mod client_proxy;
 #[path = "workbuddy_accounts.rs"]
 mod workbuddy_accounts;
 
@@ -72,7 +74,10 @@ impl Default for Settings {
         }
     }
 }
-thread_local! { static SETTINGS: RefCell<Settings> = RefCell::new(Settings::default()); }
+thread_local! {
+    static SETTINGS: RefCell<Settings> = RefCell::new(Settings::default());
+    static POINTER_INPUT: Cell<bool> = const { Cell::new(false) };
+}
 
 fn pages() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
     PAGES.into_iter()
@@ -97,6 +102,12 @@ fn show_message(message: impl AsRef<str>) {
     }
     text("settings-message-text", message);
     if !dialog.open() {
+        let dismiss = id("dismiss-settings-message");
+        if POINTER_INPUT.with(Cell::get) {
+            class(&dismiss, "initial-pointer-focus", true);
+        } else {
+            class(&dismiss, "initial-pointer-focus", false);
+        }
         let _ = dialog.show_modal();
     }
 }
@@ -525,6 +536,35 @@ fn checked_times(require_one: bool) -> Result<Vec<String>, String> {
         return Err(tr!("请填写有效、不重复的时间；每日定时至少保留一个时间。"));
     }
     Ok(times)
+}
+
+// Called after checked_times has validated each HH:mm input in display order.
+fn next_warmup_time(times: &[String]) -> Option<String> {
+    let start = match times.last() {
+        Some(last) => {
+            let (hour, minute) = last.split_once(':')?;
+            hour.parse::<usize>().ok()? * 60 + minute.parse::<usize>().ok()? + 5 * 60 + 2
+        }
+        None => 9 * 60,
+    };
+    (start..=start + times.len())
+        .map(|m| format!("{:02}:{:02}", m / 60 % 24, m % 60))
+        .find(|time| !times.contains(time))
+}
+
+#[test]
+fn warmup_time_follows_last_input_across_midnight() {
+    for (times, expected) in [
+        (vec![], "09:00"),
+        (vec!["06:00"], "11:02"),
+        (vec!["06:00", "11:02", "16:05", "21:06"], "02:08"),
+        (vec!["21:06", "02:08"], "07:10"),
+        (vec!["18:58"], "00:00"),
+        (vec!["00:00", "18:58"], "00:01"),
+    ] {
+        let inputs = times.into_iter().map(String::from).collect::<Vec<_>>();
+        assert_eq!(next_warmup_time(&inputs).as_deref(), Some(expected));
+    }
 }
 
 fn commit_times() {
@@ -1080,6 +1120,22 @@ fn bind_input(field: &'static str, commit: impl Fn() + 'static) {
 }
 
 pub fn start() {
+    client_proxy::start();
+    on(&query(".window-title"), "mousedown", |event| {
+        if event.dyn_ref::<web_sys::MouseEvent>().is_some_and(|mouse| mouse.button() == 0) {
+            event.prevent_default();
+            spawn_local(async {
+                let _ = invoke("meternest_settings_drag", json!({})).await;
+            });
+        }
+    });
+    on(&document(), "pointerdown", |_| {
+        POINTER_INPUT.with(|input| input.set(true));
+    });
+    on(&document(), "keydown", |_| {
+        POINTER_INPUT.with(|input| input.set(false));
+        class(&id("dismiss-settings-message"), "initial-pointer-focus", false);
+    });
     crate::accounts::start();
     workbuddy_accounts::start();
     click(&id("back-to-codex-accounts"), || {
@@ -1197,11 +1253,11 @@ pub fn start() {
     });
     on(&id("settings"), "submit", |event| event.prevent_default());
     click(&id("add-time"), || {
-        let existing = time_values().unwrap_or_default();
-        if let Some(time) = (0..24)
-            .map(|h| format!("{:02}:00", (9 + h) % 24))
-            .find(|time| !existing.contains(time))
-        {
+        let existing = match checked_times(false) {
+            Ok(times) => times,
+            Err(message) => return show_message(message),
+        };
+        if let Some(time) = next_warmup_time(&existing) {
             add_time(&time);
         }
         SETTINGS.with_borrow(Settings::sync_automation);

@@ -59,6 +59,20 @@ pub fn install_workspace_monitors(core: CoreHandle, _mtm: MainThreadMarker) {
             }
         });
 
+        for (name, started) in [("NSWorkspaceDidLaunchApplicationNotification", true), ("NSWorkspaceDidTerminateApplicationNotification", false)] {
+            let handle = core.clone();
+            install_notification(center, name, move |note| {
+                let info: *mut AnyObject = msg_send![note, userInfo];
+                let key = objc2_foundation::NSString::from_str("NSWorkspaceApplicationKey");
+                let app: *mut objc2_app_kit::NSRunningApplication = msg_send![info, objectForKey: &*key];
+                let Some(app) = app.as_ref() else { return };
+                if app.bundleIdentifier().is_some_and(|id| id.to_string() == crate::client_proxy::ID) {
+                    let pid = app.processIdentifier();
+                    handle.post_job(Box::new(move |core| crate::client_proxy::event(core, pid, started)));
+                }
+            });
+        }
+
         let outside = RcBlock::new(move |event: NonNull<NSEvent>| {
             if MainThreadMarker::new().is_some_and(|mtm| super::is_tray_click(event.as_ptr().cast(), mtm)) {
                 return;

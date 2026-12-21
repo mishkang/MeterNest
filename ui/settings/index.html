@@ -51,7 +51,7 @@
     <div class="window-title">MeterNest · 设置</div>
     <nav class="settings-tabs" role="tablist" aria-label="设置分类" aria-orientation="horizontal">
       <button type="button" id="tab-general" role="tab" aria-selected="true" aria-controls="general-settings"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM8 21h8m-4-3v3M2 9h20"/></svg>显示与启动</button>
-      <button type="button" id="tab-network" role="tab" tabindex="-1" aria-selected="false" aria-controls="network-settings"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>刷新与网络</button>
+      <button type="button" id="tab-network" role="tab" tabindex="-1" aria-selected="false" aria-controls="network-settings"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10a9 9 0 0 0-15-5L3 8m0-5v5h5M3 14a9 9 0 0 0 15 5l3-3m0 5v-5h-5"/></svg>刷新与网络</button>
       <button type="button" id="tab-codex-accounts" role="tab" tabindex="-1" aria-selected="false" aria-controls="codex-accounts-settings"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 20q0-6 8-6t8 6M17 5q5 3 0 6m2 4q3 1 3 5"/></svg>账号管理</button>
       <button type="button" id="tab-about" class="about-tab" role="tab" tabindex="-1" aria-selected="false" aria-controls="about-settings"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.2"/></svg>关于</button>
     </nav>
@@ -111,7 +111,7 @@
             <button type="button" id="accounts-workbuddy" aria-pressed="false">WorkBuddy</button>
           </div>
           <div id="accounts-codex-panel">
-          <div class="group-heading"><h2 id="saved-accounts-label">已添加账号</h2><span class="group-note">拖动左侧手柄调整顺序</span><button type="button" id="add-codex-account">添加账号</button></div>
+          <div class="group-heading"><h2 id="saved-accounts-label">已添加账号</h2><span class="group-note">拖动左侧手柄调整顺序</span><div class="codex-list-actions"><button type="button" class="account-action" id="refresh-codex-accounts"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10a9 9 0 0 0-15-5L3 8m0-5v5h5M3 14a9 9 0 0 0 15 5l3-3m0 5v-5h-5"/></svg><span id="refresh-codex-label" aria-live="polite">刷新列表</span></button><button type="button" id="add-codex-account"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.4"><path d="M5 12h14M12 5v14"/></svg><span>添加账号</span></button></div></div>
           <section id="saved-codex-accounts" aria-labelledby="saved-accounts-label"></section>
           <div id="detected-codex-section" hidden>
             <h2 class="group-heading" id="detected-accounts-label">检测到的本机账号</h2>
@@ -124,7 +124,7 @@
           <button type="button" id="retry-codex-accounts" class="account-action" hidden>重新检测</button>
           </div>
           <div id="accounts-workbuddy-panel" hidden>
-            <div class="group-heading"><h2>已添加账号</h2><span class="group-note">拖动左侧手柄调整顺序</span><button type="button" id="add-workbuddy-account">添加账号</button></div>
+            <div class="group-heading"><h2>已添加账号</h2><span class="group-note">拖动左侧手柄调整顺序</span><button type="button" id="add-workbuddy-account"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.4"><path d="M5 12h14M12 5v14"/></svg><span>添加账号</span></button></div>
             <section id="saved-workbuddy-accounts"></section>
             <div id="detected-workbuddy-section" hidden>
               <h2 class="group-heading" id="detected-workbuddy-label">检测到的本机账号</h2>
@@ -155,10 +155,17 @@
             <label class="field-label" for="proxy">代理地址</label><input id="proxy" type="text" spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:7897">
             <p>支持 HTTP / HTTPS / SOCKS。WorkBuddy 始终独立直连。</p>
           </section>
+          <h2 class="group-heading">客户端代理</h2>
+          <section id="cp-card">
+            <svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path transform="rotate(0 16 16)" d="M11 17V9a7 7 0 0 1 13-2l2 4"/><path transform="rotate(60 16 16)" d="M11 17V9a7 7 0 0 1 13-2l2 4"/><path transform="rotate(120 16 16)" d="M11 17V9a7 7 0 0 1 13-2l2 4"/><path transform="rotate(180 16 16)" d="M11 17V9a7 7 0 0 1 13-2l2 4"/><path transform="rotate(240 16 16)" d="M11 17V9a7 7 0 0 1 13-2l2 4"/><path transform="rotate(300 16 16)" d="M11 17V9a7 7 0 0 1 13-2l2 4"/></svg>
+            <div class="row-copy"><strong>ChatGPT</strong><small id="cp-summary" role="status"></small></div>
+            <button type="button" id="cp-open" aria-haspopup="dialog">设置</button>
+            <input type="checkbox" id="cp-enabled" aria-label="ChatGPT 自动代理" disabled>
+          </section>
         </div>
         <div id="codex-automation-settings" role="tabpanel" aria-labelledby="tab-codex-accounts" hidden>
           <button id="back-to-codex-accounts" type="button" class="account-action">返回列表</button>
-          <div class="group-heading"><h2>Codex 预热</h2><span class="group-note">默认关闭</span></div>
+          <div class="group-heading"><h2>Codex 预热</h2></div>
           <section class="automation-card">
             <div class="automation-row"><label class="setting-row"><span class="row-copy"><strong>Codex 操作通知</strong><small>通知手动和自动预热结果</small></span><input type="checkbox" id="codex-notify"></label></div>
             <div class="automation-row"><label class="setting-row"><span class="row-copy"><strong>每周和5小时窗口到期预热</strong><small id="codex-window-hint">任一窗口到期检查；周恢复不受 5 小时窗口限制</small></span><input type="checkbox" id="codex-reset"></label></div>
@@ -201,8 +208,16 @@
           </div>
           <section class="about-features" aria-label="应用介绍">
             <div><h3>额度与积分，随时可见</h3><p>在菜单栏查看 Codex 剩余额度与恢复时间，以及 WorkBuddy 积分和模型倍率。</p></div>
-            <div><h3>自动任务，按需开启</h3><p>支持 Codex 预热和 WorkBuddy 每日签到。默认关闭，可手动触发或按计划执行。</p></div>
+            <div><h3>自动任务，按需开启</h3><p>支持 Codex 预热和 WorkBuddy 每日签到。可手动触发或按计划执行。</p></div>
             <div><h3>沿用本机登录</h3><p>使用客户端已有的登录状态。添加的账号凭据在本机加密，密钥保存在 macOS 钥匙串中。</p></div>
+          </section>
+          <section class="about-refresh" aria-labelledby="about-refresh-title">
+            <h3 id="about-refresh-title">Codex 刷新规则</h3>
+            <dl>
+              <dt>额度速览</dt><dd>按「Codex 额度」间隔只查当前账号。公开动态单独定时更新，点击「刷新」可同时更新两者。</dd>
+              <dt>自动检查</dt><dd>启动时检查所有可用账号。之后每个账号在 5 小时或 7 天额度恢复、套餐到期时刷新，至少每 30 分钟检查一次。</dd>
+              <dt>刷新列表</dt><dd>在「账号管理」中点击「刷新列表」，更新所有可用账号的额度、重置次数、套餐和有效期。</dd>
+            </dl>
           </section>
           <div class="about-notes"><p>预热会发送极小请求并消耗少量额度，不会重置或增加额度。</p><p>公开额度动态来自第三方，不代表你的账号已重置。</p></div>
         </div>
@@ -219,6 +234,37 @@
     </section>
   </div>
 <script type="module" src="../runtime/bootstrap.js"></script>
+  <dialog id="cp-dialog" aria-labelledby="cp-title">
+    <div class="cp-head"><svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path transform="rotate(0 16 16)" d="M11 17V9a7 7 0 0 1 13-2l2 4"/><path transform="rotate(60 16 16)" d="M11 17V9a7 7 0 0 1 13-2l2 4"/><path transform="rotate(120 16 16)" d="M11 17V9a7 7 0 0 1 13-2l2 4"/><path transform="rotate(180 16 16)" d="M11 17V9a7 7 0 0 1 13-2l2 4"/><path transform="rotate(240 16 16)" d="M11 17V9a7 7 0 0 1 13-2l2 4"/><path transform="rotate(300 16 16)" d="M11 17V9a7 7 0 0 1 13-2l2 4"/></svg><div><h2 id="cp-title" tabindex="-1" autofocus>ChatGPT 代理设置</h2>
+      <small>启动或更新后自动恢复代理，必要时重启客户端。</small></div>
+      <button type="button" id="cp-close" aria-label="关闭">×</button></div>
+    <div class="cp-grid">
+      <label for="cp-source">代理来源</label><div class="mode-select" id="cp-source-picker">
+        <button class="mode-button" type="button" id="cp-source" value="follow" aria-controls="cp-source-options" aria-expanded="false"><span id="cp-source-text">跟随网络代理</span><span class="mode-arrow" aria-hidden="true"></span></button>
+        <div class="mode-options" id="cp-source-options" hidden>
+          <button class="mode-option" type="button" id="cp-source-follow" aria-pressed="true">跟随网络代理</button>
+          <button class="mode-option" type="button" id="cp-source-custom" aria-pressed="false">自定义代理</button>
+        </div>
+      </div>
+      <label for="cp-url">代理地址</label><input type="text" id="cp-url" spellcheck="false" placeholder="http://127.0.0.1:7899">
+      <label for="cp-bypass">绕过代理</label><input type="text" id="cp-bypass" spellcheck="false">
+    </div>
+    <div class="cp-grid">
+      <span>客户端状态</span><span id="cp-running"></span>
+      <span>代理端口</span><span id="cp-port"></span>
+      <span>启动参数</span><span id="cp-match"></span>
+    </div>
+    <div class="cp-notification">
+      <label>恢复失败时通知<input id="cp-notify" type="checkbox"></label>
+      <small>仅在 MeterNest 运行时监听。建议在「显示与启动」中开启登录启动。</small>
+    </div>
+    <div class="cp-actions">
+      <small id="cp-result" role="status"></small>
+      <button id="cp-test">测试代理</button><button id="cp-launch">使用代理启动</button>
+    </div>
+    <div id="cp-confirm" hidden><p>重新启动会中断当前任务，请先保存进度。</p>
+      <button id="cp-cancel">取消</button> <button id="cp-restart">确认重启</button></div>
+  </dialog>
   <dialog id="settings-message" aria-labelledby="settings-message-title" aria-describedby="settings-message-text">
     <h2 id="settings-message-title">设置提示</h2>
     <p id="settings-message-text" role="alert"></p>

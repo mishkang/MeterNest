@@ -32,7 +32,8 @@ pub struct Monitor {
     pub panel_loaded: bool,
     pub panel_visible: bool,
     open_panel_on_tray_release: bool,
-    pub compact_heights: HashMap<String, i64>,
+    compact_heights: HashMap<(String, bool), f64>,
+    single_provider_height: Option<f64>,
     pub network: bool,
     pub timer_gen: u64,
     pub workbuddy_pending: bool,
@@ -51,6 +52,7 @@ pub struct Monitor {
     pub feed_groups: Vec<(String, Vec<Value>)>,
     pub state: Value,
     pub(crate) codex_quota_session: Option<local_client::CodexSession>,
+    pub(crate) subscription_requests: HashMap<String, u64>,
     codex_flight: Option<codex_quota::Flight>,
     codex_sample_proxy: Option<String>,
     startup_codex_quota: Option<(local_client::CodexSession, Value, i64)>,
@@ -94,6 +96,7 @@ impl Monitor {
             panel_visible: false,
             open_panel_on_tray_release: false,
             compact_heights: HashMap::new(),
+            single_provider_height: None,
             network: false,
             timer_gen: 0,
             workbuddy_pending: false,
@@ -112,6 +115,7 @@ impl Monitor {
             feed_groups: Vec::new(),
             state,
             codex_quota_session: None,
+            subscription_requests: HashMap::new(),
             codex_flight: None,
             codex_sample_proxy: None,
             startup_codex_quota: None,
@@ -138,7 +142,7 @@ fn epoch_of(core: &Core, provider: &str) -> u64 {
     *core.monitor.provider_epoch.get(provider).unwrap_or(&0)
 }
 
-fn enabled(core: &Core, provider: &str) -> bool {
+pub(crate) fn enabled(core: &Core, provider: &str) -> bool {
     let monitor = &core.monitor;
     match provider {
         "feed" => {
@@ -491,6 +495,7 @@ pub fn refresh_workbuddy(core: &mut Core, force: bool) -> Value {
     if !force && due.map(|at| now_ms() < at).unwrap_or(false) {
         return snapshot(core);
     }
+    crate::workbuddy::accounts::sync_desktop_name(core);
     crate::workbuddy::accounts::sync_desktop_archive(core);
     let epoch = epoch_of(core, "workbuddy");
     let desktop_id = crate::workbuddy::accounts::desktop_id();
@@ -599,6 +604,10 @@ pub fn refresh_workbuddy(core: &mut Core, force: bool) -> Value {
 }
 
 pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
+    refresh_provider_inner(core, provider, force, false)
+}
+
+fn refresh_provider_inner(core: &mut Core, provider: &str, force: bool, panel_click: bool) -> Value {
     if core.monitor.disposed || !core.monitor.network {
         return snapshot(core);
     }
@@ -624,7 +633,9 @@ pub fn refresh_provider(core: &mut Core, provider: &str, force: bool) -> Value {
         core.monitor.feed_pending = Some(feed_epoch);
         core.monitor.state["feedLoading"] = json!(true);
     }
-    if usage_due {
+    if usage_due && panel_click {
+        codex_quota::refresh_windows(core);
+    } else if usage_due {
         codex_quota::refresh(core);
     }
     publish(core);
@@ -900,11 +911,10 @@ pub fn refresh(core: &mut Core, provider: &str) -> Value {
     if provider == "models" {
         return refresh_models(core, true);
     }
-    if matches!(provider, "codex" | "workbuddy") {
+    if provider == "workbuddy" {
         let _ = select_provider(core, provider, true);
-        if provider == "codex" && core.monitor.network && enabled(core, "codex") {
-            crate::automations::scheduler::accounts::refresh_saved(core);
-        }
+    } else if provider == "codex" {
+        return refresh_provider_inner(core, "codex", true, true);
     }
     snapshot(core)
 }
@@ -987,22 +997,36 @@ fn cursor_point(app: &crate::desktop::AppHandle) -> Option<(f64, f64)> {
     rx.recv().ok()?
 }
 
+fn compact_panel(core: &Core, provider: &str) -> bool {
+    match provider {
+        "codex" => !core.monitor.show_reset_feed,
+        _ => !core.monitor.show_workbuddy_history,
+    }
+}
+
+fn has_provider_tabs(core: &Core) -> bool {
+    enabled(core, "codex") && enabled(core, "workbuddy")
+}
+
 pub fn resize_panel(core: &mut Core) {
     if !core.monitor.panel_created {
         return;
     }
-    let provider = core.monitor.state.get("provider").and_then(Value::as_str).unwrap_or("codex").to_string();
-    let compact = match provider.as_ref() {
-        "codex" => !core.monitor.show_reset_feed,
-        _ => !core.monitor.show_workbuddy_history,
-    };
-    let default_height = if enabled(core, "codex") && enabled(core, "workbuddy") { 400 } else { 360 };
-    let height = if compact {
-        core.monitor.compact_heights.get(&provider).copied().map(|h| h as f64).unwrap_or(default_height as f64)
-    } else {
+    let provider = core.monitor.state["provider"].as_str().unwrap_or("codex");
+    let tabs = has_provider_tabs(core);
+    let height = if compact_panel(core, provider) {
+        core.monitor.compact_heights.get(&(provider.to_owned(), tabs))
+            .copied().unwrap_or(if tabs { 400.0 } else { 360.0 })
+    } else if tabs {
         crate::windows::PANEL_HEIGHT
+    } else {
+        core.monitor.single_provider_height.unwrap_or(crate::windows::PANEL_HEIGHT)
     };
 
+    apply_panel_height(core, height);
+}
+
+fn apply_panel_height(core: &mut Core, height: f64) {
     let fallback_area = macos::ScreenFrame { x: 0.0, y: 0.0, width: 1440.0, height: 900.0, frame_x: 0.0, frame_y: 0.0, frame_width: 1440.0, frame_height: 900.0 };
     let (mut anchor, area) = match screen_geometry(&core.app) {
         Some(value) => value,
@@ -1046,17 +1070,17 @@ pub fn fit_panel_height(core: &mut Core, provider: &str, height: f64) -> Result<
     {
         return Ok(false);
     }
-    let compact = match provider.as_ref() {
-        "codex" => !core.monitor.show_reset_feed,
-        _ => !core.monitor.show_workbuddy_history,
-    };
     let height = height.ceil();
-    if compact {
-        let previous = core.monitor.compact_heights.get(provider).copied().unwrap_or(0);
-        if previous as f64 != height {
-            core.monitor.compact_heights.insert(provider.to_owned(), height as i64);
-            resize_panel(core);
-        }
+    let tabs = has_provider_tabs(core);
+    let previous = if compact_panel(core, provider) {
+        core.monitor.compact_heights.insert((provider.to_owned(), tabs), height)
+    } else if !tabs {
+        core.monitor.single_provider_height.replace(height)
+    } else {
+        return Ok(false);
+    };
+    if previous != Some(height) {
+        resize_panel(core);
     }
     Ok(true)
 }

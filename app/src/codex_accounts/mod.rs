@@ -1,3 +1,4 @@
+pub(crate) mod subscription;
 mod login;
 pub(crate) mod quota;
 pub(crate) mod storage;
@@ -64,8 +65,10 @@ impl Account {
     }
 
     fn inherit_subscription(&mut self, prior: &Account) {
-        if self.subscription_until.is_none() && self.id == prior.id && self.plan == prior.plan {
-            self.subscription_until = prior.subscription_until.filter(|until| *until > crate::util::now_ms());
+        if self.subscription_until.is_none_or(|until| until <= crate::util::now_ms())
+            && self.id == prior.id && self.plan == prior.plan
+        {
+            self.subscription_until = self.subscription_until.max(prior.subscription_until);
         }
     }
 
@@ -182,7 +185,7 @@ impl Catalog {
         self.store.set("accounts", json!(accounts))
     }
 
-    fn list(&mut self) -> Result<Value, AppError> {
+    fn list(&mut self, persist_dates: bool) -> Result<Value, AppError> {
         let current = self.current()?;
         let active = current.as_deref().and_then(|raw| Account::from_auth(raw).ok());
         let found = discovered(&self.profile_homes, current.as_deref());
@@ -200,7 +203,7 @@ impl Catalog {
             }
             // A native refresh can omit the plan date, including on the active account.
             view.inherit_subscription(account);
-            if view.subscription_until.is_none() && !matches!(view.plan.as_str(), "" | "Free") {
+            if view.subscription_until.is_none_or(|until| until <= crate::util::now_ms()) && !matches!(view.plan.as_str(), "" | "Free") {
                 if let Some(prior) = saved_read(&account.id).ok().flatten()
                     .and_then(|raw| Account::from_auth(&raw).ok())
                 {
@@ -215,7 +218,7 @@ impl Catalog {
             }
             saved.push(view.view(active_id));
         }
-        if updated {
+        if updated && persist_dates {
             self.save(&accounts)?;
         }
         let pending = found.iter().filter(|candidate| !accounts.iter().any(|a| a.id == candidate.id))
@@ -223,7 +226,7 @@ impl Catalog {
         Ok(json!({"accounts": saved, "detected": pending}))
     }
 
-    fn import(&mut self, id: &str) -> Result<(), AppError> {
+    fn import(&mut self, id: &str) -> Result<bool, AppError> {
         let current = self.current()?;
         let account = discovered(&self.profile_homes, current.as_deref()).into_iter()
             .find(|entry| entry.id == id).ok_or_else(changed)?;
@@ -236,8 +239,9 @@ impl Catalog {
             }
             accounts.push(account);
             self.save(&accounts)?;
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 
     fn remove(&mut self, id: &str) -> Result<(), AppError> {
@@ -256,7 +260,7 @@ impl Catalog {
         Ok(())
     }
 
-    async fn sign_in(&mut self, id: Option<&str>, proxy: &str, cancel: tokio::sync::watch::Receiver<bool>) -> Result<bool, AppError> {
+    async fn sign_in(&mut self, id: Option<&str>, proxy: &str, cancel: tokio::sync::watch::Receiver<bool>) -> Result<(bool, String, bool), AppError> {
         let native = NativeStore::open(&self.profile_homes[0])?;
         let current = native.read()?;
         let is_active = |target| current.as_deref().and_then(|raw| Account::from_auth(raw).ok())
@@ -268,10 +272,12 @@ impl Catalog {
         login::sign_in(&profile.0, proxy, cancel).await?;
         let raw = read_owned(&profile.0.join("auth.json")).map_err(|_| missing())?;
         let account = Account::from_auth(&raw)?;
+        let signed_id = account.id.clone();
         if id.is_some_and(|id| account.id != id) {
             return Err(AppError::message("浏览器登录的账号或工作区与所选账号不一致。"));
         }
         let mut accounts = self.accounts();
+        let added = id.is_none() && !accounts.iter().any(|entry| entry.id == signed_id);
         if is_active(account.id.as_str()) {
             if id.is_none() {
                 return Err(AppError::message("该账号已在本机 Codex 登录，请从本机列表导入。"));
@@ -284,15 +290,15 @@ impl Catalog {
             upsert(&mut accounts, account);
             self.save(&accounts)?;
             native.replace(current.as_deref(), &raw)?;
-            return Ok(true);
+            return Ok((true, signed_id, false));
         }
         saved_write(&account.id, &raw)?;
         upsert(&mut accounts, account);
         self.save(&accounts)?;
-        Ok(false)
+        Ok((false, signed_id, added))
     }
 
-    async fn switch(&mut self, id: &str, proxy: &str) -> Result<bool, AppError> {
+    async fn switch(&mut self, id: &str, proxy: &str, plan: &crate::client_proxy::SwitchPlan) -> Result<bool, AppError> {
         let mut accounts = self.accounts();
         let target = accounts.iter().find(|a| a.id == id).cloned().ok_or_else(changed)?;
         let primary = &self.profile_homes[0];
@@ -306,8 +312,6 @@ impl Catalog {
         if previous.as_ref().is_some_and(|account| account.id == id) {
             return Ok(false);
         }
-        do_not_interrupt()?;
-
         let source = self.profile_homes.iter().skip(1).find_map(|home| {
             let raw = read_home(home).ok().flatten()?;
             Account::from_auth(&raw).ok().filter(|account| account.id == id)?;
@@ -361,6 +365,11 @@ impl Catalog {
             }
             Err(error) => return Err(AppError::message(crate::monitor::local_client::codex_failure_message(&error))),
         }
+        // Avoid closing a session that changed during target validation.
+        if NativeStore::open(primary)? != native || native.read()? != current {
+            return Err(changed());
+        }
+        plan.prepare().await?;
         do_not_interrupt()?;
         if NativeStore::open(&self.profile_homes[0])? != native || native.read()? != current {
             return Err(changed());
@@ -385,6 +394,7 @@ impl Catalog {
         selected.source = target.source;
         upsert(&mut accounts, selected);
         self.save(&accounts)?;
+        do_not_interrupt()?;
         native.replace(current.as_deref(), &verified)?;
         Ok(true)
     }
@@ -415,28 +425,38 @@ pub enum Operation {
     Import(String),
     Add,
     Relogin(String),
-    Switch(String),
+    Switch(String, Option<i32>),
     Remove(String),
 }
 
 impl Operation {
+    // Background quota checks hold the lock across network requests. Lists
+    // can still read the catalog, but must never write back a stale snapshot.
+    fn acquire(&self) -> Result<Option<tokio::sync::MutexGuard<'static, ()>>, AppError> {
+        match ACCOUNT_OPERATION.try_lock() {
+            Ok(guard) => Ok(Some(guard)),
+            Err(_) if matches!(self, Self::List) => Ok(None),
+            Err(_) => Err(AppError::message("账号操作进行中，请稍候。")),
+        }
+    }
+
     pub fn browser_login(&self) -> bool {
         matches!(self, Self::Add | Self::Relogin(_))
     }
 
     pub fn changes_native(&self) -> bool {
-        matches!(self, Self::Relogin(_) | Self::Switch(_))
+        matches!(self, Self::Relogin(_) | Self::Switch(..))
     }
 }
 
 pub async fn run(
+    plan: Option<&crate::client_proxy::SwitchPlan>,
     path: PathBuf, proxy: String, operation: Operation, cancel: Option<tokio::sync::watch::Receiver<bool>>,
-) -> (Result<Value, AppError>, bool) {
-    let Ok(_operation) = ACCOUNT_OPERATION.try_lock() else {
-        return (Err(AppError::message("账号操作进行中，请稍候。")), false);
-    };
+) -> (Result<Value, AppError>, bool, Option<(String, bool)>) {
     let mut changed_native = false;
+    let mut sync_id = None;
     let result = async {
+        let guard = operation.acquire()?;
         let user_home = dirs::home_dir().ok_or_else(|| AppError::message("无法定位用户目录"))?;
         let mut catalog = Catalog {
             store: crate::store::Store::open_at(path)?,
@@ -444,21 +464,26 @@ pub async fn run(
         };
         match operation {
             Operation::List => {}
-            Operation::Import(id) => catalog.import(&id)?,
+            Operation::Import(id) => {
+                let added = catalog.import(&id)?;
+                sync_id = Some((id, added));
+            }
             Operation::Add | Operation::Relogin(_) => {
                 let id = match &operation {
                     Operation::Relogin(id) => Some(id.as_str()),
                     _ => None,
                 };
                 let cancel = cancel.ok_or_else(|| AppError::message("无效的账号操作。"))?;
-                changed_native = catalog.sign_in(id, &proxy, cancel).await?;
+                let (changed, signed_id, added) = catalog.sign_in(id, &proxy, cancel).await?;
+                changed_native = changed;
+                sync_id = Some((signed_id, added));
             }
-            Operation::Switch(id) => changed_native = catalog.switch(&id, &proxy).await?,
+            Operation::Switch(id, _) => changed_native = catalog.switch(&id, &proxy, plan.ok_or_else(changed)?).await?,
             Operation::Remove(id) => catalog.remove(&id)?,
         }
-        catalog.list()
+        catalog.list(guard.is_some())
     }.await;
-    (result, changed_native)
+    (result, changed_native, sync_id)
 }
 
 pub fn saved_accounts(path: PathBuf) -> Result<Value, AppError> {
@@ -605,6 +630,45 @@ mod tests {
     }
 
     #[test]
+    fn stale_date_uses_newer_same_plan_record_and_preserves_history() {
+        let saved = Account::from_auth(&auth("personal")).unwrap();
+        let mut current = saved.clone();
+        current.subscription_until = Some(1_700_000_000_000);
+        let mut missing = current.clone();
+        missing.subscription_until = None;
+        current.inherit_subscription(&missing);
+        assert_eq!(current.subscription_until, Some(1_700_000_000_000));
+        current.inherit_subscription(&saved);
+        assert_eq!(current.subscription_until, saved.subscription_until);
+    }
+
+    #[test]
+    fn read_only_list_displays_new_dates_without_writing_back() {
+        let fixture = login::Profile::create().unwrap();
+        let primary = fixture.0.join(".codex");
+        std::fs::create_dir_all(&primary).unwrap();
+        let raw = auth("personal");
+        storage::write_private(&primary.join("auth.json"), &raw).unwrap();
+        let mut catalog = Catalog {
+            store: crate::store::Store::open_at(fixture.0.join("accounts.json")).unwrap(),
+            profile_homes: vec![primary],
+        };
+        let mut account = Account::from_auth(&raw).unwrap();
+        let until = account.subscription_until.take();
+        catalog.save(&[account]).unwrap();
+        let busy = ACCOUNT_OPERATION.try_lock().unwrap();
+        assert!(Operation::Remove(String::from("fixture")).acquire().is_err());
+        let guard = Operation::List.acquire().unwrap();
+        assert!(guard.is_none());
+        let snapshot = catalog.list(guard.is_some()).unwrap();
+        drop(busy);
+        assert_eq!(snapshot["accounts"][0]["active"], true);
+        assert_eq!(catalog.accounts()[0].subscription_until, None);
+        assert_eq!(catalog.list(true).unwrap(), snapshot);
+        assert_eq!(catalog.accounts()[0].subscription_until, until);
+    }
+
+    #[test]
     fn groups_by_workspace_and_hides_imported_accounts_without_exposing_tokens() {
         let fixture = login::Profile::create().unwrap();
         let primary = fixture.0.join(".codex");
@@ -618,7 +682,7 @@ mod tests {
             store: crate::store::Store::open_at(fixture.0.join("accounts.json")).unwrap(),
             profile_homes: homes(&fixture.0, &primary),
         };
-        let first = catalog.list().unwrap();
+        let first = catalog.list(true).unwrap();
         let pending = first["detected"].as_array().unwrap();
         assert_eq!(pending.len(), 2);
         assert_eq!(pending[0]["active"], true);
@@ -626,9 +690,9 @@ mod tests {
         assert_eq!(pending[0]["email"], pending[1]["email"]);
         assert_ne!(pending[0]["id"], pending[1]["id"]);
         let team = pending[1]["id"].as_str().unwrap();
-        catalog.import(team).unwrap();
-        catalog.import(team).unwrap();
-        let after = catalog.list().unwrap();
+        assert!(catalog.import(team).unwrap());
+        assert!(!catalog.import(team).unwrap());
+        let after = catalog.list(true).unwrap();
         assert_eq!(after["accounts"].as_array().unwrap().len(), 1);
         assert_eq!(after["accounts"][0]["id"], team);
         assert_eq!(after["detected"].as_array().unwrap().len(), 1);
@@ -639,7 +703,7 @@ mod tests {
         let mut saved = catalog.accounts();
         saved.push(active);
         catalog.save(&saved).unwrap();
-        assert_eq!(catalog.list().unwrap()["detected"], json!([]));
+        assert_eq!(catalog.list(true).unwrap()["detected"], json!([]));
     }
 
     #[test]

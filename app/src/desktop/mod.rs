@@ -381,7 +381,7 @@ fn create_window(
         .with_visible(false)
         .with_resizable(false)
         .with_decorations(settings)
-        .with_minimizable(false)
+        .with_minimizable(settings)
         .with_maximizable(false)
         .with_transparent(!settings)
         .with_focused(false)
@@ -435,9 +435,14 @@ fn create_window(
             let Ok(request) = serde_json::from_str::<Request>(request.body()) else {
                 return;
             };
+            if request.command == "meternest_settings_drag" && settings {
+                let result = ipc_window.on_window(|hosted| hosted.window.drag_window().map_err(failed));
+                respond(&ipc_window, request.id, result.map(|()| Value::Null));
+                return;
+            }
             let reply = ipc_window.clone();
             if matches!(request.command.as_str(),
-                "meternest_settings_read" | "meternest_settings_save" |
+                "meternest_client_proxy" | "meternest_settings_read" | "meternest_settings_save" |
                 "meternest_account_automation" | "meternest_workbuddy_accounts" | "meternest_settings_close")
             {
                 crate::bridge::queue_settings_request(

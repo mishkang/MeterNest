@@ -240,10 +240,24 @@ label:nth-child(3) .product-icon { background:#fcf0de; color:#ae601e }
 #tray-source span,.account-source button { display:flex; align-items:center; justify-content:center; height:27px; padding:0 4px; font-size:11.5px; line-height:1.2; border-radius:5px }
 #tray-source input:checked+span,.account-source button[aria-pressed=true] { background:var(--card); color:var(--accent); font-weight:500; box-shadow:0 1px 3px #00000008 }
 #network-settings :is(.interval input,#proxy):focus { outline:none; box-shadow:none; background:var(--tint) }
-#add-workbuddy-account,#add-codex-account { position:absolute; top:3px; right:0; display:inline-flex; align-items:center; justify-content:center; gap:4px; height:29px; min-height:0; border-radius:7px; padding:0 11px; font-size:12px; line-height:1; color:var(--theme-button-text) }
-:is(#add-workbuddy-account,#add-codex-account)::before { content:"+"; font-size:14px; line-height:1 }
+.codex-list-actions,#add-workbuddy-account { position:absolute; top:3px; right:0 }
+.codex-list-actions { display:grid; grid-template-columns:repeat(2, minmax(92px, 1fr)); gap:8px }
+:is(#refresh-codex-accounts,#add-workbuddy-account,#add-codex-account) {
+    display:inline-flex; align-items:center; justify-content:center; gap:4px;
+    box-sizing:border-box; height:29px; min-height:0; border:1px solid transparent; border-radius:7px; padding:0 10px; font-size:12px; line-height:16px;
+    color:var(--theme-button-text); white-space:nowrap
+}
+:is(#refresh-codex-accounts,#add-workbuddy-account,#add-codex-account) svg { display:block; flex:none; width:14px; height:14px }
+#refresh-codex-accounts { background:color-mix(in srgb,var(--accent) 7%,var(--tint)); color:var(--accent); border-color:transparent }
+#refresh-codex-accounts[aria-busy="true"] { opacity:1; background:var(--tint); cursor:progress }
+@media (prefers-reduced-motion:no-preference) {
+    #refresh-codex-accounts[aria-busy="true"] svg { animation:account-refresh-spin .85s linear infinite }
+}
+@keyframes account-refresh-spin { to { transform:rotate(360deg) } }
+#refresh-codex-accounts:enabled:hover { background:color-mix(in srgb,var(--accent) 13%,var(--tint)) }
 /* Saved accounts share the same header, metrics and timestamp tracks. */
 .codex-account-row[data-sort-account] {
+    --points-divider:156px;
     display:grid; grid-template-columns:14px 26px minmax(0,1fr) 27px;
     grid-template-rows:30px minmax(56px,auto) minmax(16px,auto);
     gap:5px 10px; padding:9px 18px 7px; height:auto; align-items:center;
@@ -251,7 +265,15 @@ label:nth-child(3) .product-icon { background:#fcf0de; color:#ae601e }
 }
 section>.codex-account-row[data-sort-account]+.codex-account-row { border-top:0; box-shadow:inset 0 1px var(--line) }
 .codex-account-row[data-sort-account] :is(.row-copy,.codex-account-quota:not(:empty):not([hidden])) { display:contents }
-.codex-account-row[data-sort-account] .account-drag-handle { grid-area:1/1 }
+.codex-account-row[data-sort-account] .account-drag-handle {
+    grid-area:1/1/-1/2; justify-self:center; display:flex; align-items:center; justify-content:center; line-height:0;
+    width:26px; height:40px; margin-top:-2px; font-size:0; border-radius:6px
+}
+.account-drag-handle::before {
+    content:""; width:10px; height:20px;
+    background:radial-gradient(circle,currentColor 1.1px,transparent 1.4px) 0 0/5px 5px
+}
+.account-drag-handle:hover { color:var(--accent); background:var(--tint) }
 .codex-account-row[data-sort-account] .codex-account-icon { grid-area:1/2 }
 .codex-account-row[data-sort-account] .codex-account-name { grid-area:1/3; flex-wrap:nowrap; gap:9px; min-width:0 }
 .codex-account-row[data-sort-account] .account-more { grid-area:1/4 }
@@ -263,10 +285,19 @@ section>.codex-account-row[data-sort-account]+.codex-account-row { border-top:0;
 .codex-account-row .codex-account-state { font-size:11px; padding:4px 6px }
 .codex-account-row .codex-account-meta { border-left:1px solid var(--line); padding-left:10px; font-size:11.5px; flex-wrap:nowrap; white-space:nowrap; overflow:hidden; max-width:62%; flex:none }
 .codex-account-meta span { overflow:hidden; text-overflow:ellipsis }
+.codex-account-row[data-sort-account] .codex-account-name strong { flex:0 1 164px }
+.codex-account-row[data-sort-account] .codex-account-name:has(>span.codex-account-meta) strong { flex-basis:calc(var(--points-divider) - 26px - 10px - 9px) }
+.codex-account-row[data-sort-account] .codex-account-meta { flex:0 1 auto; min-width:0 }
+.codex-account-row[data-sort-account] div.codex-account-meta { display:grid; grid-template-columns:64px minmax(0,1fr); column-gap:10px; border:0; padding:0 }
+.codex-account-row[data-sort-account] div.codex-account-meta span:first-child {
+    text-align:center; background:var(--input); color:var(--text); border-radius:6px;
+    font-size:11px; font-weight:500; line-height:20px; padding-inline:4px
+}
+.codex-account-name .codex-account-state { flex:none; order:1 }
 .codex-account-row :is(.account-points,.codex-account-quota-windows) { padding:6px 13px; gap:26px; background:var(--input); border-radius:8px; min-height:56px; align-items:center }
 .codex-account-quota-windows .codex-account-quota-line { flex:1; color:var(--muted); font-size:11.5px }
 .codex-account-quota-windows .codex-account-quota-track { flex:1; height:5px }
-.codex-account-row .account-points { display:grid; grid-template-columns:minmax(144px,max-content) minmax(0,1fr); gap:19px; color:var(--muted); font-size:11.5px; --hero-accent:var(--accent); --hero-second:var(--bar); --hero-muted:#93cbdc }
+.codex-account-row .account-points { display:grid; grid-template-columns:calc(var(--points-divider,156px) - 13px + 1px) minmax(0,1fr); gap:19px; color:var(--muted); font-size:11.5px; --hero-accent:var(--accent); --hero-second:var(--bar); --hero-muted:#93cbdc }
 .points-total { border-right:1px solid var(--line); padding-right:12px }
 .codex-account-row .points-total strong { display:block; font-size:19px; line-height:23px; color:var(--accent); margin-top:2px; font-weight:600 }
 .points-legend { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:3px 8px }
@@ -293,18 +324,22 @@ body[data-view=panel]::before { background:var(--hero); box-shadow:none }
     width:26px; height:26px; border-radius:8px;
 }
 .live-dot { margin:0; background:var(--hero-second) }
-#overview-header #refresh,.account-card :is(#quota-account-picker,#points-account-picker) {
+#overview-header :is(#refresh,#proxy-launch),.account-card :is(#quota-account-picker,#points-account-picker) {
     color:var(--hero-text); border:1px solid var(--heroRule); background:var(--heroBtn);
     height:28px; border-radius:8px
 }
-#refresh { display:flex; align-items:center; gap:6px }
+#proxy-launch { margin-left:auto; margin-right:8px; padding:3px 10px; font-size:12px }
+#launch-notice:not([hidden]) { position:absolute; top:52px; left:16px;right:16px;z-index:20;display:flex;align-items:center;gap:8px;background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:10px;box-shadow:0 5px 16px #0002;font-size:12px }
+#launch-msg { flex:1 }
+#launch-notice button { padding:4px 7px }
+#refresh,#proxy-launch:not([hidden]) { display:flex; align-items:center; gap:6px }
 body .provider-tabs { border-radius:0; margin:8px 20px 0; padding:0; gap:22px; border:none; border-bottom:1px solid var(--heroRule); background:transparent }
-body .provider-tabs button { height:41px; flex:none; padding:0 }
+body .provider-tabs button { height:41px; flex:none; padding:0; font-weight:600 }
 body .provider-tabs button[aria-selected=true]::after { bottom:-1px; height:2px }
 body .provider-tabs button[aria-selected=false]:hover { background:transparent; color:var(--hero-text) }
 body[data-view=panel] main { padding:0 }
 body[data-view=panel] .provider-content>.account-card {
-    flex:0 0 221px; height:221px; padding:14px 20px 0; background:transparent;
+    flex:0 0 205px; height:205px; padding:14px 20px 0; background:transparent;
     border:0; border-radius:0; color:var(--hero-text); --muted:var(--hero-muted)
 }
 .account-card .account-heading { align-items:center; height:22px; flex:none }
@@ -313,7 +348,7 @@ body[data-view=panel] .provider-content>.account-card {
 .account-card .account-heading .badge { color:var(--hero-accent); background:color-mix(in srgb,var(--hero-accent) 11%,transparent); padding:3px 8px }
 .account-card :is(#quota-account-picker,#points-account-picker) { display:grid; place-items:center; flex-basis:29px; height:22px; border-radius:6px }
 .account-card :is(#quota-account-options,#points-account-options) { right:20px; top:40px; border-radius:11px; padding:5px }
-.account-card #usage,.account-card #workbuddy-usage { margin:16px 0 12px; min-height:0; flex:1; overflow-y:auto }
+.account-card #usage,.account-card #workbuddy-usage { margin:6px 0 4px; min-height:0; flex:1; overflow-y:auto }
 #usage:has(>.quota+.quota) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-content:start; row-gap:9px }
 #usage>:not(.quota) { grid-column:1/-1 }
 #usage .quota { margin:0; --blue:var(--hero-accent) }
@@ -326,7 +361,7 @@ body[data-view=panel] .provider-content>.account-card {
 #usage .quota strong small { letter-spacing:0; font-size:21px; margin-left:2px; line-height:1 }
 #usage .quota strong span { font:400 11px -apple-system,sans-serif; color:var(--hero-muted); margin-left:7px; letter-spacing:0 }
 #usage .quota .track {
-    height:5px; margin:14px 0 8px; background:var(--heroRule);
+    height:5px; margin:9px 0 6px; background:var(--heroRule);
     -webkit-mask:repeating-linear-gradient(90deg,#000 0 calc(5% - 2px),transparent calc(5% - 2px) 5%);
     mask:repeating-linear-gradient(90deg,#000 0 calc(5% - 2px),transparent calc(5% - 2px) 5%)
 }
@@ -342,6 +377,7 @@ body[data-view=panel] .provider-content>.account-card {
 [data-kind=reward] { --kind:var(--hero-second) }
 .balance-bar>span { background:var(--kind) }
 .credit-categories { padding:0 }
+#workbuddy-usage .balance-bar { margin:9px 0 17px }
 .credit-category span { font-size:11px }
 .credit-category span::before { content:""; display:inline-block; width:7px; height:7px; border-radius:2px; background:var(--kind); margin-right:6px }
 .credit-category strong { font-size:15px; margin-top:2px }
@@ -353,17 +389,20 @@ body[data-view=panel] .provider-content>.account-card {
 #credit-period button { display:grid; place-items:center; height:25px; line-height:17px; padding-block:0; font-weight:500 }
 :lang(zh) #credit-period button { width:62px }
 .period-tabs button[aria-pressed=true] { background:var(--tint) }
-.history .record-copy { grid-template-rows:20px 18px 16px; align-content:center; gap:2px }
+.history .record-copy { grid-template-rows:17px 15px 17px; align-content:center; gap:4px }
 .history .record-title strong,.credit-detail h3 { font-size:13px; font-weight:500 }
-.history .record-summary { grid-row:2 }
-.history .record-meta { grid-row:3 }
-.history .record-stage { grid-row:1; background:none; color:var(--accent); padding:0; font-weight:500 }
-.history .record-stage.pending { color:#ba8023 }
+.history .record-summary { grid-area:3/1/4/-1 }
+.history .record-meta { grid-row:2; align-self:center }
+.history .record-stage { grid-area:1/2/-1/3; align-self:center; background:var(--tint); color:var(--accent); padding:3px 7px; font-weight:500; line-height:15px }
+.history .record-stage.pending { color:#ba8023; background:#d29c2f1f }
 .history .record::before { content:"·"; width:17px; height:17px; border-radius:50%; background:var(--tint); color:var(--accent); text-align:center; align-self:flex-start; margin-top:9px }
-.history .history-pagination { height:45px }
-.history-pagination button { padding:0; font-size:12px; background:none; border:0; color:var(--accent) }
-.history-pagination button:first-child::before { content:"‹  " }
-.history-pagination button:last-child::after { content:"  ›" }
+.history .history-pagination { height:40px }
+.history-pagination button { display:inline-flex; align-items:center; gap:5px; line-height:18px; padding:0; font-size:12px; background:none; border:0; color:var(--accent) }
+.history-pagination button:first-child::before,.history-pagination button:last-child::after {
+    content:""; position:relative; top:1px; width:5px; height:5px; border:solid currentColor; border-width:1.5px 1.5px 0 0
+}
+.history-pagination button:first-child::before { transform:rotate(-135deg); margin-left:2px }
+.history-pagination button:last-child::after { transform:rotate(45deg); margin-right:2px }
 .credit-track .fill { background:var(--bar) }
 #model-list { padding-right:16px; scrollbar-gutter:stable }
 #model-list .model-row { margin:0; min-height:33px; padding:5px 0; border-radius:0 }
@@ -377,10 +416,8 @@ body[data-view=panel] #overview-footer { border-radius:0 0 20px 20px; background
 .history .record:not(:last-child)::after {
     content:""; position:absolute; left:8px; top:28px; bottom:-11px; width:1px; background:var(--tint)
 }
-.history .record+.record .record-copy { border-top:1px solid var(--line) }
-.history .record-copy { padding-top:2px; gap:4px; grid-template-rows:17px 17px 15px }
 .history .record-title strong { font-size:12.5px }
-.history .record-chevron { margin:15px 4px 0 0; align-self:flex-start }
+.history .record-chevron { margin:0 4px 0 0; align-self:center }
 .history .history-pagination { margin-top:3px; border-top:1px solid var(--line) }
 .history .history-pagination span { font-size:12px }
 #overview-footer { grid-template-columns:auto minmax(0,max-content); justify-content:center; column-gap:6px }
@@ -392,24 +429,9 @@ body[data-view=panel] #overview-footer { padding-inline:8px }
 #usage:has(>.bucket-name) .quota { min-height:auto }
 .codex-account-menu button { height:33px; font-size:12px; padding:0 10px }
 body { -webkit-font-smoothing:antialiased }
-#record-detail { overflow:hidden; border-radius:inherit; padding:0; background:var(--input) }
-.story-head { color:var(--hero-text); background:var(--hero); padding:16px 20px 20px; overflow:auto; max-height:55%; flex:none }
-.story-head .detail-navigation { border:0; margin:0 -3px 20px; padding:0 }
-.story-head .link { color:inherit; font-size:12px }
-.story-head svg { vertical-align:middle; color:var(--hero-accent) }
 #record-original { padding:5px 8px; border-radius:7px; background:var(--heroBtn); border:1px solid var(--heroRule) }
 .story-head #record-detail-stage { color:var(--hero-accent); background:transparent }
-.story-head #record-detail-title { font-size:20px; margin:12px 0 7px }
-.story-head #record-detail-summary { color:var(--hero-text); font-size:13px; line-height:1.65 }
-.story-date { display:flex; align-items:center; gap:6px; color:var(--hero-muted); font-size:11px }
-#record-detail-body { padding:18px 20px; font-size:13px; line-height:1.65 }
-#record-detail-body h2 { font-size:14px; margin-bottom:14px; font-weight:600 }
-#record-messages { padding-left:32px }
-#record-messages .record-message { position:relative; border-radius:12px; padding:12px 14px; margin:0 0 12px }
-.record-message::before { content:"•"; position:absolute; left:-34px; width:22px; height:22px; text-align:center; background:var(--tint); border-radius:50%; color:var(--accent) }
-.record-message:last-child::before { content:"✓"; background:var(--accent); color:var(--theme-button-text) }
-.record-message:not(:last-child)::after { content:""; position:absolute; left:-23px; top:34px; bottom:-26px; width:1px; background:var(--line) }
-.message-actions:not(:empty) { border-top:1px solid var(--line); padding-top:8px; margin-top:10px }
+.story-date { margin-top:9px; color:var(--hero-muted); font-size:13px; line-height:19px; font-variant-numeric:tabular-nums }
 .codex-account-row .codex-account-quota-line { display:grid; grid-template-columns:1fr auto; gap:9px }
 .codex-account-row .codex-account-quota-track { grid-area:2 / 1 / 3 / -1; width:100% }
 .codex-account-row .codex-account-quota-windows .codex-account-quota-percent { color:var(--accent); font-size:13px }
@@ -419,7 +441,7 @@ body { -webkit-font-smoothing:antialiased }
 .codex-account-menu :is([data-menu-action=task],[data-account-action=automation])::before { content:"◷" }
 .codex-account-menu :is([data-menu-action^=relogin],[data-account-action=relogin])::before { content:"↻" }
 .codex-account-menu .account-remove::before { content:"−" }
-#about-settings .about-identity { flex-direction:column; text-align:center; padding:35px; gap:14px }
+#about-settings .about-identity { flex-direction:column; text-align:center; padding:18px; gap:14px }
 #about-settings .about-icon rect { fill:var(--accent) }
 #about-settings .about-icon path { stroke:var(--theme-button-text) }
 #about-settings .about-identity p { display:none }
@@ -435,5 +457,14 @@ body { -webkit-font-smoothing:antialiased }
 .credit-history .credit-remaining { color:var(--accent); font-size:12px }
 .history .history-pagination button { color:var(--text) }
 .history .history-pagination button:disabled { opacity:.38 }
-.history .record+.record .record-copy { border-top:0 }
-.history .record+.record { background:linear-gradient(var(--line),var(--line)) 27px 0/calc(100% - 27px) 1px no-repeat }
+/* Keep the Codex timeline rail clear of its row dividers. */
+.history .credit-detail { border-bottom:0 }
+.history .record+.record { background:linear-gradient(var(--line),var(--line)) right top/calc(100% - 27px) 1px no-repeat }
+.history .credit-detail+.credit-detail { box-shadow:inset 0 1px var(--line) }
+
+#about-settings .about-refresh { margin-top:14px; padding:14px 18px }
+.about-refresh h3 { margin:0 0 9px; font-size:13px; font-weight:600 }
+.about-refresh dl { display:grid; grid-template-columns:fit-content(28%) 1fr; gap:8px 16px; margin:0; font-size:12px; line-height:1.6 }
+.about-refresh dt { color:var(--accent); font-weight:500 }
+.about-refresh dd { margin:0; color:var(--muted) }
+.account-card .account-error { display:grid; place-items:center; flex:none; width:18px; height:18px; margin-left:6px; border-radius:50%; background:#f59e0b; color:#fff; font-size:12px; font-weight:700; cursor:help }
