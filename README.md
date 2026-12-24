@@ -62,7 +62,9 @@ MeterNest 启动后常驻菜单栏。点击 M 图标打开额度速览，再次�
 | --- | --- |
 | <a href="docs/previews/automation.png"><img src="docs/previews/automation.png" width="270" alt="WorkBuddy 签到通知、每日自动签到和手动签到"></a> | <a href="docs/previews/codex-automation.png"><img src="docs/previews/codex-automation.png" width="270" alt="Codex 账号预热设置"></a> |
 
-<p align="center"><img src="docs/previews/about.png" width="270" alt="关于 MeterNest 1.0.2"></p>
+| 客户端代理 · ChatGPT | 关于 MeterNest |
+| --- | --- |
+| <a href="docs/previews/client-proxy.png"><img src="docs/previews/client-proxy.png" width="270" alt="ChatGPT 客户端代理设置"></a> | <a href="docs/previews/about.png"><img src="docs/previews/about.png" width="270" alt="关于 MeterNest 1.0.2"></a> |
 
 ## 额度速览
 
