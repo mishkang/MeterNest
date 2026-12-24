@@ -1,4 +1,6 @@
 {
+  "锁屏时保持显示器常亮": ["Keep display on when locked", "Garder l’écran allumé au verrouillage", "ロック中も画面を点灯", "잠금 중 화면 켜기", "鎖定時保持顯示器常亮"],
+  "仅锁屏时生效，解锁后自动恢复": ["Only while locked. Unlocking restores normal display behavior.", "Uniquement pendant le verrouillage. Le déverrouillage rétablit les réglages.", "ロック解除後は元の設定に戻ります", "잠금을 해제하면 원래 설정으로 돌아갑니다", "僅在鎖定時生效，解鎖後恢復原設定"],
   "等待 Codex 退出超时，未切换账号。": ["Timed out waiting for Codex to quit. Account unchanged.", "Délai de fermeture de Codex dépassé. Compte inchangé.", "Codex の終了待ちがタイムアウトしました。切り替えていません。", "Codex 종료 대기 시간이 초과되어 전환하지 않았습니다.", "等待 Codex 結束逾時，未切換帳號。"],
   "Codex 拒绝退出，未切换账号。": ["Codex refused to quit. Account unchanged.", "Codex a refusé de quitter. Compte inchangé.", "Codex が終了を拒否しました。切り替えていません。", "Codex가 종료를 거부하여 전환하지 않았습니다.", "Codex 拒絕結束，未切換帳號。"],
   "代理不可用，未退出 Codex。": ["Proxy unavailable. Codex was left running.", "Proxy indisponible. Codex reste ouvert.", "プロキシが使えないため Codex を終了しませんでした。", "프록시를 사용할 수 없어 Codex를 종료하지 않았습니다.", "代理無法使用，未結束 Codex。"],
@@ -14,7 +16,7 @@
   "按「Codex 额度」间隔只查当前账号。公开动态单独定时更新，点击「刷新」可同时更新两者。": ["The Codex quota interval applies only to the current account. Public updates have a separate schedule. Refresh updates both.", "La fréquence du quota Codex concerne le compte actif. Les actualités ont leur propre fréquence. « Actualiser » met à jour les deux.", "設定した間隔で現在のアカウントの利用枠のみ確認します。公開情報は別の間隔で更新され、「更新」で両方を確認できます。", "설정한 간격으로 현재 계정의 한도만 확인합니다. 공개 소식은 별도로 갱신되며 새로고침하면 둘 다 업데이트됩니다.", "依「Codex 額度」間隔只查目前帳號。公開動態另行定時更新，按「重新整理」可同時更新兩者。"],
   "自动检查": ["Automatic checks", "Vérification automatique", "自動確認", "자동 확인", "自動檢查"],
   "启动时检查所有可用账号。之后每个账号在 5 小时或 7 天额度恢复、套餐到期时刷新，至少每 30 分钟检查一次。": ["All available accounts are checked at startup. Each is checked when its 5-hour or 7-day quota resets or its plan expires, and at least every 30 minutes.", "Chaque compte disponible est vérifié au démarrage, au renouvellement des quotas de 5 h et 7 jours, à expiration du forfait et au moins toutes les 30 minutes.", "起動時に利用可能な全アカウントを確認します。各アカウントの 5 時間枠・7 日間枠のリセット時とプラン満了時に加え、少なくとも 30 分ごとに確認します。", "시작 시 사용 가능한 모든 계정을 확인합니다. 이후 계정별로 5시간 또는 7일 한도 초기화 시점과 요금제 만료 시점에 확인하며 최소 30분마다 확인합니다.", "啟動時檢查所有可用帳號。之後每個帳號在 5 小時或 7 天額度恢復、方案到期時更新，至少每 30 分鐘檢查一次。"],
-  "在「账号管理」中点击「刷新列表」，更新所有可用账号的额度、重置次数、套餐和有效期。": ["In Accounts, click Refresh list to update quotas, remaining resets, plans and expiration dates for all available accounts.", "Dans Comptes, cliquez sur « Actualiser la liste » pour actualiser les quotas, réinitialisations restantes, forfaits et dates d’expiration de tous les comptes disponibles.", "アカウント管理で「リストを更新」を押すと、利用可能な全アカウントの利用枠、リセット残数、プランと有効期限を更新します。", "계정 관리에서 목록 새로고침을 클릭하면 사용 가능한 모든 계정의 한도, 남은 초기화 횟수, 요금제 및 만료일이 업데이트됩니다.", "在「帳號管理」中按「重新整理列表」，更新所有可用帳號的額度、重設次數、方案和有效期。"],
+  "在「账号管理」中点击「刷新」，更新所有可用账号的额度、重置次数、套餐和有效期。": ["In Accounts, click Refresh to update quotas, remaining resets, plans and expiration dates for all available accounts.", "Dans Comptes, cliquez sur « Actualiser » pour actualiser les quotas, réinitialisations restantes, forfaits et dates d’expiration de tous les comptes disponibles.", "アカウント管理で「更新」を押すと、利用可能な全アカウントの利用枠、リセット残数、プランと有効期限を更新します。", "계정 관리에서 새로 고침을 클릭하면 사용 가능한 모든 계정의 한도, 남은 초기화 횟수, 요금제 및 만료일이 업데이트됩니다.", "在「帳號管理」中按「重新整理」，更新所有可用帳號的額度、重設次數、方案和有效期。"],
   "需要授权": ["Authorization required", "Autorisation requise", "認証が必要です", "인증 필요", "需要授權"],
   "请在设置 → 账号管理 → WorkBuddy 中点击「⋯ → 重新登录」完成授权。": ["Go to Settings → Accounts → WorkBuddy and choose ⋯ → Sign in again.", "Dans Réglages → Comptes → WorkBuddy, choisissez ⋯ → Se reconnecter.", "設定 → アカウント管理 → WorkBuddy で「⋯ → 再ログイン」を選択してください。", "설정 → 계정 관리 → WorkBuddy에서 ⋯ → 다시 로그인을 선택하세요.", "請在設定 → 帳號管理 → WorkBuddy 中點擊「⋯ → 重新登入」完成授權。"],
   "显示上次读取的积分。": ["Showing the last known balance.", "Dernier solde connu.", "前回の残高を表示中です。", "마지막 잔액을 표시합니다.", "顯示上次讀取的積分。"],
@@ -466,6 +468,7 @@
     "아직 워밍업하지 않음",
     "尚未預熱"
   ],
+  "重新预热": ["Warm up again", "Relancer", "再実行", "다시 예열", "重新預熱"],
   "预热": [
     "Warm up",
     "Préchauffer",
@@ -657,7 +660,7 @@
     "작업을 완료하지 못했습니다. 다시 시도하세요.",
     "操作未完成，請重試"
   ],
-  "下次登录时仅启动菜单栏，首次自动查询延迟 10 秒。": [
+  "登录后自动启动，首次查询延迟 10 秒": [
     "Starts in the menu bar and refreshes after 10 seconds at login.",
     "À la connexion, démarre dans la barre des menus et actualise après 10 s.",
     "ログイン時はメニューバーで起動し、10秒後に初回更新を行います。",
@@ -867,6 +870,11 @@
     "워밍업 성공",
     "預熱成功"
   ],
+  "5小时窗口待确认": ["5h window pending", "Fenêtre 5 h à confirmer", "5時間枠を確認中", "5시간 한도 확인 중", "5小時視窗待確認"],
+  "5 小时窗口到期 5 秒后检查；周恢复独立检查": ["Check 5s after the 5h reset. Weekly checks are independent.", "Vérification 5 s après la remise à zéro des 5 h. Contrôle hebdomadaire indépendant.", "5時間枠の終了5秒後に確認。週間枠は個別に確認", "5시간 한도 만료 5초 후 확인. 주간 한도는 별도 확인", "5 小時視窗到期 5 秒後檢查；每週獨立檢查"],
+  "预热请求已完成，窗口待确认": ["Request completed. Window pending confirmation.", "Requête terminée. Fenêtre à confirmer.", "リクエスト完了。利用枠を確認中", "요청 완료. 한도 확인 대기 중", "預熱請求已完成，視窗待確認"],
+  "窗口待确认，已跳过重复预热": ["Window pending. Duplicate warm-up skipped.", "Fenêtre à confirmer. Préchauffage en double ignoré.", "利用枠を確認中のため再実行をスキップ", "한도 확인 중이라 중복 예열을 건너뜀", "視窗待確認，已跳過重複預熱"],
+  "额度已用尽，已跳过预热": ["Quota exhausted. Warm-up skipped.", "Quota épuisé. Préchauffage ignoré.", "上限に達したためスキップ", "한도 소진으로 예열 건너뜀", "額度已用盡，已跳過預熱"],
   "预热请求已完成": [
     "Warm-up request completed",
     "Requête de préchauffage terminée",
@@ -1165,7 +1173,6 @@
   ],
   "恢复于 {0}": ["Resets at {0}", "Réinitialisation à {0}", "{0} にリセット", "{0} 초기화", "恢復於 {0}"],
   "动态时间线": ["Timeline", "Chronologie", "タイムライン", "타임라인", "動態時間線"],
-  "拖动左侧手柄调整顺序": ["Drag to reorder", "Glisser pour réorganiser", "ドラッグして並べ替え", "드래그하여 순서 변경", "拖動左側把手調整順序"],
   "更改自动保存": ["Changes saved automatically", "Enregistrement automatique", "変更を自動保存", "변경 사항 자동 저장", "變更自動儲存"],
   "恢复：{0}{1}": [
     "Resets: {0}{1}",
@@ -2462,6 +2469,7 @@
     "모두 보기 ↗",
     "查看全部 ↗"
   ],
+  "返回": ["Back","Retour","戻る","뒤로","返回"],
   "返回列表": [
     "Back to list",
     "Retour à la liste",
@@ -2537,6 +2545,7 @@
   "部分账号未能获取最新额度，请稍后重试。": ["Could not refresh some accounts’ quotas. Try again later.", "Certains quotas sont indisponibles. Réessayez plus tard.", "一部のアカウントの利用枠を更新できませんでした。後で再試行してください。", "일부 계정의 한도를 업데이트하지 못했습니다. 나중에 다시 시도하세요.", "部分帳號未能取得最新額度，請稍後重試。"],
   "刷新列表": ["Refresh list", "Actualiser la liste", "リストを更新", "목록 새로고침", "重新整理列表"],
   "暂时无法刷新，请检查网络和 Codex 显示设置。": ["Check your connection and Codex display settings.", "Vérifiez la connexion et les réglages d’affichage de Codex.", "接続と Codex の表示設定を確認してください。", "네트워크 및 Codex 표시 설정을 확인하세요.", "暫時無法重新整理，請檢查網路和 Codex 顯示設定。"],
+  "添加": ["Add", "Ajouter", "追加", "추가", "新增"],
   "添加账号": [
     "Add account",
     "Ajouter un compte",
@@ -2635,6 +2644,7 @@
     "계정을 제거했습니다",
     "帳號已移除"
   ],
+  "当前": ["Current","Actuel","現在","현재","目前"],
   "当前登录": [
     "Signed in to Codex",
     "Connecté à Codex",
@@ -2776,6 +2786,12 @@
     "이 계정은 이미 Codex에 로그인되어 있습니다. 이 Mac의 목록에서 가져오세요.",
     "此帳號已在本機 Codex 登入，請從本機列表匯入。"
   ],
+  "账号": ["Account","Compte","アカウント","계정","帳號"],
+  "5小时": ["5h","5 h","5時間","5시간","5小時"],
+  "1周": ["1w","1 sem.","1週間","1주","1週"],
+  "7天": ["7d","7 j","7日","7일","7天"],
+  "预览账号": ["Preview","Aperçu","プレビュー","미리보기","預覽帳號"],
+  "确认切换": ["Switch","Changer","切り替える","전환","確認切換"],
   "取消": [
     "Cancel",
     "Annuler",

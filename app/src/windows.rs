@@ -1,5 +1,5 @@
 use crate::core::Core;
-use crate::desktop::{AppHandle, View, WebviewWindow};
+use crate::desktop::{View, WebviewWindow};
 use crate::macos;
 
 const PANEL_WIDTH: f64 = 386.0;
@@ -91,41 +91,24 @@ pub fn ensure_panel_window(core: &mut Core) -> bool {
     true
 }
 
-pub fn ensure_settings_window(core: &mut Core) {
-    let page = core.settings.selected_page.clone();
-    if let Some(window) = core.app.get_webview_window("settings") {
-        if core.settings.loaded {
-            let _ = window.emit("meternest-settings-navigate", &page);
-        } else {
-            core.settings.pending_navigate = Some(page);
-        }
-        if window.is_visible().unwrap_or(false) {
-            let _ = window.unminimize();
-            let _ = window.set_focus();
-        }
+pub fn settings_windows(core: &Core) -> impl Iterator<Item = WebviewWindow> {
+    let panel = core.monitor.inline_settings.then(|| core.app.get_webview_window("panel")).flatten();
+    panel.into_iter()
+}
+
+pub fn open_settings(core: &mut Core, page: &'static str) {
+    if core.monitor.disposed || !ensure_panel_window(core) {
         return;
     }
-    let title = format!(
-        "MeterNest · {}",
-        crate::i18n::text(crate::i18n::resolve(&core.prefs()), "设置")
-    );
-    match core.app.create_window(
-        View::Settings,
-        title,
-        crate::i18n::initialization_script(core),
-        720.0,
-        700.0,
-    ) {
-        Ok(window) => {
-            core.settings.created = true;
-            core.settings.loaded = false;
-            core.settings.pending_navigate = Some(page);
-            // Normally the WebView reveals the window after rendering and sizing.
-            core.handle.post_after(4000, Box::new(move |_| {
-                let _ = window.reveal_settings();
-            }));
+    crate::monitor::hover::hide(core);
+    if !core.monitor.panel_visible {
+        crate::monitor::resize_panel(core);
+        core.monitor.pending_settings = Some(page);
+    }
+    if core.monitor.panel_loaded {
+        if let Some(panel) = core.app.get_webview_window("panel") {
+            let _ = panel.emit("open-inline-settings", page);
         }
-        Err(error) => crate::startup_failure_dialog(&error),
     }
 }
 
@@ -158,58 +141,14 @@ pub fn loaded(window: &WebviewWindow) {
     match window.label() {
         "panel" => state.post_job(Box::new(|core| {
             core.monitor.panel_loaded = true;
+            if let Some(page) = core.monitor.pending_settings {
+                if let Some(panel) = core.app.get_webview_window("panel") {
+                    let _ = panel.emit("open-inline-settings", page);
+                }
+            }
             crate::monitor::publish(core);
         })),
-        "settings" => state.post_job(Box::new(|core| {
-            core.settings.loaded = true;
-            let page = core
-                .settings
-                .pending_navigate
-                .take()
-                .unwrap_or_else(|| core.settings.selected_page.clone());
-            if let Some(window) = core.app.get_webview_window("settings") {
-                let _ = window.emit("meternest-settings-navigate", &page);
-            }
-        })),
         _ => {}
-    }
-}
-
-pub fn closed(app: &AppHandle, view: View) {
-    if view != View::Settings {
-        return;
-    }
-    if let Some(state) = app.core() {
-        state.post_job(Box::new(|core| {
-            crate::workbuddy::accounts::cancel(core);
-            if let Some(login) = &core.codex_login_cancel {
-                let _ = login.send(true);
-            }
-            core.settings.created = false;
-            core.settings.loaded = false;
-            core.settings.pending_navigate = None;
-            if !core.ready {
-                core.app.exit(0);
-            }
-        }));
-    }
-}
-
-pub fn focused(app: &AppHandle, view: View, focused: bool) {
-    let Some(state) = app.core() else {
-        return;
-    };
-    if view == View::Settings && focused {
-        state.post_job(Box::new(|core| {
-            if core.monitor.panel_visible
-                && core
-                    .app
-                    .get_webview_window("settings")
-                    .is_some_and(|window| window.is_focused().unwrap_or(false))
-            {
-                crate::monitor::hide_panel(core);
-            }
-        }));
     }
 }
 

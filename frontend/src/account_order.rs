@@ -3,13 +3,11 @@ use crate::i18n::tr;
 use serde_json::Value;
 
 pub fn sorted<'a>(list: &El, accounts: &'a [Value]) -> Vec<&'a Value> {
-    let order: Vec<String> = window()
-        .local_storage()
-        .ok()
-        .flatten()
-        .and_then(|storage| storage.get_item(&key(list)).ok().flatten())
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default();
+    sorted_by_id(&list.id(), accounts)
+}
+
+pub fn sorted_by_id<'a>(list_id: &str, accounts: &'a [Value]) -> Vec<&'a Value> {
+    let order = stored(list_id);
     let mut rows: Vec<_> = accounts.iter().collect();
     rows.sort_by_key(|row| {
         order
@@ -20,8 +18,18 @@ pub fn sorted<'a>(list: &El, accounts: &'a [Value]) -> Vec<&'a Value> {
     rows
 }
 
-fn key(list: &El) -> String {
-    format!("meternest-account-order:{}", list.id())
+fn stored(list_id: &str) -> Vec<String> {
+    window()
+        .local_storage()
+        .ok()
+        .flatten()
+        .and_then(|storage| storage.get_item(&format!("meternest-account-order:{list_id}")).ok().flatten())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn sync_codex(order: &[String]) {
+    send("meternest_codex_account_order", json!({"ids":order}));
 }
 
 fn save(list: &El) {
@@ -30,7 +38,10 @@ fn save(list: &El) {
         .map(|row| get_attr(row, "data-sort-account"))
         .collect();
     if let Ok(Some(storage)) = window().local_storage() {
-        let _ = storage.set_item(&key(list), &json!(order).to_string());
+        let _ = storage.set_item(&format!("meternest-account-order:{}", list.id()), &json!(order).to_string());
+    }
+    if list.id() == "saved-codex-accounts" {
+        sync_codex(&order);
     }
 }
 
@@ -94,6 +105,7 @@ fn finish(commit: bool) {
 }
 
 pub fn start() {
+    sync_codex(&stored("saved-codex-accounts"));
     on(&document(), "pointermove", |event| {
         let Some(pointer) = event.dyn_ref::<web_sys::PointerEvent>() else {
             return;

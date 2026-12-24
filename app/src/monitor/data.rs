@@ -483,3 +483,16 @@ pub fn feed_error(error: &AppError) -> String {
         _ => "网络连接失败，请检查代理".to_string(),
     }
 }
+
+#[cfg(test)]
+#[test]
+fn missing_usage_stays_unknown_for_pro() {
+    let account = json!({"type":"chatgpt","planType":"pro"});
+    let mut limits = json!({"rateLimits":{"credits":{"unlimited":true},
+        "primary":{"windowDurationMins":10080,"usedPercent":100}}});
+    let ordinary = normalize_account(&account, &limits);
+    assert!(ordinary["buckets"][0]["unlimitedWindowMins"].is_null());
+    assert_eq!(ordinary["buckets"][0]["primary"]["remainingPercent"], 0.0);
+    limits["rateLimits"]["secondary"] = json!({"windowDurationMins":300,"unlimited":true});
+    assert!(normalize_account(&account, &limits)["buckets"][0]["secondary"].is_null());
+}

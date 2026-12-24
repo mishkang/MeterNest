@@ -1,4 +1,5 @@
 pub mod power;
+pub mod lock_display;
 pub mod panel;
 pub mod notifications;
 
@@ -215,44 +216,6 @@ unsafe fn is_tray_click(event: *mut AnyObject, mtm: MainThreadMarker) -> bool {
     };
     let screen_y = primary_max_y(mtm) - screen_point.y;
     screen_point.x >= x && screen_point.x < x + width && screen_y >= y && screen_y < y + height
-}
-
-pub fn fit_settings(window: &WebviewWindow, content_height: f64) -> crate::desktop::Result<()> {
-    use objc2_app_kit::{NSScreen, NSWindow};
-
-    let restore_position = window.has_saved_settings_position()?;
-    window.with_native_view(move |owner, _| {
-        let Some(window) = (unsafe { owner.cast::<NSWindow>().as_ref() }) else {
-            return;
-        };
-        let screen = window
-            .screen()
-            .or_else(|| MainThreadMarker::new().and_then(NSScreen::mainScreen));
-        let Some(screen) = screen else { return };
-        let visible = screen.visibleFrame();
-        let frame = window.frame();
-        let content = window.contentRectForFrameRect(frame);
-        let decoration = (frame.size.height - content.size.height).max(0.0);
-        let height = (content_height + decoration).min(visible.size.height);
-        let (x, y) = if restore_position {
-            let x = frame.origin.x
-                .min(visible.origin.x + visible.size.width - frame.size.width)
-                .max(visible.origin.x);
-            let top = (frame.origin.y + frame.size.height)
-                .max(visible.origin.y + height)
-                .min(visible.origin.y + visible.size.height);
-            (x, top - height)
-        } else {
-            (
-                visible.origin.x + ((visible.size.width - frame.size.width) / 2.0).max(0.0),
-                visible.origin.y + (visible.size.height - height) / 2.0,
-            )
-        };
-        let resized = NSRect::new(NSPoint::new(x, y), NSSize::new(frame.size.width, height));
-        if resized != frame {
-            window.setFrame_display(resized, window.isVisible());
-        }
-    })
 }
 
 /// Global geometry in Electron coordinates (top-left origin, points).

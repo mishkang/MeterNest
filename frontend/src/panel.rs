@@ -137,15 +137,21 @@ fn update_time(at: &Value, loading: bool, error: &Value) -> String {
 }
 
 fn quota_row(quota: &Value, label: &str) -> El {
-    let percent = number(&quota["remainingPercent"]);
+    let heading = el("div", "quota-heading", "");
+    let title = el("span", "", label.replace("小时额度", " 小时额度").replace("周额度", " 周额度"));
+    let track = el("div", "track", "");
+    let Some(percent) = quota["remainingPercent"].as_f64() else {
+        let row = el("div", "quota", "");
+        append(&heading, &[title, el("strong", "", "--")]);
+        append(&row, &[heading, track]);
+        return row;
+    };
     let class_name = if percent <= 15.0 { "quota low" } else if quota["key"] == "fable" { "quota fable" } else { "quota" };
     let row = el("div", class_name, "");
-    let heading = el("div", "quota-heading", "");
     let value = el("strong", "", percent.to_string());
     let suffix = tr!("{0}% 剩余", "");
     append(&value, &[el("small", "", "%"), el("span", "", suffix.trim_matches(['%', ' ']))]);
-    append(&heading, &[el("span", "", label.replace("小时额度", " 小时额度").replace("周额度", " 周额度")), value]);
-    let track = el("div", "track", "");
+    append(&heading, &[title, value]);
     let fill = el("div", "fill", "");
     style(&fill, "width", &format!("{percent}%"));
     append(&track, &[fill]);
@@ -177,7 +183,22 @@ fn plan_label(plan: &str) -> String {
     }).collect::<Vec<_>>().join(" ")
 }
 
-fn account_picker<'a>(accounts: &'a [Value], work: bool) -> Option<&'a Value> {
+fn quota_cells(account: &Value) -> [(&'static str, String); 2] {
+    let buckets = seq(&account["buckets"]);
+    let bucket = buckets.iter().find(|b| b["id"] == "codex").or_else(|| buckets.first());
+    [(300.0, "hours"), (10080.0, "week")].map(|(minutes, class)| {
+        let missing = ("missing", "--".to_owned());
+        let Some(b) = bucket.filter(|_| account["status"] == "ready") else { return missing };
+        [&b["primary"], &b["secondary"]].into_iter()
+            .find(|w| w["windowDurationMins"].as_f64() == Some(minutes))
+            .and_then(|w| w["remainingPercent"].as_f64())
+            .filter(|v| (0.0..=100.0).contains(v))
+            .map(|v| (if v < 20.0 { "low" } else { class }, format!("{v:.0}%")))
+            .unwrap_or(missing)
+    })
+}
+
+fn account_picker<'a>(accounts: &'a [Value], work: bool, live: &Value) -> Option<&'a Value> {
     let picker = if work { "points-account-picker" } else { "quota-account-picker" };
     let menu = if work { "points-account-options" } else { "quota-account-options" };
     let select = id(menu);
@@ -185,15 +206,61 @@ fn account_picker<'a>(accounts: &'a [Value], work: bool) -> Option<&'a Value> {
     let selected = accounts.iter().find(|row| row["id"] == previous && !yes(&row["active"]));
     let selected_id = selected.map_or("", |row| str_val(&row["id"]));
     PREVIEW_ACCOUNT.replace(selected_id.into());
-    let options = std::iter::once((String::new(), tr!("当前登录")))
-        .chain(accounts.iter().filter(|row| !yes(&row["active"])).map(|row| {
-            (str_val(&row["id"]).to_owned(), str_val(&row[if work { "name" } else { "email" }]).to_owned())
-        })).collect::<Vec<_>>();
-    let signature = json!(options).to_string();
+    let list = if work { "saved-workbuddy-accounts" } else { "saved-codex-accounts" };
+    let rows = crate::account_order::sorted_by_id(list, accounts);
+    let mut options = Vec::new();
+    let mut cells = Vec::new();
+    let mut balances = Vec::new();
+    let local = str_val(&live["identity"]);
+    let current = tr!("当前");
+    // Only an unsaved local login lacks a position in the saved list.
+    if !rows.iter().any(|row| yes(&row["active"])) {
+        options.push((String::new(), if local.is_empty() { tr!("本机账号") } else { local.to_owned() }));
+        if work { balances.push(&live["balance"]); } else { cells.push(quota_cells(live)); }
+    }
+    for row in rows {
+        let active = yes(&row["active"]);
+        let key = if active { String::new() } else { str_val(&row["id"]).to_owned() };
+        let name = str_val(&row[if work { "name" } else { "email" }]);
+        options.push((key, if active && name.is_empty() { local.to_owned() } else { name.to_owned() }));
+        if work {
+            let cached = &row["preview"]["account"]["balance"];
+            balances.push(if active && live["balance"].is_number() { &live["balance"] } else { cached });
+        } else {
+            cells.push(quota_cells(if active { live } else { &row["preview"]["account"] }));
+        }
+    }
+    let signature = json!([options, cells, current, balances]).to_string();
     if get_attr(&select, "data-options") != signature {
         clear(&select);
-        for (key, label) in options {
-            let option = el("button", "", label);
+        if work {
+            let header = el("div", "points-columns", "");
+            append(&header, &[el("span", "", tr!("账号")), el("span", "", tr!("剩余积分"))]);
+            append(&select, &[header]);
+        } else {
+            let header = el("div", "quota-columns", "");
+            append(&header, &[el("span","",tr!("账号")),el("span","",tr!("5小时")),el("span","",tr!("1周"))]);
+            append(&select, &[header]);
+        }
+        for (index, (key, label)) in options.into_iter().enumerate() {
+            let option = el("button", "", "");
+            attr(&option, "title", &label);
+            let identity = el("span", "picker-identity", "");
+            append(&identity, &[el("span", "picker-name", &label)]);
+            if key.is_empty() {
+                append(&identity, &[el("span", "picker-current", &current)]);
+            }
+            append(&option, &[identity]);
+            if work {
+                let value = balances[index];
+                let amount = if value.is_number() { credits(value, true) } else { "--".into() };
+                let style = if value.as_f64() == Some(0.0) { "picker-balance low" } else { "picker-balance" };
+                append(&option, &[el("span", style, amount)]);
+            } else {
+                for (style, percent) in &cells[index] {
+                    append(&option, &[el("span", style, percent)]);
+                }
+            }
             attr(&option, "type", "button");
             attr(&option, "data-preview-account", &key);
             click(&option, move || {
@@ -221,8 +288,13 @@ fn account_picker<'a>(accounts: &'a [Value], work: bool) -> Option<&'a Value> {
 }
 
 fn render_usage_preview(state: &Value) {
-    let selected = account_picker(seq(&state["previewAccounts"]), false);
-    text("account-title", if selected.is_some() { tr!("Codex 账号") } else { tr!("本机账号") });
+    let failed = json!({"identity":state["account"]["identity"]});
+    let live = if str_val(&state["accountError"]).is_empty() { &state["account"] } else { &failed };
+    let selected = account_picker(seq(&state["previewAccounts"]), false, live);
+    hidden(&id("quota-switch"), selected.is_none());
+    hidden(&id("proxy-launch"), selected.is_some());
+    if selected.is_some() && !id("launch-confirm").hidden() { hidden(&id("launch-notice"), true); }
+    text("account-title", if selected.is_some() { tr!("预览账号") } else { tr!("本机账号") });
     if let Some(row) = selected {
         let preview = &row["preview"];
         if preview.is_null() {
@@ -264,7 +336,7 @@ fn render_usage(state: &Value) {
             &[el(
                 "p",
                 "empty",
-                if error.is_empty() { tr!("正在读取额度…") } else { String::new() },
+                if error.is_empty() { tr!("正在读取额度…") } else { error.clone() },
             )],
         );
     }
@@ -275,7 +347,14 @@ fn render_usage(state: &Value) {
                 &[el("p", "bucket-name", str_val(&bucket["name"]))],
             );
         }
-        for quota in [&bucket["primary"], &bucket["secondary"]]
+        let windows = [&bucket["primary"], &bucket["secondary"]];
+        if (bucket["id"] == "codex" || seq(&account["buckets"]).len() == 1)
+            && windows.iter().any(|w| w["windowDurationMins"].as_f64() == Some(10080.0))
+            && !windows.iter().any(|w| w["windowDurationMins"].as_f64() == Some(300.0))
+        {
+            append(&container, &[quota_row(&Value::Null, &duration(&json!(300)))]);
+        }
+        for quota in windows
             .into_iter()
             .filter(|q| q.is_object())
         {
@@ -815,11 +894,13 @@ impl Panel {
 
     fn render_workbuddy(&mut self, state: &Value) {
         let selected = if self.provider == "workbuddy" {
-            account_picker(seq(&state["workbuddyPreviews"]), true)
+            account_picker(seq(&state["workbuddyPreviews"]), true, &state["workbuddy"]["account"])
         } else {
             None
         };
-        text("workbuddy-title", if selected.is_some() { tr!("WorkBuddy 账号") } else { tr!("本机账号") });
+        hidden(&id("points-switch"), selected.is_none());
+        hidden(&id("points-launch"), self.provider != "workbuddy" || selected.is_some());
+        text("workbuddy-title", if selected.is_some() { tr!("预览账号") } else { tr!("本机账号") });
         let data = selected.map_or(&state["workbuddy"], |row| &row["preview"]);
         let account = &data["account"];
         let name = str_val(&account["identity"]);
@@ -1135,7 +1216,7 @@ impl Panel {
             state["accountLoading"].as_bool().unwrap_or(yes(&state["loading"]))
         };
         hidden(&id("proxy-launch"), work);
-        if work { hidden(&id("launch-notice"), true); }
+        if work { hidden(&id("launch-notice"), true); hidden(&id("quota-switch"), true); }
         disabled(&id("refresh"), loading);
         text("refresh-text", tr!(if loading { "读取中…" } else { "刷新" }));
         hidden(&id("codex-content"), work);
@@ -1178,6 +1259,7 @@ impl Panel {
     }
 
     fn reset_provider(&mut self) {
+        switch_notice(String::new(), 0);
         PREVIEW_ACCOUNT.replace(String::new());
         close_account_menus();
         self.record_id = None;
@@ -1334,10 +1416,190 @@ fn close_account_menus() {
     }
 }
 
+fn preview_target() -> Option<(String,String)> {
+    let key = PREVIEW_ACCOUNT.with_borrow(Clone::clone);
+    PANEL.with_borrow(|ui| {
+        if ui.provider != "codex" || key.is_empty() { return None; }
+        let row = seq(&ui.state["previewAccounts"]).iter()
+            .find(|r| r["id"] == key && !yes(&r["active"]))?;
+        Some((key, str_val(&row["email"]).to_owned()))
+    })
+}
+
+thread_local! {
+    static SWITCH_TIMER: RefCell<Option<i32>> = const { RefCell::new(None) };
+}
+
+fn switch_notice(message: String, duration_ms: i32) {
+    if let Some(timer) = SWITCH_TIMER.take() {
+        window().clear_timeout_with_handle(timer);
+    }
+    hidden(&id("switch-notice"), message.is_empty());
+    text("switch-notice", message);
+    if duration_ms > 0 {
+        let callback = Closure::once_into_js(|| {
+            SWITCH_TIMER.take();
+            hidden(&id("switch-notice"), true);
+        });
+        if let Ok(timer) = window().set_timeout_with_callback_and_timeout_and_arguments_0(
+            callback.unchecked_ref(), duration_ms,
+        ) {
+            SWITCH_TIMER.replace(Some(timer));
+        }
+    }
+}
+
+fn switch_dialog() -> web_sys::HtmlDialogElement {
+    id("quota-dialog").unchecked_into()
+}
+
+thread_local! {
+    static POINTS_PENDING: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+fn points_dialog() -> web_sys::HtmlDialogElement {
+    id("points-dialog").unchecked_into()
+}
+
+fn points_target() -> Option<Value> {
+    let key = PREVIEW_ACCOUNT.with_borrow(Clone::clone);
+    PANEL.with_borrow(|ui| {
+        if ui.provider != "workbuddy" || key.is_empty() { return None; }
+        seq(&ui.state["workbuddyPreviews"]).iter()
+            .find(|r| r["id"] == key && !yes(&r["active"])).cloned()
+    })
+}
+
+fn finish_points_switch(target: &str, message: String, success: bool) {
+    if !POINTS_PENDING.with_borrow(|pending| !pending.is_empty() && pending == target) { return; }
+    POINTS_PENDING.take();
+    disabled(&id("points-switch"), false);
+    disabled(&id("points-account-picker"), false);
+    if PANEL.with_borrow(|ui| ui.provider == "workbuddy") {
+        switch_notice(message, if success { 2000 } else { 5000 });
+    }
+}
+
+fn bind_points_switch() {
+    click(&id("points-switch"), || {
+        let Some(row) = points_target() else { return };
+        let name = str_val(&row["name"]);
+        let action = str_val(&row["switchAction"]);
+        let prompt = match action {
+            "switch" => tr!("将本机 WorkBuddy 切换到所选账号？"),
+            "resolve" => tr!("打开 WorkBuddy 后，点击左下角头像 → 切换账号，选择「{0}」。", name),
+            "relogin" => tr!("请在 WorkBuddy 中登录「{0}」。登录成功后，MeterNest 会自动更新登录备份。", name),
+            "import" => tr!("要切换到「{0}」，请先导入该账号的登录信息。点击「确定」打开 WorkBuddy，登录后回到 MeterNest，在「检测到的本机账号」中点击「导入」。", name),
+            _ => return,
+        };
+        attr(&id("points-dialog"), "data-target", str_val(&row["id"]));
+        attr(&id("points-dialog"), "data-action", action);
+        text("points-target", name);
+        text("points-prompt", prompt);
+        text("points-accept", if action == "switch" { tr!("确认切换") } else { tr!("确定") });
+        let _ = points_dialog().show_modal();
+    });
+    click(&id("points-cancel"), || points_dialog().close());
+    click(&id("points-accept"), || {
+        if !points_dialog().open() { return; }
+        points_dialog().close();
+        let target = get_attr(&id("points-dialog"), "data-target");
+        let action = get_attr(&id("points-dialog"), "data-action");
+        if points_target().is_none_or(|r| r["id"] != target || r["switchAction"] != action) {
+            switch_notice(tr!("客户端状态已变化，请重新确认切换。"), 5000);
+            return;
+        }
+        POINTS_PENDING.replace(target.clone());
+        disabled(&id("points-switch"), true);
+        disabled(&id("points-account-picker"), true);
+        if action == "switch" { switch_notice(tr!("正在切换账号…"), 0); }
+        spawn_local(async move {
+            match invoke("workbuddy_panel_switch", json!({"id":target,"action":action})).await {
+                Err(error) => {
+                    let msg = error.as_string().or_else(|| prop(&error,"message").as_string())
+                        .unwrap_or_else(|| tr!("操作未完成，请重试"));
+                    finish_points_switch(&target, i18n::message(&msg), false);
+                }
+                Ok(_) if action != "switch" => finish_points_switch(&target, String::new(), false),
+                Ok(_) => {}
+            }
+        });
+    });
+    listen("workbuddy-switch-result", |result| {
+        let error = str_val(&result["error"]);
+        let confirmed = yes(&result["confirmed"]) && error.is_empty();
+        let message = if !error.is_empty() { i18n::message(error) }
+            else if confirmed { tr!("账号已切换。") }
+            else { tr!("尚未确认客户端账号。请打开 WorkBuddy，若仍是原账号，请点击左下角头像切换账号。") };
+        finish_points_switch(str_val(&result["id"]), message, confirmed);
+    });
+}
+
+fn bind_account_switch() {
+    click(&id("quota-switch"), || {
+        let Some((target, email)) = preview_target() else { return };
+        switch_notice(String::new(), 0);
+        disabled(&id("quota-switch"), true);
+        spawn_local(async move {
+            let status = invoke("codex_switch_status", json!({})).await;
+            disabled(&id("quota-switch"), false);
+            if preview_target().is_none_or(|row| row.0 != target) { return; }
+            let Ok(status) = status else {
+                switch_notice(tr!("客户端状态已变化，请重新确认切换。"), 5000);
+                return;
+            };
+            attr(&id("quota-dialog"), "data-target", target);
+            attr(&id("quota-dialog"), "data-pid", status["pid"].to_string());
+            text("quota-target", email);
+            text("quota-prompt", if status["pid"].is_number() {
+                tr!("切换账号将退出并重新启动 Codex。请先保存任务，是否继续？")
+            } else { tr!("将本机 Codex 切换到所选账号？") });
+            let _ = switch_dialog().show_modal();
+        });
+    });
+    click(&id("quota-cancel"), || switch_dialog().close());
+    click(&id("quota-accept"), || {
+        if !switch_dialog().open() { return; }
+        switch_dialog().close();
+        let target = get_attr(&id("quota-dialog"), "data-target");
+        if preview_target().is_none_or(|row| row.0 != target) { return; }
+        let pid = get_attr(&id("quota-dialog"), "data-pid").parse::<i64>().ok();
+        disabled(&id("quota-switch"), true);
+        disabled(&id("quota-account-picker"), true);
+        switch_notice(tr!("正在切换账号…"), 0);
+        spawn_local(async move {
+            let result = invoke("meternest_codex_accounts", json!({"action":"switch","id":target,"pid":pid})).await;
+            disabled(&id("quota-switch"), false);
+            disabled(&id("quota-account-picker"), false);
+            let success = result.as_ref().is_ok_and(|state| !yes(&state["launchFailed"]));
+            let message = match result {
+                Ok(state) => {
+                    PANEL.with_borrow_mut(|ui| {
+                        if ui.provider == "codex" {
+                            PREVIEW_ACCOUNT.replace(String::new());
+                            ui.render(ui.state.clone());
+                        }
+                    });
+                    if yes(&state["launchFailed"]) { tr!("账号已切换，未能确认 Codex 启动，请检查客户端。") }
+                    else { tr!("账号已切换。") }
+                }
+                Err(error) => i18n::message(&error.as_string().or_else(|| prop(&error,"message").as_string())
+                    .unwrap_or_else(|| tr!("操作未完成，请重试"))),
+            };
+            if PANEL.with_borrow(|ui| ui.provider == "codex") { switch_notice(message, if success { 2000 } else { 5000 }); }
+        });
+    });
+}
+
 pub fn start() {
+    bind_account_switch();
+    bind_points_switch();
     for (button, menu) in PICKERS {
         click(&id(button), move || {
             let open = id(menu).hidden();
+            if open {
+                PANEL.with_borrow_mut(|ui| ui.render(ui.state.clone()));
+            }
             close_account_menus();
             flag(&id(button), "aria-expanded", open);
             hidden(&id(menu), !open);
@@ -1352,6 +1614,8 @@ pub fn start() {
     });
     on(&document(), "keydown", |event| {
         if key(&event) == "Escape" {
+            if points_dialog().open() { points_dialog().close(); event.prevent_default(); event.stop_immediate_propagation(); return; }
+            if switch_dialog().open() { switch_dialog().close(); event.prevent_default(); event.stop_immediate_propagation(); return; }
             if let Some((button, _)) = PICKERS.iter().find(|(_, menu)| !id(menu).hidden()) {
                 event.prevent_default();
                 event.stop_immediate_propagation();
@@ -1360,7 +1624,11 @@ pub fn start() {
             }
         }
     });
-    on(&window(), "blur", |_| close_account_menus());
+    on(&window(), "blur", |_| {
+        close_account_menus();
+        if points_dialog().open() { points_dialog().close(); }
+        if switch_dialog().open() { switch_dialog().close(); }
+    });
     listen("workbuddy-previews", |rows| {
         PANEL.with_borrow_mut(|ui| {
             if ui.state.is_object() {
@@ -1476,7 +1744,7 @@ pub fn start() {
         hidden(&id("launch-confirm"), pid.is_none());
         attr(&id("launch-confirm"), "data-pid", pid.unwrap_or_default().to_string());
         text("launch-msg", if pid.is_some() { "代理参数不匹配，保存工作后再重启 Codex。" } else { msg });
-        hidden(&id("launch-notice"), msg.is_empty() || msg == "代理已配置" || id("proxy-launch").has_attribute("hidden"));
+        hidden(&id("launch-notice"), msg.is_empty() || matches!(msg, "代理已配置" | "客户端已启动") || id("proxy-launch").has_attribute("hidden"));
     }
     fn proxy_launch(pid: Option<i64>) {
         hidden(&id("launch-notice"), true);
@@ -1491,6 +1759,20 @@ pub fn start() {
     }
     listen("panel-launch-result", launch_result);
     click(&id("proxy-launch"), || proxy_launch(None));
+    click(&id("points-launch"), || {
+        disabled(&id("points-launch"), true);
+        spawn_local(async {
+            let result = invoke("workbuddy_launch", json!({})).await;
+            disabled(&id("points-launch"), false);
+            if !PANEL.with_borrow(|ui| ui.provider == "workbuddy") { return; }
+            match result {
+                Ok(v) => switch_notice(i18n::message(str_val(&v["message"])), 2000),
+                Err(e) => switch_notice(i18n::message(&e.as_string()
+                    .or_else(|| prop(&e,"message").as_string())
+                    .unwrap_or_else(|| tr!("操作未完成，请重试"))), 5000),
+            }
+        });
+    });
     click(&id("launch-confirm"), || {
         if let Ok(pid) = get_attr(&id("launch-confirm"), "data-pid").parse() {
             proxy_launch(Some(pid));
@@ -1523,7 +1805,14 @@ pub fn start() {
         });
     });
     listen("codex-monitor-updated", |value| {
-        PANEL.with_borrow_mut(|ui| ui.render(value))
+        PANEL.with_borrow_mut(|ui| {
+            // A pushed quota update supersedes any older pending IPC snapshot.
+            if ui.state.is_null() {
+                ui.provider = fallback(str_val(&value["provider"]), "codex").into();
+            }
+            ui.revision += 1;
+            ui.render(value);
+        })
     });
     listen("codex-monitor-reset-expanded", |_| {
         PANEL.with_borrow_mut(|ui| {
@@ -1540,8 +1829,8 @@ pub fn start() {
             Ok(state) => PANEL.with_borrow_mut(|ui| {
                 if ui.revision == 0 {
                     ui.provider = fallback(str_val(&state["provider"]), "codex").into();
+                    ui.render(state);
                 }
-                ui.render(state);
             }),
             Err(_) => text("usage", tr!("面板暂不可用，请关闭后重试。")),
         }

@@ -8,6 +8,17 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
 const FIVE_HOURS_MS: i64 = 5 * 60 * 60 * 1000;
+const RESET_DELAY: i64 = 5_000;
+const VERIFY_DELAY_MS: i64 = 8_000;
+
+// Keep the server timestamp in the deduplication key. Only execution moves.
+fn reset_deadline(history: &Value) -> Option<i64> {
+    ["resetDue", "windowEnd"].into_iter()
+        .filter_map(|k| history[k].as_i64().filter(|end| *end > 0))
+        .find(|end| !history["keys"].as_array().is_some_and(|keys| keys.contains(&json!(format!("reset:{end}")))))
+        .map(|end| end.saturating_add(RESET_DELAY))
+}
+
 const CODEX_SCAN_GAP_MS: i64 = 60_000;
 const DAY: i64 = 86400000;
 
@@ -56,7 +67,9 @@ pub fn weekly_window_of(account: &Value) -> Option<Value> {
             if window.get("windowDurationMins").and_then(Value::as_f64) == Some(10080.0) {
                 if let Some(resets_at) = window.get("resetsAt").and_then(Value::as_f64) {
                     if resets_at.is_finite() && resets_at > 0.0 {
-                        return Some(json!({ "end": (resets_at * 1000.0) as i64 }));
+                        let used = window["usedPercent"].as_f64()
+                            .or_else(|| window["remainingPercent"].as_f64().map(|remaining| 100.0 - remaining));
+                        return Some(json!({ "end": (resets_at * 1000.0) as i64, "used": used }));
                     }
                 }
             }
@@ -143,6 +156,7 @@ fn is_idle_window(window: Option<&Value>, time: i64) -> bool {
 
 pub struct Scheduler {
     background: accounts::Background,
+    pending_notices: HashMap<String, (i64, bool)>,
     pub disposed: bool,
     pub started: bool,
     pub startup_due: i64,
@@ -182,6 +196,7 @@ impl Scheduler {
         let epochs = HashMap::from([("codex".to_string(), 0), ("workbuddy".to_string(), 0)]);
         Scheduler {
             background: accounts::Background::default(),
+            pending_notices: HashMap::new(),
             disposed: false,
             started: false,
             startup_due: 0,
@@ -311,6 +326,7 @@ pub fn snapshot(core: &Core) -> Value {
                 let completed = history["warmupCompletedAt"].as_i64().filter(|time| *time > 0);
                 entry["previousWarmupCompletedAt"] = history["previousWarmupCompletedAt"].clone();
                 entry["warmupCompletedAt"] = json!(completed);
+                entry["pendingWindow"] = history["pendingWindow"].clone();
                 entry["nextQuotaRecoveryAt"] = history["nextQuotaRecoveryAt"].clone();
             }
             let support = &core.scheduler.codex_window_support;
@@ -323,6 +339,7 @@ pub fn snapshot(core: &Core) -> Value {
     Value::Object(result)
 }
 
+#[cfg(test)]
 fn next_quota_recovery_at(account: &Value, now: i64) -> Option<i64> {
     let five_hour = window_of(account).and_then(|window| window["end"].as_i64());
     let weekly = weekly_window_of(account).and_then(|window| window["end"].as_i64());
@@ -341,8 +358,8 @@ fn publish(core: &mut Core) {
     crate::automations::system_wake::sync(core);
     let mut payload = state.clone();
     payload["wake"] = crate::automations::system_wake::snapshot(core);
-    if core.settings.created {
-        if let Some(window) = core.app.get_webview_window("settings") {
+    if core.monitor.inline_settings {
+        for window in crate::windows::settings_windows(core) {
             let _ = window.emit("meternest-automation-updated", &payload);
             accounts::publish_accounts(core, &window);
         }
@@ -400,6 +417,10 @@ fn record(core: &Core, provider: &str, key: &str) -> Value {
         "weeklyResetDue": number(&raw, "weeklyResetDue"),
         "retryAt": number(&raw, "retryAt"),
         "attempts": raw.get("attempts").and_then(Value::as_i64).filter(|v| *v >= 0).unwrap_or(0),
+        "pendingWindow": raw["pendingWindow"],
+        "warmupLog": raw["warmupLog"],
+        "skipReason": raw["skipReason"],
+        "skippedAt": raw["skippedAt"],
         "warmupAt": warmup_at,
         "previousWarmupCompletedAt": number(&raw, "previousWarmupCompletedAt"),
         "warmupCompletedAt": completed,
@@ -534,7 +555,7 @@ fn due_codex_keys_for(config: &Value, supported: bool, r: &Value, time: i64) -> 
     let mut keys: Vec<String> = Vec::new();
     if supported && config["onReset"].as_bool().unwrap_or(false) {
         if let Some(idle_due) = r.get("idleDue").and_then(Value::as_str) {
-            if !idle_due.is_empty() {
+            if !idle_due.is_empty() && reset_deadline(r).is_none_or(|at| at <= time) {
                 keys.push(idle_due.to_string());
             }
         }
@@ -548,7 +569,7 @@ fn due_codex_keys_for(config: &Value, supported: bool, r: &Value, time: i64) -> 
             let window = r.get("weeklyWindowEnd").and_then(Value::as_i64).unwrap_or(0);
             if reset > 0 { reset } else { window }
         };
-        if end > 0 && end <= time {
+        if end > 0 && end.saturating_add(RESET_DELAY) <= time {
             keys.push(format!("reset:{}", end));
         }
         if weekly_end > 0 && weekly_end <= time {
@@ -627,7 +648,7 @@ fn codex_reset_due(history: &Value, window: &Value, now: i64) -> i64 {
         return window_end;
     }
     let used = window["used"].as_f64().unwrap_or(0.0);
-    if used > 0.0 || !window["sample"].is_null() && !is_idle_window(Some(window), now) {
+    if used > 0.0 || !window["sample"].is_null() && !provisional(window, now) {
         return 0;
     }
     let prior_end = history["windowEnd"].as_i64().unwrap_or(0);
@@ -636,6 +657,40 @@ fn codex_reset_due(history: &Value, window: &Value, now: i64) -> i64 {
         return prior_end;
     }
     history["resetDue"].as_i64().unwrap_or(0)
+}
+
+// With zero usage the service can return "sample time + 5h" on every
+// read. A later sample with a stable deadline also confirms tiny usages.
+fn provisional(window: &Value, time: i64) -> bool {
+    let start = window["sample"]["startedAt"].as_i64().unwrap_or(time);
+    window["used"].as_f64() == Some(0.0)
+        && window["end"].as_i64().is_some_and(|end| end > start + FIVE_HOURS_MS - RESET_DELAY)
+}
+
+fn log_warmup(history: &mut Value, model: &str, at: i64, before: Option<&Value>, after: Option<&Value>) {
+    let mut log = history["warmupLog"].as_array().cloned().unwrap_or_default();
+    let confirmed = after.is_some_and(|w| !provisional(w, at) && w["end"].as_i64().unwrap_or(0) > at);
+    log.push(json!({"model":model,"completedAt":at,"before":before,"after":after,"confirmed":confirmed}));
+    if log.len() > 16 { log.drain(..log.len()-16); }
+    history["warmupLog"] = Value::Array(log);
+}
+
+pub(crate) fn sync_quota(core: &mut Core, key: &str, account: &Value, at: i64) -> bool {
+    let mut history = record(core, "codex", key);
+    let old = history.clone();
+    apply_observed_windows(&mut history, window_of(account).as_ref(), weekly_window_of(account).as_ref(), at, false);
+    let pending = history["pendingWindow"] == true;
+    if history != old && save(core, "codex", key, history.clone()).is_ok() {
+        if old["outcome"] == "sent" && history["outcome"] == "confirmed" && accounts::native_id(core) == Some(key) {
+            core.scheduler.state["codex"]["outcome"] = json!("confirmed");
+            core.scheduler.state["codex"]["message"] = json!("预热成功");
+        }
+        publish(core);
+    }
+    if let Some(&(completed, _)) = core.scheduler.pending_notices.get(key) {
+        finish_notice(core, key, completed, &history, false);
+    }
+    pending
 }
 
 fn apply_observed_windows(
@@ -649,8 +704,22 @@ fn apply_observed_windows(
     if window.is_none() && weekly.is_none() {
         return;
     }
+    let pending = window.is_some_and(|w| provisional(w, time));
+    if let Some(w) = window {
+        r["pendingWindow"] = json!(pending);
+        if let Some(last) = r["warmupLog"].as_array_mut().and_then(|log| log.last_mut()) {
+            let completed = last["completedAt"].as_i64().unwrap_or(0);
+            let start = w["end"].as_i64().unwrap_or(0) - FIVE_HOURS_MS;
+            if last["confirmed"] == false && !pending && time >= completed
+                && start <= completed + RESET_DELAY && completed < start + FIVE_HOURS_MS {
+                last["confirmed"] = json!(true);
+                last["verification"] = w.clone();
+                if r["outcome"] == "sent" { r["outcome"] = json!("confirmed"); }
+            }
+        }
+    }
     let next_recovery = nearest_recovery_at(
-        window.and_then(|window| window["end"].as_i64()),
+        window.filter(|_| !pending).and_then(|window| window["end"].as_i64()),
         weekly.and_then(|window| window["end"].as_i64()),
         time,
     );
@@ -658,7 +727,7 @@ fn apply_observed_windows(
         if track_conversation {
             observe_conversation_window(r, window, time, next_recovery);
         }
-        let window_end = window.get("end").and_then(Value::as_i64).unwrap_or(0);
+        let window_end = if pending { 0 } else { window["end"].as_i64().unwrap_or(0) };
         let due = codex_reset_due(r, window, time);
         r["windowEnd"] = json!(window_end);
         r["resetDue"] = json!(due);
@@ -769,6 +838,44 @@ fn notify_action(core: &Core, provider: &str, manual: bool, message: String) {
             crate::i18n::text(language, &message).to_string(),
         );
     }
+}
+
+const PENDING_NOTICE: &str = "预热请求已完成，窗口待确认";
+
+fn notice_result(history: &Value, completed: i64, timeout: bool) -> Option<&'static str> {
+    let latest = history["warmupLog"].as_array()?.last()?;
+    if latest["completedAt"] != completed { return None; }
+    if latest["confirmed"] == true { return Some("预热成功"); }
+    timeout.then_some(PENDING_NOTICE)
+}
+
+fn finish_notice(core: &mut Core, id: &str, completed: i64, history: &Value, timeout: bool) {
+    let Some(&(at, manual)) = core.scheduler.pending_notices.get(id) else { return };
+    if at != completed { return; }
+    let message = notice_result(history, completed, timeout);
+    if timeout || message.is_some() {
+        core.scheduler.pending_notices.remove(id);
+    }
+    if let Some(message) = message {
+        if !core.scheduler.disposed && scheduler_enabled(core, "codex") {
+            notify_codex_account(core, id, manual, message.into());
+        }
+    }
+}
+
+// A saved account may wait behind other accounts before its verification read.
+fn notify_warmup(core: &mut Core, id: &str, manual: bool, completed: i64, message: String) {
+    if message != PENDING_NOTICE {
+        notify_codex_account(core, id, manual, message);
+        return;
+    }
+    if !core.packaged || accounts::preferences(core, id)["notify"] != true { return; }
+    let id = id.to_owned();
+    core.scheduler.pending_notices.insert(id.clone(), (completed, manual));
+    core.handle.post_after(90_000, Box::new(move |core: &mut Core| {
+        let history = record(core, "codex", &id);
+        finish_notice(core, &id, completed, &history, true);
+    }));
 }
 
 fn notify_codex_account(core: &Core, id: &str, manual: bool, message: String) {
@@ -896,6 +1003,10 @@ fn reserve_codex_keys(record: &mut Value, keys: &[String]) {
 }
 
 fn finish_cached_warmup(core: &mut Core, key: &str, keys: &[String], manual: bool, mut record: Value) {
+    if manual {
+        record["skipReason"] = json!("当前窗口已完成预热");
+        record["skippedAt"] = json!(now_ms());
+    }
     reserve_codex_keys(&mut record, keys);
     if let Err(error) = save(core, "codex", key, record.clone()) {
         eprintln!("Failed to save cached Codex warmup: {error:?}");
@@ -929,7 +1040,8 @@ fn quota_trigger_time(keys: &[String], now: i64) -> Option<i64> {
     keys.iter().filter_map(|key| {
         let (kind, value) = key.split_once(':')?;
         match kind {
-            "reset" | "weekly" => value.parse().ok(),
+            "reset" => value.parse::<i64>().ok()?.checked_add(RESET_DELAY),
+            "weekly" => value.parse().ok(),
             "time" => {
                 let (_, clock) = value.split_once(' ')?;
                 let slot = local_slot(now, clock)?;
@@ -998,13 +1110,19 @@ fn codex_warmup_decision(quota: &Value, window: Option<&Value>, keys: &[String],
 
 fn manual_codex_keys(history: &Value, window: Option<&Value>, weekly: Option<&Value>, now: i64) -> Vec<String> {
     let mut keys = Vec::new();
+    if [window, weekly].into_iter().flatten().any(|w| {
+        w["end"].as_i64().is_some_and(|end| end > now)
+            && w["used"].as_f64().is_some_and(|used| used >= 100.0)
+    }) {
+        return keys;
+    }
     if let Some(window) = window {
         let reset = codex_reset_due(history, window, now);
-        if reset > 0 && reset <= now {
+        if reset > 0 && reset.saturating_add(RESET_DELAY) <= now {
             keys.push(format!("reset:{reset}"));
         } else {
             let warmup_at = history["warmupAt"].as_i64().unwrap_or(0);
-            if is_idle_window(Some(window), now) && (warmup_at == 0 || now - warmup_at >= FIVE_HOURS_MS) {
+            if reset == 0 && is_idle_window(Some(window), now) && (warmup_at == 0 || now - warmup_at >= FIVE_HOURS_MS + RESET_DELAY) {
                 keys.push(if warmup_at == 0 { "idle:initial".to_string() } else { format!("idle:{warmup_at}") });
             }
         }
@@ -1020,15 +1138,35 @@ fn manual_codex_keys(history: &Value, window: Option<&Value>, weekly: Option<&Va
     if let Some(processed) = history["keys"].as_array() {
         keys.retain(|key| !processed.iter().any(|item| item.as_str() == Some(key)));
     }
+    // Only a user click with a fresh provisional sample may bypass the
+    // five-hour deduplication interval. Never consume an automatic trigger.
+    if keys.is_empty() && history["pendingWindow"] == true
+        && window.is_some_and(|w| provisional(w, now) && codex_reset_due(history, w, now) == 0)
+    {
+        let verifying = history["warmupLog"].as_array().and_then(|log| log.last())
+            .is_some_and(|last| last["confirmed"] == false
+                && last["completedAt"].as_i64().is_some_and(|at| now < at.saturating_add(VERIFY_DELAY_MS)));
+        if !verifying {
+            keys.push(format!("manual-retry:{now}"));
+        }
+    }
     keys
 }
 
 const CODEX_WARMUP_SKIPPED: &str = "当前额度窗口未达到预热条件，已跳过预热。";
 
 fn finish_skipped_manual_warmup(core: &mut Core, now: i64) {
+    let mut reason = CODEX_WARMUP_SKIPPED;
+    if let Some(id) = accounts::native_id(core).map(str::to_owned) {
+        let mut history = record(core, "codex", &id);
+        if history["pendingWindow"] == true { reason = "窗口待确认，已跳过重复预热"; }
+        history["skipReason"] = json!(reason);
+        history["skippedAt"] = json!(now);
+        let _ = save(core, "codex", &id, history);
+    }
     finish_state(core, "codex", &json!({ "outcome": "skipped", "trigger": "manual" }), now);
-    core.scheduler.state["codex"]["message"] = json!(CODEX_WARMUP_SKIPPED);
-    notify_action(core, "codex", true, CODEX_WARMUP_SKIPPED.to_owned());
+    core.scheduler.state["codex"]["message"] = json!(reason);
+    notify_action(core, "codex", true, reason.to_owned());
 }
 
 enum CachedManualWarmup {
@@ -1044,6 +1182,7 @@ fn cached_manual_warmup(quota: &Value, history: Value, now: i64, max_age_ms: i64
     }
     let window = window_of(quota);
     let weekly = weekly_window_of(quota);
+    if history["pendingWindow"] == true { return None; }
     if (window.is_none() && weekly.is_none())
         || window.iter().chain(weekly.iter()).any(|window| window["end"].as_i64().unwrap_or(0) <= now)
     {
@@ -1066,7 +1205,7 @@ fn completed_warmup_history(
     let end = window["end"].as_i64()?;
     let weekly_end = weekly.and_then(|window| window["end"].as_i64());
     observe_conversation_window(&mut history, window, now, nearest_recovery_at(Some(end), weekly_end, now));
-    if !warmup_completed_in_window(&history, end, now) {
+    if provisional(window, now) || !warmup_completed_in_window(&history, end, now) {
         return None;
     }
     history["windowEnd"] = json!(end);
@@ -1164,6 +1303,8 @@ fn codex_after_quota(core: &mut Core, epoch: u64, key: String, keys: Vec<String>
             match result {
                 Ok(outcome) => {
                     let mut result = json!({ "outcome": "sent", "accountKey": outcome.account_key });
+                    result["requestedModel"] = json!(outcome.model);
+                    result["beforeWindow"] = json!(window);
                     result["warmupAt"] = json!(now_ms());
                     if result.get("accountKey").and_then(Value::as_str) != Some(key.as_str()) {
                         quota_error_record(core, "codex", epoch, &key, &keys, action_error("SESSION_CHANGED"));
@@ -1177,7 +1318,7 @@ fn codex_after_quota(core: &mut Core, epoch: u64, key: String, keys: Vec<String>
                     }
                     // A completed response is not proof the quota window started.
                     let key_after = key.clone();
-                    crate::monitor::codex_quota::check(core, key.clone(), now_ms(), move |core, read| {
+                    crate::monitor::codex_quota::after_warmup(core, key.clone(), move |core, read| {
                         match read {
                             Ok(after) if valid(core, "codex", epoch, manual) => {
                                 let mut confirmed = false;
@@ -1187,15 +1328,16 @@ fn codex_after_quota(core: &mut Core, epoch: u64, key: String, keys: Vec<String>
                                         Some(window) => {
                                             let end = window.get("end").and_then(Value::as_i64).unwrap_or(0);
                                             let used = window.get("used").and_then(Value::as_f64).unwrap_or(0.0);
-                                            confirmed = end > now_ms() && used > 0.0;
-                                            if end > now_ms() { end } else { 0 }
+                                            confirmed = end > now_ms() && (used > 0.0 || !provisional(window, now_ms()));
+                                            if confirmed { end } else { 0 }
                                         }
                                         None => 0,
                                     }
                                 };
                                 observe(core, &key_after, &after);
                                 result["recoveryAt"] = json!(recovery);
-                                result["nextQuotaRecoveryAt"] = json!(next_quota_recovery_at(&after, now_ms()));
+                                result["afterWindow"] = json!(window_of(&after));
+                                result["nextQuotaRecoveryAt"] = record(core, "codex", &key_after)["nextQuotaRecoveryAt"].clone();
                                 result["outcome"] = json!(if confirmed { "confirmed" } else { "sent" });
                                 codex_complete(core, epoch, key_after, keys, manual, result);
                             }
@@ -1215,6 +1357,15 @@ fn codex_after_quota(core: &mut Core, epoch: u64, key: String, keys: Vec<String>
 
 fn codex_complete(core: &mut Core, epoch: u64, key: String, keys: Vec<String>, manual: bool, mut result: Value) {
     let mut r = record(core, "codex", &key);
+    if let Some(fields) = result.as_object_mut() {
+        if let Some(model) = fields.remove("requestedModel") {
+            let before = fields.remove("beforeWindow").filter(Value::is_object);
+            let after = fields.remove("afterWindow").filter(Value::is_object);
+            let at = fields["warmupAt"].as_i64().unwrap_or(0);
+            log_warmup(&mut r, model.as_str().unwrap_or(""), at, before.as_ref(), after.as_ref());
+            r["pendingWindow"] = json!(fields["outcome"] == "sent" && (before.is_some() || after.is_some()));
+        }
+    }
     let next_recovery = result.as_object_mut().and_then(|fields| fields.remove("nextQuotaRecoveryAt")).and_then(|value| value.as_i64());
     if let Some(completed) = result["lastSuccessfulWarmupAt"].as_i64() {
         rotate_warmup_times(&mut r, completed, next_recovery);
@@ -1233,6 +1384,8 @@ fn codex_complete(core: &mut Core, epoch: u64, key: String, keys: Vec<String>, m
     }
     r.as_object_mut().map(|object| object.remove("accountKey"));
     if result.get("outcome").and_then(Value::as_str) == Some("skipped") {
+        r["skipReason"] = json!("当前窗口已开始，已跳过预热");
+        r["skippedAt"] = json!(now_ms());
         if let Some(list) = r.get_mut("keys").and_then(Value::as_array_mut) {
             list.retain(|item| {
                 let text = item.as_str().unwrap_or("");
@@ -1245,15 +1398,19 @@ fn codex_complete(core: &mut Core, epoch: u64, key: String, keys: Vec<String>, m
         quota_error_record(core, "codex", epoch, &key, &keys, error);
         return;
     }
+    if r["outcome"] == "sent" && r["pendingWindow"] == true {
+        accounts::verify_later(core, key.clone(), r["warmupAt"].as_i64().unwrap_or(0));
+    }
     if valid(core, "codex", epoch, manual) {
         let message = match r["outcome"].as_str() {
             Some("confirmed") => "预热成功",
+            Some("sent") if r["pendingWindow"] == true => "预热请求已完成，窗口待确认",
             Some("sent") => "预热请求已完成",
             Some("skipped") => "当前窗口已开始，已跳过预热",
             _ => "预热处理完成",
         };
         if manual || r["outcome"] != "skipped" {
-            notify_action(core, "codex", manual, message.to_string());
+            notify_warmup(core, &key, manual, r["warmupAt"].as_i64().unwrap_or(0), message.to_string());
         }
         finish_state(core, "codex", &r, last_at);
     }
@@ -1471,7 +1628,7 @@ fn codex_startup_scan(core: &mut Core, epoch: u64, key: String, quota: Value, ma
     let prior_warmup_at = r.get("warmupAt").and_then(Value::as_i64).unwrap_or(0);
     let reset_due = r.get("resetDue").and_then(Value::as_i64).unwrap_or(0);
     let idle_due = r.get("idleDue").and_then(Value::as_str).unwrap_or("").to_string();
-    if is_idle_window(window.as_ref(), now_ms()) && reset_due == 0 && idle_due.is_empty() && (prior_warmup_at == 0 || now_ms() - prior_warmup_at >= 5 * 3600000) {
+    if is_idle_window(window.as_ref(), now_ms()) && reset_due == 0 && idle_due.is_empty() && (prior_warmup_at == 0 || now_ms() - prior_warmup_at >= FIVE_HOURS_MS + RESET_DELAY) {
         let mut updated = r.clone();
         if updated.get("outcome").and_then(Value::as_str) == Some("skipped") {
             if let Some(list) = updated.get_mut("keys").and_then(Value::as_array_mut) {
@@ -1744,7 +1901,7 @@ fn next_codex_due(core: &Core) -> Option<i64> {
     if let Some(key) = core.scheduler.known_keys.get("codex").and_then(|k| k.clone()) {
         let r = record_const(core, "codex", &key);
         if codex_window_supported(core) && config["codex"]["onReset"].as_bool().unwrap_or(false) {
-            for end in [r.get("windowEnd").and_then(Value::as_i64).unwrap_or(0), r.get("weeklyWindowEnd").and_then(Value::as_i64).unwrap_or(0)] {
+            for end in [reset_deadline(&r).unwrap_or(0), r.get("weeklyWindowEnd").and_then(Value::as_i64).unwrap_or(0)] {
                 if end > time {
                     candidates.push(end);
                 }
@@ -2135,6 +2292,90 @@ mod tests {
     }
 
     #[test]
+    fn reset_grace_survives_refresh_and_keeps_original_key() {
+        let end = 100_000_000;
+        let cfg = json!({"onReset":true});
+        let mut r = json!({"windowEnd":end, "weeklyWindowEnd":end});
+        let w = json!({"end":end+FIVE_HOURS_MS+1000,"used":0,"sample":{"startedAt":end+1000}});
+        apply_observed_windows(&mut r, Some(&w), None, end+1000, false);
+        assert_eq!(reset_deadline(&r), Some(end+5000));
+        assert_eq!(due_codex_keys_for(&cfg,true,&r,end+4999), vec![format!("weekly:{end}")]);
+        let keys = due_codex_keys_for(&cfg,true,&r,end+5000);
+        assert_eq!(keys, vec![format!("reset:{end}"),format!("weekly:{end}")]);
+        assert_eq!(quota_trigger_time(&keys,end+5000), Some(end+5000));
+        reserve_codex_keys(&mut r,&keys);
+        assert!(due_codex_keys_for(&cfg,true,&r,end+6000).is_empty());
+    }
+
+    #[test]
+    fn moving_reset_is_not_confirmation_but_stable_zero_usage_is() {
+        let at = 100_000_000;
+        let mut r = json!({"outcome":"sent","warmupAt":at});
+        let observed = |time| json!({"end":time+FIVE_HOURS_MS,"used":0});
+        log_warmup(&mut r,"test-model",at,None,Some(&observed(at)));
+        for t in [at,at+8000,at+60000] {
+            apply_observed_windows(&mut r,Some(&observed(t)),None,t,false);
+            assert!(r["nextQuotaRecoveryAt"].is_null());
+            assert_eq!(r["pendingWindow"],true);
+            assert_eq!(r["warmupLog"][0]["confirmed"],false);
+            let manual = manual_codex_keys(&r,Some(&observed(t)),None,t);
+            assert_eq!(manual.is_empty(), t < at + VERIFY_DELAY_MS);
+            assert!(due_codex_keys_for(&json!({"onReset":true}),true,&r,t).is_empty());
+        }
+        apply_observed_windows(&mut r,Some(&observed(at)),None,at+61000,false);
+        assert_eq!(r["nextQuotaRecoveryAt"],at+FIVE_HOURS_MS);
+        assert_eq!(r["warmupLog"][0]["confirmed"],true);
+        assert_eq!(r["outcome"],"confirmed");
+    }
+
+    #[test]
+    fn pending_manual_retry_requires_fresh_unused_window_and_available_weekly_quota() {
+        let now = 100_000_000;
+        let history = json!({"pendingWindow":true,"warmupAt":now-1_516_000,"keys":["idle:initial"]});
+        let mut quota = json!({"status":"ready","quotaSample":{"startedAt":now},
+            "buckets":[{"id":"codex",
+                "primary":{"windowDurationMins":300,"resetsAt":(now+FIVE_HOURS_MS)/1000,"usedPercent":0},
+                "secondary":{"windowDurationMins":10080,"resetsAt":200000,"remainingPercent":69}}]});
+        let plan = |q: &Value| manual_codex_keys(&history,window_of(q).as_ref(),weekly_window_of(q).as_ref(),now);
+        let keys = plan(&quota);
+        assert_eq!(keys,vec![format!("manual-retry:{now}")]);
+        assert_eq!(codex_warmup_decision(&quota,window_of(&quota).as_ref(),&keys,true,now).unwrap(),CodexWarmupDecision::Send);
+        assert!(due_codex_keys_for(&json!({"onReset":true}),true,&history,now).is_empty());
+        quota["buckets"][0]["primary"]["usedPercent"] = json!(1);
+        assert!(plan(&quota).is_empty());
+        quota["buckets"][0]["primary"]["usedPercent"] = json!(0);
+        quota["buckets"][0]["secondary"]["remainingPercent"] = json!(0);
+        assert!(plan(&quota).is_empty());
+    }
+
+    #[test]
+    fn warmup_notice_waits_for_matching_confirmation_or_timeout() {
+        let mut history = json!({"warmupLog":[{"completedAt":100,"confirmed":false}]});
+        assert_eq!(notice_result(&history,100,false),None);
+        assert_eq!(notice_result(&history,100,true),Some(PENDING_NOTICE));
+        history["warmupLog"][0]["confirmed"] = json!(true);
+        assert_eq!(notice_result(&history,100,false),Some("预热成功"));
+        assert_eq!(notice_result(&history,99,true),None);
+    }
+
+    #[test]
+    fn verification_history_is_bounded_and_preserves_quota_fields() {
+        let mut r = json!({});
+        for at in 1..=20 {
+            let before = json!({"used": 0, "end":at});
+            let after = json!({"used": 1, "end":at+FIVE_HOURS_MS});
+            log_warmup(&mut r,"chosen-model",at,Some(&before),Some(&after));
+        }
+        let log = r["warmupLog"].as_array().unwrap();
+        assert_eq!(log.len(),16);
+        assert_eq!(log[0]["completedAt"],5);
+        assert_eq!(log[15]["model"],"chosen-model");
+        assert_eq!(log[15]["before"]["used"],0);
+        assert_eq!(log[15]["after"]["used"],1);
+        assert_eq!(log[15]["confirmed"],true);
+    }
+
+    #[test]
     fn reset_card_updates_recovery_without_rotating_warmup_times() {
         let now = 20 * DAY;
         let mut history = json!({
@@ -2156,7 +2397,8 @@ mod tests {
 
         let five_hour = json!({ "end": now + FIVE_HOURS_MS, "used": 0 });
         apply_observed_windows(&mut history, Some(&five_hour), Some(&weekly), now, true);
-        assert_eq!(history["nextQuotaRecoveryAt"], now + FIVE_HOURS_MS);
+        assert_eq!(history["nextQuotaRecoveryAt"], new_end);
+        assert_eq!(history["pendingWindow"], true);
         assert_eq!(history["warmupCompletedAt"], now - 5 * DAY);
     }
 
@@ -2209,7 +2451,7 @@ mod tests {
         assert_eq!(plan(&both, json!({})), (NoEligibleWindow, vec![]));
         assert_eq!(plan(&both, json!({ "weeklyWindowEnd": previous_weekly_end })), (Send, vec![format!("weekly:{previous_weekly_end}")]));
         both["buckets"][0]["secondary"]["resetsAt"] = json!(now / 1000);
-        assert_eq!(plan(&both, json!({})), (Send, vec![format!("reset:{now}")]));
+        assert_eq!(plan(&both, json!({})), (NoEligibleWindow, vec![]));
         let daily = ["time:08:00".into()];
         assert_eq!(
             codex_warmup_decision(&json!({ "status": "unavailable" }), None, &daily, true, now).unwrap_err().code,

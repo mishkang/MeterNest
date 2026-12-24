@@ -30,7 +30,62 @@ check('footer', footer.offsetHeight, 34);
 check('bottom gap', height - rect(footer).bottom, 0);
 check('usage overflow', usage.scrollHeight - usage.clientHeight, 0);
 check('usage fields', usage.querySelectorAll(codex ? '.quota-time' : '.credit-category').length, codex ? 2 : 3);
-if (!codex) return true;
+const gear = q('#open-settings');
+check('gear width', gear.offsetWidth, 28);
+check('gear follows refresh', rect(gear).left > rect(q('#refresh')).right, true);
+check('panel width', document.body.offsetWidth, 386);
+const wait = async predicate => {
+    for (let i = 0; i < 80; i++) {
+        if (predicate()) return;
+        await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    throw Error('Settings timeout: ' + predicate);
+};
+const refreshStyle = getComputedStyle(q('#refresh'));
+function checkToolbarBorder() {
+    const style = getComputedStyle(gear);
+    check('gear border', style.border, refreshStyle.border);
+    check('gear outline', style.outlineStyle, 'none');
+    check('gear shadow', style.boxShadow, 'none');
+}
+checkToolbarBorder();
+gear.dispatchEvent(new MouseEvent('click', {bubbles:true, detail:1}));
+await wait(() => q('#inline-settings')?.contentDocument?.body?.dataset.ready);
+const frame = q('#inline-settings');
+const settings = frame.contentDocument;
+check('embedded width', frame.offsetWidth, 386);
+check('embedded height', frame.offsetHeight, height);
+check('embedded theme', settings.documentElement.dataset.theme, 'fjord');
+check('settings loaded', !!settings.querySelector('dialog[open]'), false);
+check('settings navigation', settings.querySelectorAll('.settings-tabs button').length, 4);
+const area = settings.querySelector('.settings-sections');
+area.scrollTop = area.scrollHeight;
+check('settings scroll', area.scrollTop > 0, true);
+check('language reachable', rect(settings.querySelector('#language')).bottom <= rect(area).bottom, true);
+settings.querySelector('#inline-back').click();
+await wait(() => !q('#inline-settings'));
+check('return height', document.body.offsetHeight, height);
+checkToolbarBorder();
+check('return card', card.offsetHeight, 205);
+check('return history', history.offsetHeight, 329);
+async function toggleSource() {
+    gear.click();
+    await wait(() => q('#inline-settings')?.contentDocument?.body?.dataset.ready);
+    const page = q('#inline-settings').contentDocument;
+    const other = page.querySelector(codex ? '#source-workbuddy' : '#source-codex');
+    const wasEnabled = other.checked;
+    other.click();
+    await wait(() => document.body.classList.contains('single-provider') === wasEnabled);
+    check('height while editing sources', q('#inline-settings').offsetHeight, height);
+    page.querySelector('#inline-back').click();
+    await wait(() => !q('#inline-settings') && document.body.offsetHeight === (wasEnabled ? 614 : 664));
+    check('card after source edit', card.offsetHeight, 205);
+    check('history after source edit', history.offsetHeight, 329);
+}
+if (!codex) {
+    await toggleSource();
+    return true;
+}
 const recordDivider = getComputedStyle(rows[1]);
 check('record divider keeps rail clear', recordDivider.boxShadow, 'none');
 check('record divider starts after rail', recordDivider.backgroundImage.includes('linear-gradient'), true);
@@ -78,4 +133,5 @@ for (const message of messages) {
 }
 q('#record-back').click();
 check('back', q('#record-detail').hidden, true);
+await toggleSource();
 return true;

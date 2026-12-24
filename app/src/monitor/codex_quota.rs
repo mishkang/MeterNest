@@ -28,21 +28,30 @@ pub(crate) fn check(
     enqueue(core, Request { panel_windows: false, account: Some(account), since: Some(since), reply: Box::new(reply) });
 }
 
-pub(crate) fn list_pending(core: &Core) -> bool {
-    core.monitor.codex_flight.is_some() || !core.monitor.subscription_requests.is_empty()
+// Reuse the verification read. Only the current session may supply a panel
+// snapshot; the saved-account worker must never replace the local account.
+pub(crate) fn after_warmup(
+    core: &mut Core,
+    id: String,
+    reply: impl FnOnce(&mut Core, Result<Value, AppError>) + Send + 'static,
+) {
+    check(core, id.clone(), now_ms(), move |core, read| {
+        if read.as_ref().is_ok_and(|account| account["status"] == "unavailable") {
+            // Display only. Never use a prior reading to confirm this warm-up.
+            core.monitor.startup_codex_quota = core.monitor.codex_quota_session.as_ref()
+                .filter(|session| session.account_key == id)
+                .and_then(|session| {
+                    let (previous, at) = crate::codex_accounts::quota::startup_view(&core.store, &id)?;
+                    Some((session.clone(), previous, at))
+                });
+        }
+        // complete() pushes the updated panel snapshot after this callback.
+        reply(core, read);
+    });
 }
 
-// Join any active local read, but keep list refresh independent of the public feed.
-pub(crate) fn refresh_list(core: &mut Core) {
-    enqueue(core, Request {
-        panel_windows: false, account: None, since: None,
-        reply: Box::new(|core, result| {
-            let Some(quota) = result.ok().filter(|q| q["status"] == "ready") else { return };
-            let Some(session) = &core.monitor.codex_quota_session else { return };
-            let id = session.account_key.clone();
-            crate::codex_accounts::quota::publish_full(core, &id, &quota, now_ms());
-        }),
-    });
+pub(crate) fn list_pending(core: &Core) -> bool {
+    core.monitor.codex_flight.is_some() || !core.monitor.subscription_requests.is_empty()
 }
 
 pub(super) fn refresh_windows(core: &mut Core) {
@@ -154,12 +163,27 @@ fn result_for(request: &Request, result: &ReadResult, flight_started_at: i64) ->
     }
 }
 
+// Release the shared read between retries so other accounts can proceed.
+// Only retry the read. The scheduler still decides whether a warm-up is due.
+fn refresh_delay(error: Option<&AppError>, retries: &mut usize, interval: i64) -> i64 {
+    if error.is_some_and(transient_account_read) {
+        if let Some(delay) = [1_000, 5_000, 15_000].get(*retries) {
+            *retries += 1;
+            return interval.min(*delay);
+        }
+    } else {
+        *retries = 0;
+    }
+    if error.is_some_and(|e| e.code == "SESSION_CHANGED") { 1_000 } else { interval }
+}
+
 fn apply_result(core: &mut Core, result: &ReadResult, proxy: String, manual: bool, shared: bool) {
     let sampled_at = now_ms();
     let retry = result.as_ref().err().is_some_and(|error| error.code == "SESSION_CHANGED");
     let interval = interval_of(core, "codex");
+    let delay = refresh_delay(result.as_ref().err(), &mut core.monitor.account_read_retries, interval);
     core.monitor.last_refresh_at.insert("codex".into(), Some(sampled_at));
-    core.monitor.next_refresh_at.insert("codex".into(), Some(sampled_at.saturating_add(if retry { 1_000 } else { interval })));
+    core.monitor.next_refresh_at.insert("codex".into(), Some(sampled_at.saturating_add(delay)));
     match result {
         Ok((account, session)) => {
             core.monitor.startup_codex_quota = None;
@@ -187,9 +211,9 @@ fn apply_result(core: &mut Core, result: &ReadResult, proxy: String, manual: boo
                 let id = session.account_key.clone();
                 let ready = (account["status"] == "ready").then_some(account);
                 if shared {
-                    crate::automations::scheduler::accounts::first_native_sample(core, &id, ready, sampled_at);
+                    crate::automations::scheduler::accounts::record_native_sample(core, &id, ready, sampled_at);
                 }
-                if manual && ready.is_some() {
+                if ready.is_some() && !shared {
                     crate::codex_accounts::quota::publish_windows(core, &id, account, sampled_at);
                 }
             }
@@ -200,12 +224,12 @@ fn apply_result(core: &mut Core, result: &ReadResult, proxy: String, manual: boo
                 crate::codex_accounts::quota::failure_result(error),
             );
             if let Some(id) = error.account_identity.as_deref().filter(|_| shared && !retry) {
-                crate::automations::scheduler::accounts::first_native_sample(core, id, None, sampled_at);
+                crate::automations::scheduler::accounts::record_native_sample(core, id, None, sampled_at);
             }
             let cached = core.monitor.can_keep_codex_quota(error);
             if !cached {
                 let preview = core.monitor.startup_codex_quota.take().filter(|(session, _, _)| {
-                    retryable_codex_error(error) && error.account_identity.as_deref() == Some(session.account_key.as_str())
+                    retain_codex_cache(error) && error.account_identity.as_deref() == Some(session.account_key.as_str())
                 });
                 core.monitor.clear_codex_quota();
                 core.monitor.startup_codex_quota = preview;
@@ -221,6 +245,26 @@ fn apply_result(core: &mut Core, result: &ReadResult, proxy: String, manual: boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn account_read_internal_error_retries_are_bounded_and_identity_scoped() {
+        let mut e = AppError::with_status("CODEX_REQUEST_FAILED", "", 1);
+        e.quota_diagnostic = Some(json!({"rpcCode":-32603,"messageCategory":"other"}));
+        let mut count = 0;
+        assert!(!retain_codex_cache(&e));
+        e.account_identity = Some("current".into());
+        assert!(retain_codex_cache(&e));
+        for expected in [1000, 5000, 15000, 120000, 120000] {
+            assert_eq!(refresh_delay(Some(&e), &mut count, 120000), expected);
+        }
+        assert_eq!(refresh_delay(None, &mut count, 120000), 120000);
+        assert_eq!(count, 0);
+        for category in ["authentication", "rate_limit"] {
+            e.quota_diagnostic = Some(json!({"rpcCode":-32603,"messageCategory":category}));
+            assert!(!retain_codex_cache(&e));
+            assert_eq!(refresh_delay(Some(&e), &mut count, 120000), 120000);
+        }
+    }
 
     #[test]
     fn sample_started_before_deadline_is_not_used_for_the_due_task() {

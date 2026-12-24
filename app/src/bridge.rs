@@ -123,7 +123,7 @@ fn settings_snapshot(core: &mut crate::core::Core) -> Value {
     let mut value = prefs.clone();
     value["locale"] = crate::i18n::payload(crate::i18n::resolve(&prefs));
     value["version"] = json!(env!("CARGO_PKG_VERSION"));
-    value["initialPage"] = json!(core.settings.selected_page);
+    value["initialPage"] = json!("general");
     value["startupSupported"] = json!(core.packaged);
     {
     value["wakeState"] = crate::automations::system_wake::snapshot(core);
@@ -154,6 +154,13 @@ fn save_settings(core: &mut crate::core::Core, patch: &Value) -> Result<Value, A
         };
         return Err(AppError::message(message));
     }
+    if patch.get("keepDisplayOnLock").is_some() {
+        let enabled = core.prefs()["keepDisplayOnLock"] == true;
+        crate::macos::lock_display::configure(core, enabled);
+        if patch.as_object().is_some_and(|fields| fields.len() == 1) {
+            return Ok(settings_snapshot(core));
+        }
+    }
     if previous["theme"] != core.prefs()["theme"] {
         if let Some(panel) = core.app.get_webview_window("panel") {
             let _ = panel.emit("codex-monitor-updated", monitor::snapshot(core));
@@ -176,7 +183,7 @@ fn save_settings(core: &mut crate::core::Core, patch: &Value) -> Result<Value, A
 }
 
 pub async fn meternest_notification_authorize(window: crate::desktop::WebviewWindow) -> Result<bool, AppError> {
-    if window.label() != "settings" {
+    if !matches!(window.label(), "panel") {
         return Err(AppError::message("无权执行此操作"));
     }
     let (sender, receiver) = tokio::sync::oneshot::channel();
@@ -186,36 +193,9 @@ pub async fn meternest_notification_authorize(window: crate::desktop::WebviewWin
     receiver.await.map_err(|_| AppError::message("无法获取系统通知权限"))
 }
 
-pub fn meternest_settings_fit(height: f64, window: crate::desktop::WebviewWindow, state: CoreHandle) -> Result<bool, AppError> {
-    let window_label = window.label().to_string();
-    call(state, &window_label, &["settings"], move |core, tx| {
-        if !height.is_finite() || !(100.0..=1200.0).contains(&height) {
-            let _ = tx.send(Err(AppError::message("设置窗口尺寸无效")));
-            return;
-        }
-        if let Some(settings) = core.app.get_webview_window("settings") {
-
-            if let Err(error) = crate::macos::fit_settings(&settings, height) {
-                let _ = tx.send(Err(error));
-                return;
-            }
-        }
-        let _ = tx.send(Ok(json!(true)));
-    })
-    .map(|_| true)
-}
-
-fn meternest_settings_ready(window: WebviewWindow) -> Result<Value, AppError> {
-    if window.label() != "settings" {
-        return Err(AppError::message("拒绝非授权窗口的请求"));
-    }
-    window.reveal_settings()?;
-    Ok(json!(true))
-}
-
 pub fn meternest_wake_manage(action: String, window: crate::desktop::WebviewWindow, state: CoreHandle) -> Result<Value, AppError> {
     let window_label = window.label().to_string();
-    if window_label != "settings" {
+    if !matches!(window_label.as_str(), "panel") {
         return Err(AppError::message("拒绝非授权窗口的请求"));
     }
     let (tx, rx) = std::sync::mpsc::channel();
@@ -253,7 +233,7 @@ pub fn meternest_wake_manage(action: String, window: crate::desktop::WebviewWind
 
 pub fn meternest_automation_state(window: crate::desktop::WebviewWindow, state: CoreHandle) -> Result<Value, AppError> {
     let window_label = window.label().to_string();
-    call(state, &window_label, &["settings"], move |core, tx| {
+    call(state, &window_label, &["panel"], move |core, tx| {
         crate::automations::scheduler::restore_workbuddy_state(core, true);
         let mut value = crate::automations::scheduler::snapshot(core);
         value["wake"] = crate::automations::system_wake::snapshot(core);
@@ -266,7 +246,7 @@ pub fn meternest_automation_run(source: String, window: crate::desktop::WebviewW
         return Err(AppError::message("无效的任务来源"));
     }
     let window_label = window.label().to_string();
-    call(state, &window_label, &["settings"], move |core, tx| {
+    call(state, &window_label, &["panel"], move |core, tx| {
         let value = crate::automations::scheduler::run(core, &source);
         let _ = tx.send(Ok(value));
     })
@@ -294,7 +274,7 @@ fn finish_list_refresh(core: &mut crate::core::Core, tx: Reply, mut catalog: Val
 
 fn codex_accounts(window: WebviewWindow, state: CoreHandle, operation: crate::codex_accounts::Operation, refresh_all: bool) -> Result<Value, AppError> {
     let label = window.label().to_owned();
-    call(state, &label, &["settings"], move |core, tx| {
+    call(state, &label, &["panel"], move |core, tx| {
         if refresh_all && (!core.monitor.network || core.monitor.disposed || core.codex_switching
             || !monitor::enabled(core, "codex")) {
             let _ = tx.send(Err(AppError::message("暂时无法刷新，请检查网络和 Codex 显示设置。")));
@@ -303,7 +283,8 @@ fn codex_accounts(window: WebviewWindow, state: CoreHandle, operation: crate::co
         let sampled_since = crate::util::now_ms();
         let changes_native = operation.changes_native();
         let browser_login = operation.browser_login();
-        if browser_login && (core.codex_login_cancel.is_some() || !window.is_visible().unwrap_or(false)) {
+        let login_visible = || core.monitor.panel_visible && core.monitor.inline_settings;
+        if browser_login && (core.codex_login_cancel.is_some() || !login_visible()) {
             let _ = tx.send(Err(AppError::message("账号操作进行中，请稍候。")));
             return;
         }
@@ -362,7 +343,7 @@ fn codex_accounts(window: WebviewWindow, state: CoreHandle, operation: crate::co
                             crate::automations::scheduler::accounts::initialize_new(core, &id)?;
                         }
                         crate::codex_accounts::subscription::refresh(core, Some(&id), "", true);
-                    } else if reading {
+                    } else if reading && !refresh_all {
                         crate::codex_accounts::subscription::refresh(core, None, "", refresh_all);
                     }
                     crate::codex_accounts::quota::attach(&core.store, &mut value);
@@ -375,8 +356,7 @@ fn codex_accounts(window: WebviewWindow, state: CoreHandle, operation: crate::co
                 };
                 if refresh_all {
                     if let Ok(catalog) = result {
-                        monitor::codex_quota::refresh_list(core);
-                        crate::automations::scheduler::accounts::refresh_saved(core);
+                        crate::automations::scheduler::accounts::refresh_saved(core, &catalog);
                         finish_list_refresh(core, tx, catalog, std::time::Instant::now(), sampled_since);
                         return;
                     }
@@ -438,25 +418,56 @@ pub fn queue_settings_request(
         reply(Err(AppError::message("应用尚未就绪")));
         return;
     };
-    if window.label() != "settings" {
+    if window.label() != "panel" {
         reply(Err(AppError::message("拒绝非授权窗口的请求")));
         return;
     }
     state.post_job(Box::new(move |core| {
+        if command != "meternest_inline_settings" && !core.monitor.inline_settings {
+            reply(Err(AppError::message("设置页已关闭")));
+            return;
+        }
         let result = match command.as_str() {
+            "meternest_settings_ready" => {
+                if core.monitor.pending_settings.is_some() && core.monitor.pending_settings == args["page"].as_str() {
+                    monitor::show_panel(core);
+                    core.monitor.pending_settings = None;
+                    let generation = core.monitor.reveal_generation;
+                    // Fail open if WebKit suspends animation callbacks in an occluded panel.
+                    core.handle.post_after(750, Box::new(move |core| {
+                        if core.monitor.panel_visible && core.monitor.reveal_generation == generation {
+                            crate::macos::panel::reveal(&core.app);
+                        }
+                    }));
+                    Ok(json!(generation))
+                } else {
+                    Ok(Value::Null)
+                }
+            }
+            "meternest_settings_painted" => {
+                if core.monitor.panel_visible && args["generation"] == core.monitor.reveal_generation {
+                    crate::macos::panel::reveal(&core.app);
+                }
+                Ok(Value::Null)
+            }
+            "meternest_inline_settings" => {
+                core.monitor.inline_settings = args["open"] == true;
+                if core.monitor.inline_settings {
+                    Ok(json!(include_str!("../../ui/settings/index.html")))
+                } else {
+                    if core.monitor.panel_visible {
+                        crate::macos::panel::reveal(&core.app);
+                    }
+                    monitor::resize_panel(core);
+                    Ok(Value::Null)
+                }
+            }
             "meternest_client_proxy" => crate::client_proxy::command(core, &args),
             "meternest_settings_read" => Ok(settings_snapshot(core)),
             "meternest_workbuddy_accounts" => crate::workbuddy::accounts::command(core, &args),
+            "meternest_codex_account_order" => crate::automations::scheduler::accounts::set_order(core, &args["ids"]).map(|()| Value::Null),
             "meternest_settings_save" => save_settings(core, &args["value"]),
             "meternest_account_automation" => account_automation(core, &args),
-            "meternest_settings_close" => {
-                window.destroy().map(|closed| {
-                    if closed {
-                        crate::windows::closed(&core.app, crate::desktop::View::Settings);
-                    }
-                    Value::Null
-                })
-            }
             _ => Err(AppError::message("未知的窗口请求")),
         };
         reply(result);
@@ -465,7 +476,7 @@ pub fn queue_settings_request(
 
 fn account_layout(window: WebviewWindow, state: CoreHandle) -> Result<Value, AppError> {
     let label = window.label().to_owned();
-    call(state, &label, &["settings"], move |core, tx| {
+    call(state, &label, &["panel"], move |core, tx| {
         let result = crate::codex_accounts::saved_accounts(core.store.codex_accounts_path()).map(|accounts| {
             let mut value = json!({"accounts":accounts, "detected":[]});
             crate::codex_accounts::quota::attach(&core.store, &mut value);
@@ -487,6 +498,21 @@ pub fn dispatch(window: WebviewWindow, command: &str, args: Value) -> Result<Val
     match command {
         "codex_monitor_read" => codex_monitor_read(window,state),
         "codex_monitor_select" => codex_monitor_select(string("provider")?,window,state),
+        "workbuddy_panel_switch" => {
+            let id = string("id")?;
+            let action = string("action")?;
+            call(state, window.label(), &["panel"], move |core, tx| {
+                let _ = tx.send(crate::workbuddy::accounts::panel_switch(core, &id, &action));
+            })
+        }
+        "codex_switch_status" => call(state, window.label(), &["panel"], move |core, tx| {
+            let status = crate::client_proxy::command(core, &json!({"action":"read"}))
+                .map(|v| json!({"pid":v["pid"]}));
+            let _ = tx.send(status);
+        }),
+        "workbuddy_launch" => call(state, window.label(), &["panel"], move |core, tx| {
+            let _ = tx.send(crate::client_proxy::launch_workbuddy(core));
+        }),
         "codex_proxy_launch" => call(state, window.label(), &["panel"], move |core, tx| {
             let _ = tx.send(crate::client_proxy::panel_launch(core, &args));
         }),
@@ -499,7 +525,7 @@ pub fn dispatch(window: WebviewWindow, command: &str, args: Value) -> Result<Val
             let operation = match args["action"].as_str() {
                 Some("list" | "refresh-all") => Operation::List,
                 Some("layout") => return account_layout(window, state),
-                Some("cancel-login") => return call(state, window.label(), &["settings"], move |core, tx| {
+                Some("cancel-login") => return call(state, window.label(), &["panel"], move |core, tx| {
                     let accepted = core.codex_login_cancel.as_ref().is_some_and(|login| login.send(true).is_ok());
                     let _ = tx.send(Ok(json!(accepted)));
                 }),
@@ -512,8 +538,8 @@ pub fn dispatch(window: WebviewWindow, command: &str, args: Value) -> Result<Val
             };
             codex_accounts(window, state, operation, args["action"] == "refresh-all")
         }
-        "meternest_settings_ready" => meternest_settings_ready(window),
-        "meternest_settings_fit" => meternest_settings_fit(num("height")?,window,state).map(|ok|json!(ok)),
+
+
         "meternest_hover_ready" => meternest_hover_ready(window,state).map(|ok|json!(ok)),
         "meternest_hover_fit" => meternest_hover_fit(num("width")?,num("height")?,window,state).map(|ok|json!(ok)),
         "meternest_notification_authorize" => state.runtime.block_on(meternest_notification_authorize(window)).map(|ok|json!(ok)),

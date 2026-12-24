@@ -13,6 +13,10 @@ thread_local! {
 
 type NotifyBlock = RcBlock<dyn Fn(*mut AnyObject)>;
 
+pub(crate) fn dismiss_panel(handle: &CoreHandle) {
+    handle.post_job(Box::new(crate::monitor::hide_panel));
+}
+
 pub fn install_workspace_monitors(core: CoreHandle, _mtm: MainThreadMarker) {
     unsafe {
         let center: *mut AnyObject = {
@@ -51,37 +55,17 @@ pub fn install_workspace_monitors(core: CoreHandle, _mtm: MainThreadMarker) {
                 if pid == std::process::id() as i32 {
                     return;
                 }
-                core.post_job(Box::new(|core: &mut crate::core::Core| {
-                    if core.monitor.panel_visible {
-                        crate::monitor::hide_panel(core);
-                    }
-                }));
+                dismiss_panel(&core);
             }
         });
-
-        for (name, started) in [("NSWorkspaceDidLaunchApplicationNotification", true), ("NSWorkspaceDidTerminateApplicationNotification", false)] {
-            let handle = core.clone();
-            install_notification(center, name, move |note| {
-                let info: *mut AnyObject = msg_send![note, userInfo];
-                let key = objc2_foundation::NSString::from_str("NSWorkspaceApplicationKey");
-                let app: *mut objc2_app_kit::NSRunningApplication = msg_send![info, objectForKey: &*key];
-                let Some(app) = app.as_ref() else { return };
-                if app.bundleIdentifier().is_some_and(|id| id.to_string() == crate::client_proxy::ID) {
-                    let pid = app.processIdentifier();
-                    handle.post_job(Box::new(move |core| crate::client_proxy::event(core, pid, started)));
-                }
-            });
-        }
 
         let outside = RcBlock::new(move |event: NonNull<NSEvent>| {
             if MainThreadMarker::new().is_some_and(|mtm| super::is_tray_click(event.as_ptr().cast(), mtm)) {
                 return;
             }
-            core.post_job(Box::new(|core: &mut crate::core::Core| {
-                crate::monitor::hide_panel(core);
-            }));
+            dismiss_panel(&core);
         });
-        let _ = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(NSEventMask::LeftMouseDown, &outside);
+        let _ = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown, &outside);
     }
 }
 
@@ -118,9 +102,13 @@ pub struct PowerAssertion {
 
 impl PowerAssertion {
     pub fn start() -> Option<PowerAssertion> {
+        Self::create("PreventUserIdleSystemSleep", "MeterNest Codex warmup")
+    }
+
+    pub(super) fn create(kind: &str, label: &str) -> Option<PowerAssertion> {
         unsafe {
-            let assertion_type = objc2_foundation::NSString::from_str("PreventUserIdleSystemSleep");
-            let name = objc2_foundation::NSString::from_str("MeterNest Codex warmup");
+            let assertion_type = objc2_foundation::NSString::from_str(kind);
+            let name = objc2_foundation::NSString::from_str(label);
             let mut assertion: u32 = 0;
             let result = IOPMAssertionCreateWithName(
                 (&*assertion_type as *const objc2_foundation::NSString).cast(),

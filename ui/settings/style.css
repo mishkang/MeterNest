@@ -105,36 +105,38 @@ section[aria-labelledby="sources-label"] {
 .codex-account-quota-details{display:flex;align-items:center;gap:5px;min-width:0;max-width:100%;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .codex-account-quota-details>span{flex-shrink:0}
 #saved-workbuddy-accounts .codex-account-quota-details>span:last-child{flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.account-group-title{display:flex;align-items:center;gap:9px;min-width:0}
+.account-read-time{color:var(--muted);font-size:11px;font-weight:400;line-height:1.4;white-space:nowrap;font-variant-numeric:tabular-nums}
 
 
 /* Client proxy */
-#cp-card,.cp-head,.cp-actions,.cp-notification label {display:flex;align-items:center;gap:12px}
-#cp-card {padding:12px 18px;min-height:65px}
-#cp-card .row-copy,.cp-head div {flex:1}
-#cp-card button,#cp-dialog button,#settings-message #dismiss-settings-message {cursor:pointer;background:var(--input);border:1px solid var(--line);color:var(--accent);padding:6px 13px;font:inherit;border-radius:8px}
+:is(#cp-card,#wp-card),.cp-head,.cp-actions {display:flex;align-items:center;gap:12px}
+:is(#cp-card,#wp-card) {padding:12px 18px;min-height:65px}
+:is(#cp-card,#wp-card) .row-copy,.cp-head div {flex:1}
+:is(#cp-card,#wp-card) button,#cp-dialog button,#settings-message #dismiss-settings-message {cursor:pointer;background:var(--input);border:1px solid var(--line);color:var(--accent);padding:6px 13px;font:inherit;border-radius:8px}
 #settings-message #dismiss-settings-message.initial-pointer-focus:focus-visible {box-shadow:none}
 #cp-dialog {width:min(490px,92vw);max-height:90vh;overflow:auto;margin:auto;border:none;border-radius:16px;padding:22px;background:var(--card);color:var(--text);box-shadow:0 14px 50px #0c244538;font-size:13px}
 #cp-dialog::backdrop {background:#0c244578}
 #cp-dialog h2 {margin:0;font-size:18px}
 #cp-title:focus {outline:none}
 #cp-dialog small {display:block;font-size:12px;color:var(--muted);margin-top:5px}
-#cp-dialog #cp-close {background:none;border:none;color:var(--muted);padding:4px}
-#cp-dialog #cp-close {font-size:22px;align-self:flex-start}
-.cp-grid,.cp-actions,.cp-notification,#cp-confirm {margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+.cp-grid,.cp-actions,#cp-confirm {margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
 .cp-grid {display:grid;grid-template-columns:34% 1fr;align-items:center;gap:13px}
 #cp-dialog .cp-grid input,#cp-source {width:100%;min-width:0;background:var(--input);border:1px solid var(--line);padding:7px 11px;border-radius:8px;color:var(--text);font:inherit}
 #cp-dialog :disabled {opacity:.6;cursor:default}
 #cp-dialog #cp-launch,#cp-dialog #cp-restart {background:var(--accent);color:var(--theme-button-text)}
-.cp-notification label {justify-content:space-between}
 .cp-actions {justify-content:flex-end}
 .cp-good:before {content:"";display:inline-block;background:#22ba87;width:8px;height:8px;border-radius:50%;margin-right:7px}
 #cp-dialog #cp-result {margin:0 auto 0 0;min-width:0;line-height:16px;color:var(--accent)}
 .cp-actions {min-height:49px}
 .cp-actions button {flex:none}
 
-#cp-dialog #cp-close {display:grid;place-items:center;width:30px;height:30px;padding:0;line-height:1}
-#cp-dialog #cp-close:hover {background:var(--tint);color:var(--text)}
 #cp-dialog #cp-source-picker {margin-top:0;min-width:0}
 #cp-dialog #cp-source {min-height:32px;color:var(--text)}
 #cp-dialog #cp-source-options button {display:block;width:100%;text-align:start;background:transparent;border:0;color:var(--text)}
 #cp-dialog #cp-source-options button:is(:hover,:focus-visible,[aria-pressed=true]) {background:var(--tint);color:var(--accent)}
+
+#run-codex{width:auto;min-width:40px;padding:0 8px;white-space:nowrap}
+
+#wp-card {margin-top:10px}
+.cp-head svg[hidden] {display:none}

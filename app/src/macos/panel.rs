@@ -23,6 +23,8 @@ define_class!(
 );
 
 thread_local! {
+    #[cfg(debug_assertions)]
+    static BEFORE_REVEAL: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
     static PANEL: RefCell<Option<Retained<QuotaPanel>>> = const { RefCell::new(None) };
 }
 
@@ -79,10 +81,14 @@ pub fn set_bounds(app: &AppHandle, (x, y, width, height): (f64, f64, f64, f64)) 
     });
 }
 
-pub fn show(window: &WebviewWindow) {
-    let _ = window.with_native_view(|_, view| {
+pub fn show(window: &WebviewWindow, wait_for_paint: bool) {
+    let _ = window.with_native_view(move |_, view| {
         if let Some(panel) = PANEL.with_borrow(|current| current.clone()) {
             if !panel.isVisible() || !panel.isKeyWindow() {
+                // A hidden WKWebView can still hold the overview's last composited frame.
+                panel.setAlphaValue(if wait_for_paint { 0.0 } else { 1.0 });
+                #[cfg(debug_assertions)]
+                BEFORE_REVEAL.set(None);
                 panel.makeKeyAndOrderFront(None);
                 let view = unsafe { &*view.cast::<NSView>() };
                 panel.makeFirstResponder(Some(view));
@@ -90,6 +96,23 @@ pub fn show(window: &WebviewWindow) {
             }
         }
     });
+}
+
+pub fn reveal(app: &AppHandle) {
+    let _ = app.run_on_main_thread(|| {
+        if let Some(panel) = PANEL.with_borrow(|current| current.clone()) {
+            #[cfg(debug_assertions)]
+            if BEFORE_REVEAL.get().is_none() {
+                BEFORE_REVEAL.set(Some(panel.alphaValue()));
+            }
+            panel.setAlphaValue(1.0);
+        }
+    });
+}
+
+#[cfg(debug_assertions)]
+pub fn reveal_alphas() -> (Option<f64>, Option<f64>) {
+    (BEFORE_REVEAL.get(), PANEL.with_borrow(|p| p.as_ref().filter(|w| w.isVisible()).map(|w| w.alphaValue())))
 }
 
 pub fn hide(app: &AppHandle) {

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::time::Duration;
 
-pub const ID: &str = "com.openai.codex";
+const ID: &str = "com.openai.codex";
 const PATH: &str = "/Applications/ChatGPT.app";
 const KEYS: [&str; 8] = [
     "HTTP_PROXY",
@@ -25,12 +25,11 @@ pub struct State {
     switch_done: Option<SwitchDone>,
     panel_launch: bool,
     generation: u64,
-    watching: Option<i32>,
-    waiting: Option<i32>,
-    launching: bool,
     plain_launch: bool,
-    automatic: bool,
     port: Option<bool>,
+    work_test: u64,
+    work_port: Option<(String, bool)>,
+    work_testing: bool,
     message: String,
 }
 
@@ -40,15 +39,16 @@ struct Config {
     follow: bool,
     proxy: String,
     bypass: String,
-    notify: bool,
 }
 fn config(c: &Core) -> Config {
-    serde_json::from_value(c.store.get("clientProxy")).unwrap_or_else(|_| Config {
+    stored_config(c, "clientProxy")
+}
+fn stored_config(c: &Core, key: &str) -> Config {
+    serde_json::from_value(c.store.get(key)).unwrap_or_else(|_| Config {
         enabled: false,
         follow: true,
         proxy: "http://127.0.0.1:7899".into(),
         bypass: "localhost,127.0.0.1,::1".into(),
-        notify: true,
     })
 }
 fn valid(p: &str) -> bool {
@@ -71,6 +71,11 @@ impl Config {
         if self.follow {
             self.proxy = c.proxy_url()
         }
+        self.resolve()
+    }
+    fn resolve(mut self) -> Self {
+        self.proxy = self.proxy.trim().to_owned();
+        self.enabled = self.enabled && valid(&self.proxy);
         self
     }
     fn args(&self) -> [String; 2] {
@@ -171,7 +176,7 @@ fn snapshot(c: &Core) -> Value {
         "message":c.client_proxy.message,"busy":c.client_proxy.busy,"login":c.prefs()["openAtLogin"]})
 }
 fn emit(c: &Core) {
-    if let Some(w) = c.app.get_webview_window("settings") {
+    for w in crate::windows::settings_windows(c) {
         let _ = w.emit("client-proxy-status", snapshot(c));
     }
 }
@@ -207,30 +212,21 @@ fn finish(c: &mut Core, msg: &str) {
         done(matches!(msg, "代理已配置" | "客户端已启动"));
     }
     let s = &mut c.client_proxy;
-    let automatic = std::mem::take(&mut s.automatic);
     s.busy = false;
-    s.waiting = None;
-    s.launching = false;
     s.message = msg.into();
     if !msg.is_empty() {
         eprintln!("MeterNest ChatGPT: {msg}");
-    }
-    if automatic
-        && c.packaged
-        && config(c).notify
-        && !matches!(msg, "" | "代理已配置" | "重启保护中")
-    {
-        crate::macos::notifications::show(&c.app, "ChatGPT 代理", msg.to_owned());
     }
     emit(c)
 }
 pub fn reset(c: &mut Core) {
     c.client_proxy.generation += 1;
-    c.client_proxy.watching = None;
     c.client_proxy.port = None;
     finish(c, "")
 }
 pub fn command(c: &mut Core, args: &Value) -> Result<Value, AppError> {
+    let work = args["client"] == "workbuddy";
+    let key = if work { "workbuddyClientProxy" } else { "clientProxy" };
     match args["action"].as_str() {
         Some("save") => {
             let mut cfg: Config = serde_json::from_value(args["config"].clone())
@@ -242,15 +238,43 @@ pub fn command(c: &mut Core, args: &Value) -> Result<Value, AppError> {
                 .filter(|s| !s.is_empty())
                 .collect::<Vec<_>>()
                 .join(",");
-            if !valid(&cfg.proxy)
+            cfg.proxy = cfg.proxy.trim().to_owned();
+            if (!cfg.proxy.is_empty() && !valid(&cfg.proxy))
                 || cfg.bypass.len() > 1024
                 || cfg.bypass.contains([';', '\n', '\r', ' '])
             {
                 return Err(AppError::message("请检查 HTTP 代理地址和绕过列表"));
             }
-            c.store.set("clientProxy", json!(cfg))?;
-            reset(c);
+            c.store.set(key, json!(cfg))?;
+            if work {
+                c.client_proxy.work_test += 1;
+                c.client_proxy.work_testing = false;
+                c.client_proxy.work_port = None;
+            } else { reset(c); }
         }
+        Some("launch") if work => return launch_workbuddy(c),
+        Some("test") if work => {
+            let address = stored_config(c, key).effective(c).proxy;
+            c.client_proxy.work_test += 1;
+            let token = c.client_proxy.work_test;
+            c.client_proxy.work_port = None;
+            c.client_proxy.work_testing = valid(&address);
+            if c.client_proxy.work_testing {
+                let handle = c.handle.clone();
+                c.handle.spawn_task(async move {
+                    let ok = reachable(&address).await;
+                    handle.post_job(Box::new(move |core| {
+                        if core.client_proxy.work_test != token { return; }
+                        core.client_proxy.work_testing = false;
+                        core.client_proxy.work_port = Some((address, ok));
+                        for w in crate::windows::settings_windows(core) {
+                            let _ = w.emit("workbuddy-proxy-status", work_snapshot(core));
+                        }
+                    }));
+                });
+            }
+        }
+        Some("restart") if work => return Err(AppError::message("无效操作")),
         Some("test") => begin(c, Mode::Test),
         Some("launch") => begin(c, Mode::Manual),
         Some("restart") => {
@@ -263,127 +287,35 @@ pub fn command(c: &mut Core, args: &Value) -> Result<Value, AppError> {
         Some("read") => (),
         _ => return Err(AppError::message("无效操作")),
     }
-    Ok(snapshot(c))
+    Ok(if work { work_snapshot(c) } else { snapshot(c) })
 }
+
+const WORK_BUNDLE: &str = "com.tencent.workbuddy.mac";
+
+fn work_snapshot(c: &Core) -> Value {
+    let cfg = stored_config(c, "workbuddyClientProxy");
+    let eff = cfg.clone().effective(c);
+    let apps = App::runningApplicationsWithBundleIdentifier(&NSString::from_str(WORK_BUNDLE));
+    let pid = apps.iter().find(|a| !a.isTerminated()).map(|a| a.processIdentifier());
+    let port = c.client_proxy.work_port.as_ref()
+        .filter(|(address, _)| address == &eff.proxy).map(|(_, ok)| *ok);
+    let busy = c.client_proxy.work_testing;
+    let message = match (busy, port) {
+        (true, _) => "正在检查",
+        (_, Some(true)) => "代理端口可连接",
+        (_, Some(false)) => "代理端口不可连接",
+        _ => "",
+    };
+    json!({"config":cfg,"network":c.proxy_url(),"active":eff.enabled,"valid":valid(&eff.proxy),
+        "running":pid.is_some(),"matched":pid.and_then(|p| inspect(p,&eff)),
+        "port":port,"message":message,"busy":busy})
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
-    Auto(i32),
     Manual,
     Restart(i32),
     Test,
-}
-// macOS can report launch completion while the desktop RPC session is still
-// initializing. Quitting during that phase triggers a bootstrap error dialog.
-const STARTUP_TIMEOUT_MS: i64 = 30_000;
-
-fn startup_complete(logs: &std::path::Path, pid: i32, launched: i64) -> bool {
-    use std::io::Read;
-    let Some(start) = chrono::DateTime::from_timestamp_millis(launched) else { return false };
-    let pattern = format!("-{pid}-t0-i1-");
-    let now = chrono::Utc::now();
-    let mut days = vec![start.date_naive()];
-    if now.date_naive() != days[0] {
-        days.push(now.date_naive());
-    }
-    for day in days {
-        let Ok(files) = std::fs::read_dir(logs.join(day.format("%Y/%m/%d").to_string())) else { continue };
-        for file in files.flatten() {
-            let name = file.file_name();
-            let name = name.to_string_lossy();
-            if !name.starts_with("codex-desktop-") || !name.contains(&pattern)
-                || !name.ends_with(".log") || !file.file_type().is_ok_and(|t| t.is_file()) {
-                continue;
-            }
-            let Ok(input) = std::fs::File::open(file.path()) else { continue };
-            let mut bytes = Vec::new();
-            if input.take(512 * 1024).read_to_end(&mut bytes).is_err() { continue; }
-            for line in String::from_utf8_lossy(&bytes).lines() {
-                let Some((timestamp, message)) = line.split_once(" info [startup] ") else { continue };
-                if message.contains("] Host startup critical-path phases completed")
-                    && chrono::DateTime::parse_from_rfc3339(timestamp)
-                        .is_ok_and(|time| time.timestamp_millis() >= launched && time <= now) {
-                    return true;
-                }
-            }
-        }
-    }
-    false
-}
-
-fn watch_startup(c: &mut Core, pid: i32, launched: i64) {
-    if c.client_proxy.watching != Some(pid) { return; }
-    let Ok(Some(app)) = current() else { return };
-    if app.processIdentifier() != pid { return; }
-    if now_ms() - launched >= STARTUP_TIMEOUT_MS {
-        c.client_proxy.watching = None;
-        if !c.client_proxy.busy {
-            c.client_proxy.automatic = true;
-            finish(c, "等待客户端初始化超时，已跳过自动重启");
-        }
-        return;
-    }
-    let handle = c.handle.clone();
-    c.handle.spawn_task(async move {
-        let ready = tokio::task::spawn_blocking(move || {
-            dirs::home_dir().is_some_and(|home| {
-                startup_complete(&home.join("Library/Logs/com.openai.codex"), pid, launched)
-            })
-        }).await.unwrap_or(false);
-        handle.post_job(Box::new(move |c| {
-            if c.client_proxy.watching != Some(pid) { return; }
-            if ready && !c.client_proxy.busy && !c.codex_switching && !updating()
-                && now_ms() - launched < STARTUP_TIMEOUT_MS {
-                c.client_proxy.watching = None;
-                begin(c, Mode::Auto(pid));
-            } else {
-                c.handle.post_after(250, Box::new(move |c| watch_startup(c, pid, launched)));
-            }
-        }));
-    });
-}
-
-pub fn event(c: &mut Core, pid: i32, started: bool) {
-    if !started {
-        if c.client_proxy.watching == Some(pid) { c.client_proxy.watching = None; }
-        if c.client_proxy.waiting == Some(pid) {
-            c.client_proxy.waiting = None;
-            launch(c, config(c).effective(c));
-        } else {
-            emit(c)
-        }
-        return;
-    }
-    if c.client_proxy.launching {
-        verify(c);
-        return;
-    }
-    if !config(c).enabled {
-        emit(c);
-        return;
-    }
-    let Ok(Some(app)) = current() else { return };
-    if app.processIdentifier() != pid || c.client_proxy.watching == Some(pid) { return; }
-    let Some(date) = app.launchDate() else { return };
-    let launched = (date.timeIntervalSince1970() * 1000.0) as i64;
-    if now_ms() - launched >= STARTUP_TIMEOUT_MS || inspect(pid, &config(c).effective(c)) == Some(true) {
-        emit(c);
-        return;
-    }
-    c.client_proxy.watching = Some(pid);
-    watch_startup(c, pid, launched);
-}
-pub fn startup(c: &mut Core) {
-    if config(c).enabled {
-        if let Ok(Some(a)) = current() {
-            if a.launchDate().is_some_and(|date| date.timeIntervalSinceNow() >= -15.0) {
-                event(c, a.processIdentifier(), true)
-            }
-        }
-    }
-}
-fn fresh(a: &App) -> bool {
-    a.launchDate()
-        .is_some_and(|d| (-(STARTUP_TIMEOUT_MS as f64 / 1000.0)..=0.0).contains(&d.timeIntervalSinceNow()))
 }
 fn updating() -> bool {
     !std::path::Path::new("/Applications/ChatGPT.app/Contents/MacOS/ChatGPT").is_file()
@@ -428,7 +360,7 @@ fn check_client(pid: Option<i32>) -> Result<Option<Retained<App>>, AppError> {
 }
 
 fn progress(c: &Core, stage: &str) {
-    if let Some(w) = c.app.get_webview_window("settings") {
+    for w in crate::windows::settings_windows(c) {
         let _ = w.emit("codex-switch-progress", json!({"stage":stage}));
     }
 }
@@ -452,7 +384,6 @@ impl SwitchPlan {
                     return Err(switch_error());
                 }
                 if let Some(app) = app {
-                    c.client_proxy.watching = None;
                     progress(c, "quit");
                     if !app.terminate() {
                         return Err(AppError::message("Codex 拒绝退出，未切换账号。"));
@@ -516,37 +447,14 @@ fn begin(c: &mut Core, mode: Mode) {
         return;
     }
     let cfg = config(c).effective(c);
-    if let Mode::Auto(pid) = mode {
-        if !cfg.enabled {
-            return;
-        }
-        let Ok(Some(a)) = current() else { return };
-        if a.processIdentifier() != pid {
-            return;
-        }
-        if inspect(pid, &cfg) == Some(true) {
-            return finish(c, "");
-        }
-        if !fresh(&a) {
-            return finish(c, "已有会话，请手动应用");
-        }
-        if !a.isFinishedLaunching() || updating() {
-            let g = c.client_proxy.generation;
-            c.handle.post_after(
-                2000,
-                Box::new(move |c| {
-                    if g == c.client_proxy.generation {
-                        begin(c, mode)
-                    }
-                }),
-            );
-            return;
-        }
+    if !cfg.enabled && mode != Mode::Test {
+        c.client_proxy.busy = true;
+        c.client_proxy.generation += 1;
+        return apply(c, cfg, mode);
     }
     if !valid(&cfg.proxy) {
         return finish(c, "请配置 HTTP 代理");
     }
-    c.client_proxy.automatic = matches!(mode, Mode::Auto(_));
     c.client_proxy.busy = true;
     c.client_proxy.generation += 1;
     let g = c.client_proxy.generation;
@@ -584,8 +492,12 @@ fn apply(c: &mut Core, cfg: Config, mode: Mode) {
         return finish(c, "");
     };
     let pid = a.processIdentifier();
-    if !a.isFinishedLaunching() || matches!(mode,Mode::Auto(p) if p!=pid||!fresh(&a)) {
+    if !a.isFinishedLaunching() {
         return finish(c, "");
+    }
+    if !cfg.enabled {
+        a.activateWithOptions(objc2_app_kit::NSApplicationActivationOptions::empty());
+        return finish(c, "客户端已启动");
     }
     match inspect(pid, &cfg) {
         None => return finish(c, "无法确认启动参数"),
@@ -607,20 +519,65 @@ fn apply(c: &mut Core, cfg: Config, mode: Mode) {
     if c.store.set("clientProxyRestart", json!(now)).is_err() {
         return finish(c, "无法保存重启记录");
     }
-    c.client_proxy.waiting = Some(pid);
     if !a.terminate() {
         return finish(c, "客户端拒绝退出");
     }
-    let g = c.client_proxy.generation;
-    c.handle.post_after(
-        30000,
-        Box::new(move |c| {
-            if g == c.client_proxy.generation && c.client_proxy.waiting == Some(pid) {
-                finish(c, "等待退出超时")
-            }
-        }),
+    // Only a user-confirmed restart may wait for this particular process to exit.
+    let generation = c.client_proxy.generation;
+    let handle = c.handle.clone();
+    c.handle.spawn_task(async move {
+        let exited = wait_for_exit(Duration::from_secs(30), || {
+            (unsafe { libc::kill(pid, 0) }) == -1
+                && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+        }).await;
+        handle.post_job(Box::new(move |c| {
+            if generation != c.client_proxy.generation || !c.client_proxy.busy { return; }
+            if exited.is_err() { return finish(c, "等待退出超时"); }
+            launch(c, cfg);
+        }));
+    });
+}
+fn open_application(path: &str, cfg: &Config) {
+    let conf = NSWorkspaceOpenConfiguration::configuration();
+    if cfg.enabled {
+        let keys = KEYS.map(NSString::from_str);
+        let vals: Vec<_> = (0..8).map(|i| NSString::from_str(cfg.env(i))).collect();
+        let env = NSDictionary::<NSString, NSString>::from_slices(
+            &keys.iter().map(|v| &**v).collect::<Vec<_>>(),
+            &vals.iter().map(|v| &**v).collect::<Vec<_>>(),
+        );
+        conf.setEnvironment(&env);
+        conf.setArguments(&NSArray::from_retained_slice(
+            &cfg.args().map(|s| NSString::from_str(&s)),
+        ));
+    }
+    conf.setCreatesNewApplicationInstance(false);
+    NSWorkspace::sharedWorkspace().openApplicationAtURL_configuration_completionHandler(
+        &NSURL::fileURLWithPath(&NSString::from_str(path)),
+        &conf,
+        None,
     );
 }
+
+pub(crate) fn launch_workbuddy(c: &Core) -> Result<Value, AppError> {
+    if c.workbuddy_accounts.switching {
+        return Err(AppError::message("正在切换账号…"));
+    }
+    let running = App::runningApplicationsWithBundleIdentifier(&NSString::from_str(WORK_BUNDLE));
+    if let Some(app) = running.iter().find(|a| !a.isTerminated()) {
+        app.activateWithOptions(objc2_app_kit::NSApplicationActivationOptions::empty());
+        return Ok(json!({"message":"WorkBuddy 已运行，代理设置在下次启动时生效。"}));
+    }
+    let path = std::iter::once(std::path::PathBuf::from("/Applications/WorkBuddy.app"))
+        .chain(dirs::home_dir().map(|home| home.join("Applications/WorkBuddy.app")))
+        .find(|path| objc2_foundation::NSBundle::bundleWithPath(&NSString::from_str(&path.to_string_lossy()))
+            .and_then(|b| b.bundleIdentifier()).is_some_and(|id| id.to_string() == WORK_BUNDLE))
+        .ok_or_else(|| AppError::message("未找到 WorkBuddy 客户端。"))?;
+    let cfg = stored_config(c, "workbuddyClientProxy").effective(c);
+    open_application(&path.to_string_lossy(), &cfg);
+    Ok(json!({"message":if cfg.enabled { "正在使用代理启动 WorkBuddy…" } else { "正在启动 WorkBuddy…" }}))
+}
+
 fn launch(c: &mut Core, cfg: Config) {
     if c.codex_switching
         || updating()
@@ -636,36 +593,21 @@ fn launch(c: &mut Core, cfg: Config) {
     {
         return finish(c, "客户端路径或实例异常");
     }
-    c.client_proxy.launching = true;
-    let conf = NSWorkspaceOpenConfiguration::configuration();
-    c.client_proxy.plain_launch = c.client_proxy.switch_done.is_some() && !cfg.enabled;
-    if !c.client_proxy.plain_launch {
-        let keys = KEYS.map(NSString::from_str);
-        let vals: Vec<_> = (0..8).map(|i| NSString::from_str(cfg.env(i))).collect();
-        let env = NSDictionary::<NSString, NSString>::from_slices(
-            &keys.iter().map(|v| &**v).collect::<Vec<_>>(),
-            &vals.iter().map(|v| &**v).collect::<Vec<_>>(),
-        );
-        conf.setEnvironment(&env);
-        conf.setArguments(&NSArray::from_retained_slice(
-            &cfg.args().map(|s| NSString::from_str(&s)),
-        ));
-    }
-    conf.setCreatesNewApplicationInstance(false);
-    NSWorkspace::sharedWorkspace().openApplicationAtURL_configuration_completionHandler(
-        &NSURL::fileURLWithPath(&NSString::from_str(PATH)),
-        &conf,
-        None,
-    );
-    let g = c.client_proxy.generation;
-    c.handle.post_after(
-        15000,
-        Box::new(move |c| {
-            if g == c.client_proxy.generation && c.client_proxy.launching {
-                verify(c)
-            }
-        }),
-    );
+    c.client_proxy.plain_launch = !cfg.enabled;
+    open_application(PATH, &cfg);
+    verify_requested_launch(c, c.client_proxy.generation, 60);
+}
+
+// Check only launches requested by MeterNest. Never react to external launches.
+fn verify_requested_launch(c: &Core, generation: u64, attempts: u8) {
+    c.handle.post_after(250, Box::new(move |c| {
+        if generation != c.client_proxy.generation || !c.client_proxy.busy { return; }
+        if attempts <= 1 || matches!(current(), Ok(Some(app)) if app.isFinishedLaunching()) {
+            verify(c);
+        } else {
+            verify_requested_launch(c, generation, attempts - 1);
+        }
+    }));
 }
 fn verify(c: &mut Core) {
     if c.client_proxy.plain_launch {
@@ -690,6 +632,18 @@ fn verify(c: &mut Core) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn client_launch_requires_enabled_and_valid_address() {
+        for (enabled, address, expected) in [
+            (true, "http://127.0.0.1:7899", true),
+            (false, "http://127.0.0.1:7899", false),
+            (true, "  ", false), (false, "", false), (true, "invalid", false),
+        ] {
+            let cfg = Config { enabled, proxy: address.into(), ..fixture() }.resolve();
+            assert_eq!(cfg.enabled, expected);
+        }
+    }
 
     #[test]
     fn switch_requires_the_confirmed_instance() {
@@ -722,30 +676,12 @@ mod tests {
         assert!(!reachable(&url).await);
     }
 
-    #[test]
-    fn only_current_process_completed_startup_is_ready() {
-        let root = std::env::temp_dir().join(format!("meter-startup-{}", rand::random::<u64>()));
-        let day = root.join("2026/01/01");
-        std::fs::create_dir_all(&day).unwrap();
-        let file = day.join("codex-desktop-fixture-288-t0-i1-000000-0.log");
-        let launched = chrono::DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
-            .unwrap().timestamp_millis();
-        std::fs::write(&file, "2026-01-01T00:00:01Z info [window-manager] window ready-to-show").unwrap();
-        assert!(!startup_complete(&root, 288, launched));
-        std::fs::write(&file, "2026-01-01T00:00:04Z info [startup] [3.732] Host startup critical-path phases completed startupElapsedMs=3871").unwrap();
-        assert!(startup_complete(&root, 288, launched));
-        assert!(!startup_complete(&root, 88, launched));
-        assert!(!startup_complete(&root, 288, launched + 5000));
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
     fn fixture() -> Config {
         Config {
             enabled: true,
             follow: false,
             proxy: "http://127.0.0.1:7899".into(),
             bypass: "localhost,127.0.0.1,::1".into(),
-            notify: false,
         }
     }
     #[test]

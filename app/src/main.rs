@@ -22,7 +22,7 @@ mod workbuddy;
 
 mod desktop;
 
-use crate::core::{Core, CoreHandle, SettingsState};
+use crate::core::{Core, CoreHandle};
 use crate::desktop::{AppHandle, Result};
 use muda::Submenu;
 use muda::{Menu, MenuItem, PredefinedMenuItem};
@@ -86,7 +86,8 @@ fn launch(app: &AppHandle, argv: Vec<String>, tray_only: bool) -> Result<()> {
     handle.post_job(Box::new(move |core| {
         let ready = monitor::start(core, at_login);
         core.ready = ready;
-        client_proxy::startup(core);
+        let keep_lit = core.prefs()["keepDisplayOnLock"] == true;
+        macos::lock_display::configure(core, keep_lit);
         if ready {
             {
                 automations::scheduler::start(core);
@@ -101,8 +102,7 @@ fn launch(app: &AppHandle, argv: Vec<String>, tray_only: bool) -> Result<()> {
                 });
             }
         } else if failure_dialog(i18n::resolve(&core.prefs())) == 0 {
-            core.settings.selected_page = "general".into();
-            windows::ensure_settings_window(core);
+            windows::open_settings(core, "general");
         } else {
             core.app.exit(0);
         }
@@ -152,6 +152,7 @@ fn menu_error(error: impl std::fmt::Display) -> error::AppError {
 fn tray_menu(language: &str) -> Result<Menu> {
     let accounts = build_item("tray-accounts", i18n::text(language, "账号管理"));
     let settings = build_item("tray-settings", i18n::text(language, "设置"));
+
     let about = build_item("tray-about", i18n::text(language, "关于"));
     let quit = MenuItem::with_id(
         "tray-quit",
@@ -217,8 +218,7 @@ fn handle_tray_action(app: &AppHandle, id: &str) {
                 _ => "general",
             };
             state.post_job(Box::new(move |core| {
-                core.settings.selected_page = page.into();
-                windows::ensure_settings_window(core);
+                windows::open_settings(core, page);
             }));
         }
         _ => {}
@@ -251,13 +251,8 @@ fn build_core(
         monitor,
         scheduler,
         wake,
-        settings: SettingsState {
-            selected_page: "general".into(),
-            created: false,
-            loaded: false,
-            pending_navigate: None,
-        },
         ready: false,
+        lock_display: Default::default(),
         client_proxy: Default::default(),
         codex_switching: false,
         workbuddy_accounts: Default::default(),

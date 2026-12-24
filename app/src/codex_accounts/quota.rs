@@ -99,7 +99,8 @@ pub fn remember_and_publish(core: &mut crate::core::Core, id: &str, account: &Va
 
 // Explicit list refresh already requested the subscription for every account.
 pub fn publish_full(core: &mut crate::core::Core, id: &str, account: &Value, sampled_at: i64) {
-    let quota = save_summary(&mut core.store, id, summarize(account, sampled_at));
+    let quota = summarize(account, sampled_at);
+    let quota = sync_summary(core, id, account, sampled_at, quota);
     publish(core, id, quota);
 }
 
@@ -116,8 +117,13 @@ fn merge_windows(previous: &Value, account: &Value, sampled_at: i64) -> Value {
 pub fn publish_windows(core: &mut crate::core::Core, id: &str, account: &Value, sampled_at: i64) {
     let previous = core.store.get(QUOTAS);
     let quota = merge_windows(&previous[id], account, sampled_at);
-    let quota = save_summary(&mut core.store, id, quota);
+    let quota = sync_summary(core, id, account, sampled_at, quota);
     publish(core, id, quota);
+}
+
+fn sync_summary(core: &mut crate::core::Core, id: &str, account: &Value, at: i64, mut quota: Value) -> Value {
+    quota["pendingWindow"] = json!(crate::automations::scheduler::sync_quota(core, id, account, at));
+    save_summary(&mut core.store, id, quota)
 }
 
 fn publish(core: &crate::core::Core, id: &str, mut quota: Value) {
@@ -127,7 +133,7 @@ fn publish(core: &crate::core::Core, id: &str, mut quota: Value) {
             let _ = panel.emit("codex-monitor-updated", crate::monitor::snapshot(core));
         }
     }
-    if let Some(settings) = core.app.get_webview_window("settings") {
+    for settings in crate::windows::settings_windows(core) {
         let _ = settings.emit("meternest-codex-account-quota", json!({"id":id,"quota":quota}));
     }
 }

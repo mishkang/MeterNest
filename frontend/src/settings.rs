@@ -318,6 +318,7 @@ fn sync_sources() {
 }
 
 fn select_tab(name: &str) {
+    client_proxy::dialog().close();
     let Some((_, title, summary)) = pages().find(|(page, _, _)| *page == name) else {
         return;
     };
@@ -364,12 +365,13 @@ fn render(value: &Value) {
             option_on(&value["enabledProviders"][provider]),
         );
     }
+    set_check("lock-display", yes(&value["keepDisplayOnLock"]));
     set_check("startup", yes(&value["openAtLogin"]));
     disabled(&id("startup"), !yes(&value["startupSupported"]));
     text(
         "startup-hint",
         tr!(if yes(&value["startupSupported"]) {
-            "下次登录时仅启动菜单栏，首次自动查询延迟 10 秒。"
+            "登录后自动启动，首次查询延迟 10 秒"
         } else {
             "请先安装正式应用，再开启登录启动。"
         }),
@@ -729,10 +731,11 @@ impl Settings {
                 }
             }
             if p == "codex" {
+                text("run-codex", if state["pendingWindow"] == true { tr!("重新预热") } else { tr!("预热") });
                 text(
                     "codex-window-hint",
                     if option_on(&state["windowSupported"]) {
-                        tr!("任一窗口到期检查；周恢复不受 5 小时窗口限制")
+                        tr!("5 小时窗口到期 5 秒后检查；周恢复独立检查")
                     } else {
                         window_support(state)
                     },
@@ -746,6 +749,10 @@ impl Settings {
                     ("codex-last-success", "warmupCompletedAt", "尚无完成记录"),
                     ("codex-next-recovery", "nextQuotaRecoveryAt", "待额度更新"),
                 ] {
+                    if field == "nextQuotaRecoveryAt" && state["pendingWindow"] == true {
+                        text(node, tr!("5小时窗口待确认"));
+                        continue;
+                    }
                     let time = number(&state[field]);
                     text(
                         node,
@@ -821,7 +828,8 @@ fn outcome_label(outcome: &str) -> &'static str {
     }
 }
 
-const GENERAL_SWITCHES: [(&str, &str); 4] = [
+const GENERAL_SWITCHES: [(&str, &str); 5] = [
+    ("lock-display", "keepDisplayOnLock"),
     ("show-reset-feed", "showResetFeed"),
     ("show-workbuddy-history", "showWorkBuddyHistory"),
     ("tray-value", "showTrayValue"),
@@ -1121,14 +1129,6 @@ fn bind_input(field: &'static str, commit: impl Fn() + 'static) {
 
 pub fn start() {
     client_proxy::start();
-    on(&query(".window-title"), "mousedown", |event| {
-        if event.dyn_ref::<web_sys::MouseEvent>().is_some_and(|mouse| mouse.button() == 0) {
-            event.prevent_default();
-            spawn_local(async {
-                let _ = invoke("meternest_settings_drag", json!({})).await;
-            });
-        }
-    });
     on(&document(), "pointerdown", |_| {
         POINTER_INPUT.with(|input| input.set(true));
     });
@@ -1353,8 +1353,6 @@ pub fn start() {
                         add_time(str_val(time));
                     }
                 }
-                let height = 866.0;
-                let _ = invoke("meternest_settings_fit", json!({"height":height})).await;
             }
             Err(_) => show_message(tr!("读取设置失败，请关闭后重试")),
         }

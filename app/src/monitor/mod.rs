@@ -31,6 +31,9 @@ pub struct Monitor {
     pub panel_created: bool,
     pub panel_loaded: bool,
     pub panel_visible: bool,
+    pub inline_settings: bool,
+    pub reveal_generation: u32,
+    pub pending_settings: Option<&'static str>,
     open_panel_on_tray_release: bool,
     compact_heights: HashMap<(String, bool), f64>,
     single_provider_height: Option<f64>,
@@ -54,6 +57,7 @@ pub struct Monitor {
     pub(crate) codex_quota_session: Option<local_client::CodexSession>,
     pub(crate) subscription_requests: HashMap<String, u64>,
     codex_flight: Option<codex_quota::Flight>,
+    account_read_retries: usize,
     codex_sample_proxy: Option<String>,
     startup_codex_quota: Option<(local_client::CodexSession, Value, i64)>,
     notifications: ResetNotifications,
@@ -94,6 +98,9 @@ impl Monitor {
             panel_created: false,
             panel_loaded: false,
             panel_visible: false,
+            inline_settings: false,
+            reveal_generation: 0,
+            pending_settings: None,
             open_panel_on_tray_release: false,
             compact_heights: HashMap::new(),
             single_provider_height: None,
@@ -117,6 +124,7 @@ impl Monitor {
             codex_quota_session: None,
             subscription_requests: HashMap::new(),
             codex_flight: None,
+            account_read_retries: 0,
             codex_sample_proxy: None,
             startup_codex_quota: None,
             notifications: ResetNotifications::new(notification_history, cached_records),
@@ -751,7 +759,7 @@ impl Monitor {
     }
 
     fn can_keep_codex_quota(&self, error: &AppError) -> bool {
-        retryable_codex_error(error)
+        retain_codex_cache(error)
             && self.state["account"]["status"] == "ready"
             && self.codex_quota_session.as_ref().is_some_and(|session|
                 error.account_identity.as_deref() == Some(session.account_key.as_str())
@@ -760,8 +768,11 @@ impl Monitor {
 }
 
 fn apply_startup_codex_quota(state: &mut Value, cache: Option<&(local_client::CodexSession, Value, i64)>) {
-    if state["account"].is_null() {
+    if state["account"].is_null() || state["account"]["status"] == "unavailable" {
         if let Some((_, account, sampled_at)) = cache {
+            if state["account"]["status"] == "unavailable" {
+                state["accountError"] = state["account"]["message"].clone();
+            }
             state["account"] = account.clone();
             state["updatedAt"] = json!(to_iso(*sampled_at));
             state["accountFromStartupCache"] = json!(true);
@@ -822,6 +833,21 @@ fn check_panel_codex_login(core: &mut Core) {
             }
         }));
     });
+}
+
+// account/read can return an internal RPC error while the local client starts.
+// Do not treat an expired login, rate limit or unverified identity as transient.
+fn transient_account_read(error: &AppError) -> bool {
+    error.code == "CODEX_REQUEST_FAILED" && error.status == Some(1)
+        && error.account_identity.as_deref().is_some_and(|id| !id.is_empty())
+        && error.quota_diagnostic.as_ref().is_some_and(|d| {
+            d["rpcCode"] == -32603 && matches!(d["messageCategory"].as_str(),
+                Some("other" | "connection" | "timeout" | "proxy"))
+        })
+}
+
+fn retain_codex_cache(error: &AppError) -> bool {
+    retryable_codex_error(error) || transient_account_read(error)
 }
 
 fn retryable_codex_error(error: &AppError) -> bool {
@@ -931,7 +957,8 @@ pub fn show_panel(core: &mut Core) {
     resize_panel(core);
     core.monitor.panel_visible = true;
     if let Some(panel) = core.app.get_webview_window("panel") {
-        macos::panel::show(&panel);
+        core.monitor.reveal_generation = core.monitor.reveal_generation.wrapping_add(1);
+        macos::panel::show(&panel, core.monitor.pending_settings.is_some());
     }
     if core.monitor.panel_loaded {
         if let Some(panel) = core.app.get_webview_window("panel") {
@@ -949,10 +976,14 @@ pub fn show_panel(core: &mut Core) {
 
 pub fn hide_panel(core: &mut Core) {
     core.monitor.open_panel_on_tray_release = false;
-    if !core.monitor.panel_visible {
+    if !core.monitor.panel_visible && core.monitor.pending_settings.is_none() {
         return;
     }
     core.monitor.panel_visible = false;
+    core.monitor.pending_settings = None;
+    if let Some(panel) = core.app.get_webview_window("panel") {
+        let _ = panel.emit("panel-hidden", ());
+    }
     {
         let _ = core.app.run_on_main_thread(crate::macos::power::unregister_escape);
         macos::panel::hide(&core.app);
@@ -972,6 +1003,7 @@ pub fn toggle(core: &mut Core) {
 }
 
 pub fn on_tray_left_press(core: &mut Core) {
+    if core.monitor.pending_settings.is_some() { hide_panel(core); }
     crate::monitor::hover::hide(core);
     if core.monitor.panel_visible {
         hide_panel(core);
@@ -1009,7 +1041,7 @@ fn has_provider_tabs(core: &Core) -> bool {
 }
 
 pub fn resize_panel(core: &mut Core) {
-    if !core.monitor.panel_created {
+    if core.monitor.inline_settings || !core.monitor.panel_created {
         return;
     }
     let provider = core.monitor.state["provider"].as_str().unwrap_or("codex");
@@ -1056,7 +1088,11 @@ fn screen_geometry(app: &crate::desktop::AppHandle) -> Option<((f64, f64, f64, f
 }
 
 pub fn on_escape_key(core: &mut Core) {
-    if core.monitor.panel_visible {
+    if core.monitor.inline_settings {
+        if let Some(panel) = core.app.get_webview_window("panel") {
+            let _ = panel.emit("settings-back", ());
+        }
+    } else if core.monitor.panel_visible {
         hide_panel(core);
     }
 }
@@ -1149,6 +1185,26 @@ mod tests {
         assert_eq!(monitor.state["records"].as_array().unwrap().len(), 1);
         assert_eq!(monitor.state["feedUpdatedAt"], updated_at);
         assert_eq!(monitor.state["sources"], json!([]));
+    }
+
+    #[test]
+    fn warmup_panel_fallback_never_replaces_a_fresh_reading() {
+        let session = local_client::CodexSession { account_key: "a".into(), revision: "v1".into() };
+        let old = json!({"status":"ready","identity":"old","resetCredits":1});
+        let cache = (session, old.clone(), 123000);
+        let raw = json!({"account":{"status":"unavailable","message":"missing windows"}});
+        let mut view = raw.clone();
+        apply_startup_codex_quota(&mut view, Some(&cache));
+        assert_eq!(view["account"], old);
+        assert_eq!(view["updatedAt"], to_iso(123000));
+        assert_eq!(view["accountFromStartupCache"], true);
+        assert_eq!(view["accountError"], "missing windows");
+        assert_eq!(raw["account"]["status"], "unavailable");
+        let fresh = json!({"account":{"status":"ready","identity":"new","plan":"plus","resetCredits":0},
+            "updatedAt":to_iso(456000),"accountError":""});
+        let mut panel = fresh.clone();
+        apply_startup_codex_quota(&mut panel, Some(&cache));
+        assert_eq!(panel, fresh);
     }
 
     #[test]

@@ -82,9 +82,6 @@ pub fn initialization_script(core: &crate::core::Core) -> String {
 pub fn apply(core: &crate::core::Core) {
     let language = resolve(&core.prefs());
     let _ = crate::set_tray_menu(&core.app, language);
-    if let Some(window) = core.app.get_webview_window("settings") {
-        let _ = window.set_title(&format!("MeterNest · {}", text(language, "设置")));
-    }
     if let Some(window) = core.app.get_webview_window("panel") {
         let _ = window.set_title(text(language, "额度速览"));
     }

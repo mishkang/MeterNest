@@ -48,22 +48,13 @@ pub struct Core {
     pub monitor: Monitor,
     pub scheduler: Scheduler,
     pub wake: SystemWake,
-    pub settings: SettingsState,
+    pub lock_display: crate::macos::lock_display::State,
     pub ready: bool,
     pub client_proxy: crate::client_proxy::State,
     pub codex_switching: bool,
     pub workbuddy_accounts: crate::workbuddy::accounts::State,
     pub codex_login_cancel: Option<tokio::sync::watch::Sender<bool>>,
     pub packaged: bool,
-}
-
-/// settings.js window bookkeeping.
-pub struct SettingsState {
-    pub selected_page: String,
-    pub created: bool,
-    pub loaded: bool,
-    /// A queued navigation for a window that is still loading.
-    pub pending_navigate: Option<String>,
 }
 
 impl Core {

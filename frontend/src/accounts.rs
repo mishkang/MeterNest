@@ -89,7 +89,7 @@ fn run_with_pid(action: &str, account: &str, pid: Value) {
         disabled(&id("add-codex-account"), false);
         if action == "refresh-all" {
             flag(&id("refresh-codex-accounts"), "aria-busy", false);
-            text("refresh-codex-label", tr!("刷新列表"));
+            text("refresh-codex-label", tr!("刷新"));
         }
         disabled(&id("refresh-codex-accounts"), false);
         if restore_focus {
@@ -139,41 +139,70 @@ fn button(class: &str, value: &str, action: &str, id: &str) -> El {
     button
 }
 
+pub(crate) fn render_last_read(target: &str, sampled_at: Option<f64>) {
+    let element = id(target);
+    if let Some(at) = sampled_at.filter(|at| at.is_finite() && *at > 0.0) {
+        let date = crate::i18n::date_format(at, &[
+            ("timeZone", "Asia/Shanghai"),
+            ("month", "2-digit"), ("day", "2-digit"), ("hour", "2-digit"),
+            ("minute", "2-digit"), ("hourCycle", "h23"),
+        ]);
+        set_text(&element, &tr!("上次读取：{0}", date));
+        hidden(&element, false);
+    } else {
+        set_text(&element, "");
+        hidden(&element, true);
+    }
+}
+
 fn render_quota(container: &El, quota: &Value) {
     clear(container);
     let windows = seq(&quota["windows"]);
     let windows_row = el("div", "codex-account-quota-windows", "");
-    for window in windows {
-        let Some(percent) = window["remainingPercent"].as_f64() else { continue };
-        let percent = percent.clamp(0.0, 100.0);
+    let mut timed = Vec::new();
+    for minutes in [300.0, 10080.0] {
         let line = el("div", "codex-account-quota-line", "");
         let track = el("span", "codex-account-quota-track", "");
-        let fill = el("span", "codex-account-quota-fill", "");
-        style(&fill, "width", &format!("{percent}%"));
-        class(&fill, "low", percent <= 15.0);
         attr(&track, "aria-hidden", "true");
-        append(&track, &[fill]);
+        let sample = windows.iter()
+            .find(|w| w["windowDurationMins"].as_f64() == Some(minutes))
+            .and_then(|w| Some((w, w["remainingPercent"].as_f64()?)))
+            .filter(|(_, percent)| (0.0..=100.0).contains(percent));
+        let label = if let Some((window, percent)) = sample {
+            timed.push(window);
+            let fill = el("span", "codex-account-quota-fill", "");
+            style(&fill, "width", &format!("{percent}%"));
+            class(&fill, "low", percent <= 15.0);
+            append(&track, &[fill]);
+            tr!("{0}% 剩余", percent)
+        } else {
+            class(&line, "missing", true);
+            "--".into()
+        };
         append(&line, &[
-            el("span", "", crate::panel::duration(&window["windowDurationMins"])),
+            el("span", "", crate::panel::duration(&json!(minutes))),
             track,
-            el("strong", "codex-account-quota-percent", tr!("{0}% 剩余", percent)),
+            el("strong", "codex-account-quota-percent", label),
         ]);
         append(&windows_row, &[line]);
     }
-    if windows_row.has_child_nodes() {
-        append(container, &[windows_row]);
-    }
+    append(container, &[windows_row]);
     let details = el("div", "codex-account-quota-details", "");
     if let Some(count) = quota["resetCredits"].as_i64() {
-        append(&details, &[el("span", "", tr!("可用重置次数：{0}", count))]);
+        append(&details, &[el("span", "reset-count", tr!("可用重置次数：{0}", count))]);
     }
     let now = js_sys::Date::now();
-    for window in windows {
+    for window in timed {
+        if number(&window["windowDurationMins"]) == 300.0 && quota["pendingWindow"] == true {
+            append(&details, &[el("span", "", tr!("5小时窗口待确认"))]);
+            continue;
+        }
         let Some(at) = window["resetsAt"].as_f64()
             .map(|seconds| seconds * 1000.0)
             .filter(|time| time.is_finite() && *time > now)
         else { continue };
         let date = crate::i18n::date_format(at, &[
+            ("timeZone", "Asia/Shanghai"),
             ("month", "2-digit"), ("day", "2-digit"), ("hour", "2-digit"),
             ("minute", "2-digit"), ("second", "2-digit"), ("hourCycle", "h23"),
         ]);
@@ -184,23 +213,15 @@ fn render_quota(container: &El, quota: &Value) {
         };
         append(&details, &[el("span", "", label)]);
     }
-    if let Some(sampled) = quota["sampledAt"].as_f64().filter(|at| {
-        *at > 0.0 && (!windows.is_empty() || quota["resetCredits"].is_number())
-    }) {
-        let date = crate::i18n::date_format(sampled, &[("month", "2-digit"), ("day", "2-digit"), ("hour", "2-digit"), ("minute", "2-digit")]);
-        append(&details, &[el("span", "", tr!("上次读取：{0}", date))]);
-    }
-    if details.has_child_nodes() {
-        append(container, &[details]);
-    }
-    hidden(container, !container.has_child_nodes());
+    append(container, &[details]);
+    hidden(container, false);
 }
 
 fn render_subscription(metadata: &El, account: &Value) {
     clear(metadata);
     let plan = str_val(&account["plan"]);
     if !plan.is_empty() {
-        append(metadata, &[el("span", "", plan)]);
+        append(metadata, &[el("span", "plan-badge", plan)]);
     }
     if let Some(until) = account["subscriptionUntil"].as_f64().filter(|date| *date > 0.0) {
         let date = crate::i18n::date_format(until, &[
@@ -248,7 +269,9 @@ fn row(account: &Value, pending: bool) -> El {
     append(&copy, &[title]);
     let quota = el("div", "codex-account-quota", "");
     attr(&quota, "data-quota-account", account_id);
-    render_quota(&quota, &account["quota"]);
+    if !pending {
+        render_quota(&quota, &account["quota"]);
+    }
     append(&copy, &[quota]);
     append(&row, &[avatar, copy]);
     if pending {
@@ -276,6 +299,14 @@ fn render(state: &Value) {
             hidden(&id("detected-codex-section"), accounts.is_empty());
         } else if accounts.is_empty() {
             append(&section, &[el("p", "codex-account-empty", tr!("尚未添加 Codex 账号"))]);
+        }
+        if !pending {
+            let latest = accounts.iter().filter_map(|account| {
+                let quota = &account["quota"];
+                let sampled = quota["sampledAt"].as_f64().filter(|at| at.is_finite() && *at > 0.0)?;
+                (!seq(&quota["windows"]).is_empty() || quota["resetCredits"].is_number()).then_some(sampled)
+            }).reduce(f64::max);
+            render_last_read("codex-accounts-read", latest);
         }
         for account in crate::account_order::sorted(&section, accounts) {
             let item = row(account, pending);

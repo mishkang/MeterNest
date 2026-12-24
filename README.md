@@ -6,9 +6,16 @@ MeterNest 用来查看本机 Codex 账号的剩余额度，以及 WorkBuddy 的�
 
 ## 安装与使用
 
-适用于 **Apple 芯片（arm64）** 的 Mac，最低支持 **macOS 13.0 Ventura**。
+适用于 **Apple 芯片（ARM64）和 Intel（x86_64）** 的 Mac。MeterNest 最低支持 **macOS 13.0 Ventura**。请安装与处理器及系统版本兼容的 ChatGPT 和 WorkBuddy 客户端。
 
-使用 Homebrew 安装，或从 [GitHub Releases](https://github.com/mishkang/MeterNest/releases/latest) 下载 macOS ARM64 DMG。
+在「关于本机」中查看芯片或处理器，从 [GitHub Releases](https://github.com/mishkang/MeterNest/releases/latest) 已发布的文件中选择对应的安装包。
+
+| Mac 类型 | 安装包 |
+| --- | --- |
+| Apple 芯片（M 系列） | `MeterNest_<版本>_aarch64.dmg` |
+| Intel 处理器 | `MeterNest_<版本>_x86_64.dmg` |
+
+也可以使用 Homebrew 安装。它会自动选择与本机架构匹配的安装包。
 
 ```sh
 brew install --cask mishkang/tap/meternest
@@ -16,19 +23,21 @@ brew install --cask mishkang/tap/meternest
 
 手动安装步骤如下。
 
-1. 打开下载的 `MeterNest_<版本>_aarch64.dmg`。
+1. 打开与本机架构匹配的 DMG。
 2. 将 `MeterNest.app` 拖入「应用程序」，再从「应用程序」启动。
 3. 安装完成后，在 Finder 中推出安装镜像。
 
-MeterNest 启动后常驻菜单栏。点击 M 图标打开额度速览，再次点击或按 Esc 收起。右键图标可直接进入账号管理、打开设置、查看关于信息或退出应用。关闭设置窗口后，MeterNest 继续在后台运行。
+MeterNest 启动后常驻菜单栏。点击 M 图标打开额度速览，再次点击或按 Esc 收起。点击刷新右侧的齿轮，或从菜单栏右键菜单选择「设置」，可在当前速览框内打开设置。点击「返回」或按 Esc 逐级返回。右键菜单中的「账号管理」和「关于」也在速览框内打开。点击框外可收起速览框。
 
 ## 界面预览
 
-以下为 MeterNest 1.0.0 的界面预览。速览和设置窗口使用「海湾蓝」主题，账号、额度、积分、公开动态和任务记录均为模拟数据。菜单栏为示意图。
+以下截图来自 MeterNest 1.0.2 的速览与内嵌设置页，使用「海湾蓝」主题。账号、额度、积分、公开动态和任务记录均为模拟数据。菜单栏为示意图。
 
 ### macOS 状态栏
 
 <a href="docs/previews/macos-menu-bar.png"><img src="docs/previews/macos-menu-bar.png" width="360" alt="M 图标分别显示 Codex 64% 和 WorkBuddy 3,399.58 积分"></a>
+
+在「显示与启动 → 菜单栏与启动」中开启「锁屏时保持显示器常亮」后，MeterNest 运行期间约每 2 秒检查一次当前会话的锁屏状态。锁屏时请求阻止显示器因空闲而休眠，解锁、关闭开关或退出程序后释放请求。此功能不会模拟输入、修改系统电源设置或安排唤醒，不能阻止主动睡眠或显示器自身的节能操作。与 Codex 预热和计划唤醒相互独立。
 
 在「显示与启动」里开启「在图标右侧显示数值」，可选择在 M 图标旁显示 Codex 额度或 WorkBuddy 积分。
 
@@ -39,19 +48,21 @@ MeterNest 启动后常驻菜单栏。点击 M 图标打开额度速览，再次�
 | <img src="docs/previews/codex.png" width="270" alt="Codex 额度和公开动态"> | <img src="docs/previews/workbuddy.png" width="270" alt="WorkBuddy 积分和明细"> |
 
 
-### 设置窗口
+### 速览框内的设置
 
 | 账号管理 · Codex | 账号管理 · WorkBuddy |
 | --- | --- |
-| <a href="docs/previews/codex-accounts.png"><img src="docs/previews/codex-accounts.png" width="350" alt="Codex 账号列表和额度"></a> | <a href="docs/previews/workbuddy-accounts.png"><img src="docs/previews/workbuddy-accounts.png" width="350" alt="WorkBuddy 账号列表和积分"></a> |
+| <a href="docs/previews/codex-accounts.png"><img src="docs/previews/codex-accounts.png" width="270" alt="Codex 账号列表和额度"></a> | <a href="docs/previews/workbuddy-accounts.png"><img src="docs/previews/workbuddy-accounts.png" width="270" alt="WorkBuddy 账号列表和积分"></a> |
 
 | 显示与启动 | 刷新与网络 |
 | --- | --- |
-| <a href="docs/previews/display-startup.png"><img src="docs/previews/display-startup.png" width="350" alt="显示来源、菜单栏、登录启动和界面语言设置"></a> | <a href="docs/previews/refresh-network.png"><img src="docs/previews/refresh-network.png" width="350" alt="刷新间隔及代理设置"></a> |
+| <a href="docs/previews/display-startup.png"><img src="docs/previews/display-startup.png" width="270" alt="界面主题和显示来源"></a> | <a href="docs/previews/refresh-network.png"><img src="docs/previews/refresh-network.png" width="270" alt="刷新间隔与网络连接"></a> |
 
 | 自动任务 · WorkBuddy 签到 | 自动任务 · Codex 预热 |
 | --- | --- |
-| <a href="docs/previews/automation.png"><img src="docs/previews/automation.png" width="350" alt="WorkBuddy 签到通知、每日自动签到和手动签到"></a> | <a href="docs/previews/codex-automation.png"><img src="docs/previews/codex-automation.png" width="350" alt="Codex 账号预热设置"></a> |
+| <a href="docs/previews/automation.png"><img src="docs/previews/automation.png" width="270" alt="WorkBuddy 签到通知、每日自动签到和手动签到"></a> | <a href="docs/previews/codex-automation.png"><img src="docs/previews/codex-automation.png" width="270" alt="Codex 账号预热设置"></a> |
+
+<p align="center"><img src="docs/previews/about.png" width="270" alt="关于 MeterNest 1.0.2"></p>
 
 ## 额度速览
 
@@ -70,20 +81,23 @@ Codex 查询需要本机已安装并登录 Codex 客户端或 CLI。WorkBuddy �
 
 | 页面 | 主要选项 |
 | --- | --- |
-| 显示与启动 | Codex 和 WorkBuddy 默认都显示，至少保留一个。可独立控制 Codex 公开动态和 WorkBuddy 积分与模型明细。登录时启动和图标旁数值默认关闭。 |
+| 显示与启动 | Codex 和 WorkBuddy 默认都显示，至少保留一个。可独立控制 Codex 公开动态和 WorkBuddy 积分与模型明细。登录时启动、图标旁数值和锁屏时保持显示器常亮默认关闭。 |
 | 刷新与网络 | 默认每 1 分钟刷新 Codex 额度，每 5 分钟刷新 WorkBuddy 积分。公开动态和 WorkBuddy 模型配置均默认每 10 分钟刷新。四项间隔可独立设置。 |
 | 账号管理 | 在 Codex 和 WorkBuddy 页签切换。通过各账号的「⋯ → 自动任务」管理预热、签到和通知。 |
 
 macOS 的「刷新与网络」默认选择代理模式，预填地址为 `http://127.0.0.1:7897`。可按本机环境选择代理或直连。设置支持 HTTP、HTTPS、SOCKS4 和 SOCKS5 地址。WorkBuddy 使用独立的连接方式，Codex 预热访问本机回环地址时始终直连。
 
-### ChatGPT 客户端代理
+### 客户端代理
 
-在「刷新与网络 → 客户端代理」中开启，默认关闭。点击「设置」可跟随 MeterNest 的 HTTP 代理或填写独立地址。自定义地址预填 `http://127.0.0.1:7899`。跟随模式遇到直连、非 HTTP 代理或包含凭据的地址时暂停恢复。「测试代理」检查 TCP 端口，无法证明所有请求均经过代理。
+ChatGPT 与 WorkBuddy 的代理开关和地址独立保存。仅在开关打开且有可用 HTTP 代理地址时传递代理参数，关闭开关或清空地址后正常启动。跟随网络代理时，直连模式不传代理参数。
 
-在额度速览的 Codex 页签，点击「刷新」左侧的「启动」可按客户端代理设置启动。已使用相同代理的客户端会直接激活，参数不匹配时需确认重启。从 Dock 打开客户端时，MeterNest 仅在启动后检查代理配置，无需无障碍权限。
+WorkBuddy 速览右上角的「启动」和设置中的「使用代理启动」共用同一启动逻辑。设置弹窗的启动按钮会先保存当前配置。预览其他账号时，速览启动按钮替换为「切换账号」。已经运行的 WorkBuddy 会直接激活，修改代理后请退出客户端再从 MeterNest 启动。
 
-监听仅在 MeterNest 运行期间生效。需要登录后自动监听时，请同时打开「显示与启动」中的登录启动。仅处理 `/Applications/ChatGPT.app`（`com.openai.codex`）。启动后先检查参数，系统允许时同时核对环境变量。自动恢复时，MeterNest 仅在本次启动的主进程日志出现初始化完成标记后才尝试重启，启动后 30 秒内未确认则跳过。若配置缺失且端口可连接，可能正常退出并重启一次，首次启动到恢复前仍可能产生直连请求。为避免中断任务，MeterNest 启动时只接管最近 15 秒内启动的客户端。已有会话请保存进度后点击「使用代理启动」。退出等待上限为 30 秒，60 秒内最多请求一次重启。关掉监听不会撤销当前进程已经使用的代理。
+#### ChatGPT 客户端代理
 
+在「刷新与网络 → 客户端代理」中开启，默认关闭。点击「设置」可跟随 MeterNest 的 HTTP 代理或填写独立地址。自定义地址预填 `http://127.0.0.1:7899`。跟随模式遇到直连、非 HTTP 代理或包含凭据的地址时正常启动且不传代理参数。「测试代理」检查 TCP 端口，无法证明所有请求均经过代理。
+
+在额度速览的 Codex 页签，点击「刷新」左侧的「启动」可按客户端代理设置启动。已使用相同代理的客户端会直接激活，参数不匹配时需确认重启。从 Dock 或 Finder 打开 ChatGPT 时，MeterNest 不监听启动事件、不注入代理参数，也不会自动重启客户端。关闭代理不会撤销已运行进程的代理参数。
 
 ### WorkBuddy 客户端登录与网页授权
 
@@ -92,7 +106,7 @@ macOS 的「刷新与网络」默认选择代理模式，预填地址为 `http:/
 | 方式 | 用途 | 如何设置 |
 | --- | --- | --- |
 | 客户端登录 | 供 WorkBuddy 客户端使用。导入登录备份后，可在 MeterNest 切换本机 WorkBuddy 的登录账号。 | 在 WorkBuddy 客户端完成登录，再到「账号管理 → WorkBuddy → 检测到的本机账号」点击「导入」。 |
-| 网页授权 | 让 MeterNest 独立查询该账号的积分，并执行已启用的签到。授权有效时，WorkBuddy 退出后仍可使用这些功能。 | 在「账号管理 → WorkBuddy」点击「添加账号」，在浏览器完成授权。已在列表中的账号可通过「⋯ → 重新授权积分」恢复授权。 |
+| 网页授权 | 让 MeterNest 独立查询该账号的积分，并执行已启用的签到。授权有效时，WorkBuddy 退出后仍可使用这些功能。 | 在「账号管理 → WorkBuddy」点击「添加」，在浏览器完成授权。已在列表中的账号可通过「⋯ → 重新授权积分」恢复授权。 |
 
 - **切换客户端账号**：先退出 WorkBuddy，再在 MeterNest 的账号列表中选择「⋯ → 切换账号」。此操作需要目标账号已有客户端登录备份。下次打开 WorkBuddy 时，客户端会读取切换后的登录信息。
 - **恢复客户端登录**：看到「需重新登录」时，通过「⋯ → 重新登录」打开 WorkBuddy 并登录同一账号。对于已经保存过客户端登录备份的账号，MeterNest 会在下次打开账号管理或刷新 WorkBuddy 积分时核对身份并更新备份。首次保存客户端登录仍需导入一次。
@@ -103,13 +117,14 @@ macOS 的「刷新与网络」默认选择代理模式，预填地址为 `http:/
 
 新添加或导入的 Codex 账号默认开启操作通知、每周和 5 小时窗口到期预热、系统睡眠时到点唤醒。每日定时预热默认关闭，预存本地时间 06:00、11:02、16:05、21:06。系统唤醒需授权安装组件后生效。已有账号配置保持不变，WorkBuddy 自动签到默认关闭。
 
-- **Codex 预热**支持手动执行、在每日指定的本机时间执行，以及在 5 小时或每周额度窗口到期时检查。手动预热会先检查所选账号的可用额度窗口，5 小时窗口空闲或到期、或周窗口到期时才发出预热请求。预热会消耗少量额度，不会增加或重置额度。
+- **Codex 预热**支持手动执行、在每日指定的本机时间执行，以及在 5 小时或每周额度窗口到期时检查。手动预热会先检查所选账号的可用额度窗口，5 小时窗口空闲或到期、或周窗口到期时才发出预热请求。多个账号同时到期时，按账号管理列表中的账号顺序依次执行。预热会消耗少量额度，不会增加或重置额度。
 - **WorkBuddy 签到**支持手动执行或按北京时间每日执行，签到开关和记录按账号保存。由服务端要求在客户端签到时，账号页会显示「请在 WorkBuddy 客户端签到」。
 - **系统唤醒**可配合 Codex 预热计划，在电脑睡眠时尝试提前约 30 秒唤醒。定时唤醒系统后等待 30 秒，再重新检查账号和额度。Mac 已醒时立即检查，屏幕熄灭时也可执行。此功能需在正式安装的应用中授权组件，关机后不执行。
 
+- **额度速览 → Codex → 切换账号** Codex 和 WorkBuddy 下拉列表分别沿用账号管理中的拖拽顺序，已保存的当前账号保留原位置。Codex 显示邮箱，WorkBuddy 显示昵称。「当前」标识登录账号，勾选表示正在预览的账号。Codex 下拉列表显示各账号 5 小时和 1 周剩余额度，低于 20% 时标红。所有套餐的 5 小时额度缺失或未读取时统一显示 `--`，不根据套餐名或积分状态推断。选择其他账号只预览缓存。要更改本机登录，请点击顶部「切换账号」，核对邮箱并确认。切换流程与账号管理相同。
 - **额度速览 → Codex → 刷新** 只刷新当前登录账号的额度和已开启的公开动态。设置里的「Codex 额度」间隔只用于当前登录账号，公开动态按自己的间隔自动刷新。
 - **账号管理 → Codex → 切换账号** 时请先保存任务。若客户端正在运行，确认后先验证目标账号和已启用的代理，再正常退出客户端，等待原进程结束后切换并重新启动。启用客户端代理时直接带代理启动。退出等待超过 30 秒会取消切换，不强制退出。原本未运行时只切换账号。
-- **账号管理 → Codex → 刷新列表** 位于「添加账号」左侧。点击后重新读取账号和登录状态，更新所有可用账号的额度、重置次数、套餐和有效期，不切换账号。
+- **账号管理 → Codex → 刷新** 位于「添加」左侧。点击后重新读取账号和登录状态，按列表从上到下依次更新可用账号的额度、重置次数、套餐和有效期，不切换账号。
 - **账号列表自动检查** 在启动时执行一次，之后按各账号的 5 小时额度恢复、7 天额度恢复和套餐到期时间分别刷新，每个账号每 30 分钟保底一次。多个时间重合时只查一次。列表检查不会唤醒电脑，离线或休眠期间错过的检查在恢复后补做。
 
 WorkBuddy 积分页的「刷新」会查询所有独立授权有效的账号。
@@ -120,7 +135,7 @@ WorkBuddy 积分页的「刷新」会查询所有独立授权有效的账号。
 
 每日定时使用本机时区，WorkBuddy 每日签到按北京时间划分日期。5 小时或每周窗口到期预热按服务返回的窗口判断，其他窗口仍可独立配置每日定时预热。预热结果未确认时保留状态，避免自动重发造成重复消耗；账号切换后，旧请求的结果只归入原账号记录。
 
-设置页按账号缓存三个时间。MeterNest 预热请求成功完成，或读到客户端对话开启的已使用 5 小时窗口时，原「本次预热完成时间」移到「上次」，新记录写入「本次」，「下次额度恢复时间」取当时 5 小时和 1 周额度窗口中最近的未来恢复时间。额度尚未读到时，恢复时间由下一次查询补齐。客户端窗口的开始时间用其恢复时间减去 5 小时推算，同一窗口重复刷新只记一次。三个时间在应用重启后保留，等下一次完成记录再轮转。实际任务按设置和额度窗口调度。
+设置页按账号缓存三个时间。MeterNest 预热请求成功完成，或读到客户端对话开启的已使用 5 小时窗口时，原「本次预热完成时间」移到「上次」，新记录写入「本次」，「下次额度恢复时间」取当时 5 小时和 1 周额度窗口中最近的未来恢复时间。额度尚未读到时，恢复时间由下一次查询补齐。客户端窗口的开始时间用其恢复时间减去 5 小时推算，同一窗口重复刷新只记一次。三个时间在应用重启后保留，等下一次完成记录再轮转。5 小时窗口到期后等待 5 秒再读取额度并决定是否预热，周窗口和每日计划独立调度。未使用且恢复时间随采样移动的窗口显示待确认，不作为固定到期时间。预热请求完成后若窗口尚未确认，约 8 秒后安排一次只读复查，不重复发送对话。复查后窗口仍待确认时，可手动点击「重新预热」。发送前会重新查询额度，自动预热仍执行原有去重规则。每个账号本地保留最近 16 次完成请求的模型、完成时间、前后额度窗口及确认状态，另记最近一次跳过原因。
 
 ## 本地数据
 
@@ -138,6 +153,8 @@ macOS 的偏好设置、公开动态缓存、通知记录和自动任务记录�
 
 **仅在用户明确要求打包时才生成安装包。** 日常功能开发、界面调整和问题修复默认只做修改与必要验证，不自动打包，也不自动递增版本号。一次打包请求仅适用于当次任务，不延续到后续需求。
 
+**每次构建或打包默认保持当前版本号。** 只有用户在对话中明确要求本次增加版本号时，才使用 `--bump`。仅要求构建、打包或重新打包均不升版。升版授权仅限当次任务，后续构建恢复默认规则。
+
 打包时不备份上一版安装包。同名 DMG 直接覆盖，除非用户明确要求保留备份。
 
 桌面程序由 Rust 实现，使用 Tao 管理原生窗口、Wry 调用系统 WebView，托盘和菜单由 tray-icon 与 Muda 提供。界面交互编译为 WebAssembly，并沿用 HTML 和 CSS。构建需要 Rust stable、WebAssembly 标准库和与前端依赖同版本的 wasm-bindgen CLI。macOS 需要 Xcode Command Line Tools。
@@ -152,21 +169,29 @@ cargo test --locked
 | 命令 | 用途 |
 | --- | --- |
 | `cargo run --locked -p xtask -- dev` | 构建界面资源并启动开发应用。 |
-| `cargo run --locked -p xtask -- mac` | 递增版本并构建 macOS ARM64 DMG。 |
+| `cargo run --locked -p xtask -- mac` | 保持当前版本并构建 macOS ARM64 DMG。 |
 | `cargo run --locked -p xtask -- mac --no-bump` | 保持当前版本并构建 macOS ARM64 DMG。 |
+| `cargo run --locked -p xtask -- mac-intel` | 保持当前版本并构建 Intel DMG。 |
+| `cargo run --locked -p xtask -- mac-intel --no-bump` | 保持当前版本并构建 Intel DMG。 |
+| `cargo run --locked -p xtask -- mac-all` | 保持当前版本，生成两个同版本的独立 DMG。 |
+| `cargo run --locked -p xtask -- mac-all --no-bump` | 保持当前版本，生成两个独立 DMG。 |
+
+构建 Intel 包前运行 `rustup target add x86_64-apple-darwin`。从 Intel Mac 交叉构建 Apple 芯片包时还需运行 `rustup target add aarch64-apple-darwin`。M 系列 Mac 上的 `mac` 命令仍使用原有的 `target/release`。Intel 产物使用 `target/x86_64-apple-darwin/release`。交叉编译无需 Rosetta。
+
+`mac-all` 只生成一次界面资源。两个版本使用同一份业务代码、应用标识、配置和数据格式。签名前用 `lipo -archs` 核对主程序和唤醒组件，架构不符时终止打包。
 
 `xtask` 先生成 WASM 界面资源，再构建 Rust 主程序。macOS 构建同时编译唤醒组件。可使用 `METERNEST_WASM_BINDGEN` 指定 wasm-bindgen 路径。
 
-DMG 保留 660 × 400 的 Finder 安装布局和 100 px 图标，挂载过程中保持 Finder 安装窗口关闭。macOS 应用沿用 ad-hoc 签名。构建结果写入 `release/`。默认打包时递增版本，使用 `--no-bump` 保持当前版本。
+DMG 保留 660 × 400 的 Finder 安装布局和 100 px 图标，挂载过程中保持 Finder 安装窗口关闭。macOS 应用沿用 ad-hoc 签名。构建结果写入 `release/`。三个打包命令均保留 `--no-bump`，其效果与不传参数相同。明确要求升版时追加 `--bump`，其中 `mac-all --bump` 仅递增一次，两个安装包共用新版本号。
 
 ### macOS 打包汇报格式
 
 每次打包完成后，按以下顺序汇报，并把本次打包的版本、主要改动和验证结果记在对应版本的维护记录中。
 
-1. **打包结果和版本**。写明 MeterNest macOS Apple 芯片（ARM64）打包完成。升版时写「版本 旧版本 → 新版本」，使用 `--no-bump` 时写「版本保持 原版本」。
+1. **打包结果和版本**。写明本次完成的架构，Apple 芯片（ARM64）、Intel（x86_64）或两者。升版时写「版本 旧版本 → 新版本」，未升版时写「版本保持 原版本」。
 2. **本次改动**。用一小段话说明安装包包含的主要变更和用户能看到的效果。
 3. **验证结果和签名**。列出实际执行的测试、实机验证和 DMG 完整性校验，注明尚未验证的关键流程，并如实写明应用的签名状态。
-4. **安装包下载**。最后单独一行放本次生成的 DMG 下载链接，链接文字使用「下载 MeterNest_<版本>_aarch64.dmg」。
+4. **安装包下载**。每个 DMG 下载链接单独一行，链接文字使用「下载 MeterNest_<版本>_aarch64.dmg」或「下载 MeterNest_<版本>_x86_64.dmg」。
 
 ### 实现目录
 
@@ -182,6 +207,10 @@ DMG 保留 660 × 400 的 Finder 安装布局和 100 px 图标，挂载过程中
 macOS 查询 WorkBuddy 时，受限的运行时桥接仍从已安装的客户端调用原有的凭据解码、请求传输和客户端图标读取能力。积分明细、分页、型号和优惠规则、签到结果判断由 Rust 执行。密钥、令牌和请求头保留在 WorkBuddy 的短时运行进程内。
 
 ### 回归验证
+
+新增或修改按钮时，核对同组按钮在默认、悬停、按下、点击后、关闭弹窗及页面返回时的边框和圆角。鼠标操作与自动聚焦应避免额外亮边、双重描边或焦点阴影，键盘导航保留内侧焦点提示。
+
+在 Intel Mac 或已安装 Rosetta 的 Apple 芯片 Mac 上，使用下列测试和桌面烟测命令时，在 `--locked` 后加入 `--target x86_64-apple-darwin` 可运行 Intel 版本。无法执行 Intel 程序时，给 `cargo test` 增加 `--no-run` 可检查编译与链接，汇报时单独注明未运行的项目。双架构打包后分别校验 DMG、签名、包内版本及架构，并比较应用资源。Intel 真机还需验证客户端联动、菜单栏和睡眠唤醒。
 
 ```sh
 cargo run --locked -p xtask -- prepare

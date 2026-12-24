@@ -231,20 +231,49 @@ fn render_balance(data: &mut Value, row: Account, busy: bool) {
     }
 }
 
+fn panel_action(lapsed: bool, conflict: bool, saved: bool) -> &'static str {
+    if lapsed { "relogin" } else if conflict { "resolve" } else if saved { "switch" } else { "import" }
+}
+
+pub(crate) fn panel_switch(core: &mut Core, id: &str, action: &str) -> Result<Value, AppError> {
+    let rows = catalog(core);
+    let row = rows.get(id).ok_or_else(|| AppError::message("未找到 WorkBuddy 账号。"))?;
+    let (configured, conflict) = super::desktop_accounts::login_state();
+    if core.workbuddy_accounts.switching || core.workbuddy_accounts.login.is_some()
+        || (!conflict && configured.as_deref() == Some(id))
+        || action != panel_action(row.desktop_lapsed, conflict, row.desktop_saved)
+    {
+        return Err(AppError::message("客户端状态已变化，请重新确认切换。"));
+    }
+    let op = if action == "switch" { "switch-client" } else { "open-client" };
+    command(core, &json!({"action":op, "id":id}))?;
+    Ok(Value::Null)
+}
+
+fn switch_result(core: &Core, id: &str, error: Option<&str>) {
+    if let Some(panel) = core.app.get_webview_window("panel") {
+        let rows = previews(core);
+        let _ = panel.emit("workbuddy-previews", rows.clone());
+        let confirmed = rows.as_array().is_some_and(|items| items.iter().any(|r| r["id"] == id && r["active"] == true));
+        let _ = panel.emit("workbuddy-switch-result", json!({"id":id,"confirmed":confirmed,"error":error}));
+    }
+}
+
 pub(crate) fn previews(core: &Core) -> Value {
     let rows = catalog(core);
     if rows.is_empty() {
         return json!([]);
     }
-    let active = desktop_id();
-    Value::Array(rows.into_iter().filter(|(id, _)| Some(id) != active.as_ref()).map(|(id, row)| {
+    let (configured, conflict) = super::desktop_accounts::login_state();
+    let active = configured.filter(|_| !conflict);
+    Value::Array(rows.into_iter().map(|(id, row)| {
         let mut account = row.balance;
         if !account.is_object() {
             account = json!({});
         }
         account["identity"] = json!(row.name);
         let updated = (row.at > 0).then(|| crate::util::to_iso(row.at));
-        json!({"id":id, "name":row.name, "preview":{"account":account,"updatedAt":updated,"error":row.error}})
+        json!({"switchAction":panel_action(row.desktop_lapsed, conflict, row.desktop_saved), "active":active.as_ref() == Some(&id), "id":id, "name":row.name, "preview":{"account":account,"updatedAt":updated,"error":row.error}})
     }).collect())
 }
 
@@ -283,7 +312,7 @@ pub(crate) fn snapshot(core: &Core) -> Value {
 }
 
 fn emit(core: &Core, message: &str) {
-    if let Some(window) = core.app.get_webview_window("settings") {
+    for window in crate::windows::settings_windows(core) {
         let mut state = snapshot(core);
         state["message"] = json!(message);
         let _ = window.emit("meternest-workbuddy-accounts", state);
@@ -480,6 +509,7 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
                             }
                             sync_desktop_name(core);
                             crate::monitor::refresh_workbuddy(core, true);
+                            switch_result(core, &id, saved.as_ref().err().map(|e| e.message.as_str()));
                             emit(
                                 core,
                                 saved.err().as_ref().map_or(
@@ -499,6 +529,7 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
                                 }
                             }
                             crate::monitor::refresh_workbuddy(core, true);
+                            switch_result(core, &id, Some(&error.message));
                             emit(core, &error.message);
                         }
                     }
@@ -506,12 +537,7 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
             });
         }
         Some("open-client") => {
-            let application = std::process::Command::new("/usr/bin/open")
-                .args(["-a", "WorkBuddy"])
-                .status()?;
-            if !application.success() {
-                return Err(AppError::message("未找到 WorkBuddy 客户端。"));
-            }
+            crate::client_proxy::launch_workbuddy(core)?;
         }
         Some("remove") if row_exists => {
             let (desktop, conflict) = super::desktop_accounts::status();

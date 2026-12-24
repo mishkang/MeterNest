@@ -3,12 +3,15 @@ use crate::codex_accounts::{self, AutomationProfile};
 
 const LIST_FALLBACK_MS: i64 = 30 * 60_000;
 const CONFIGS: &str = "codexAccountAutomation";
+const ACCOUNT_ORDER: &str = "codexAccountOrder";
 
 #[derive(Default)]
 pub(super) struct Background {
     pub(super) identifying_native: bool,
     pub(super) running: Option<String>,
     sending: bool,
+    manual_order: std::collections::VecDeque<String>,
+    manual_native: Option<String>,
     requested_accounts: std::collections::HashSet<String>,
     last_poll: HashMap<String, i64>,
     next_check: HashMap<String, i64>,
@@ -18,6 +21,29 @@ pub(super) struct Background {
 
 fn configured(core: &Core) -> Map<String, Value> {
     core.store.get(CONFIGS).as_object().cloned().unwrap_or_default()
+}
+
+fn stored_order(core: &Core) -> Vec<String> {
+    core.store.get(ACCOUNT_ORDER).as_array().into_iter().flatten()
+        .filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
+pub fn set_order(core: &mut Core, value: &Value) -> Result<(), AppError> {
+    let requested = value.as_array().ok_or_else(|| AppError::message("无效的账号排序。"))?;
+    let known: std::collections::HashSet<String> = codex_accounts::saved_accounts(core.store.codex_accounts_path())?
+        .as_array().into_iter().flatten().filter_map(|row| row["id"].as_str()).map(str::to_owned).collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut order = Vec::new();
+    for item in requested {
+        let id = item.as_str().filter(|id| !id.is_empty()).ok_or_else(|| AppError::message("无效的账号排序。"))?;
+        if known.contains(id) && seen.insert(id.to_owned()) {
+            order.push(id.to_owned());
+        }
+    }
+    core.store.set(ACCOUNT_ORDER, json!(order))?;
+    tick_background(core, now_ms());
+    arm(core);
+    Ok(())
 }
 
 pub fn preferences(core: &Core, id: &str) -> Value {
@@ -96,6 +122,7 @@ pub fn forget(core: &mut Core, id: &str) {
     core.scheduler.background.next_check.remove(id);
     core.scheduler.background.last_poll.remove(id);
     core.scheduler.background.requested_accounts.remove(id);
+    core.scheduler.background.manual_order.retain(|key| key != id);
     core.scheduler.background.messages.remove(id);
     core.scheduler.background.support.remove(id);
     publish(core);
@@ -126,13 +153,32 @@ fn native_busy(core: &Core) -> bool {
     enabled(&core.scheduler.state["codex"], "checking") || core.scheduler.busy.get("codex") == Some(&true)
 }
 
+// One read-only verification. Never send another conversation on a missing sample.
+pub(super) fn verify_later(core: &Core, id: String, completed: i64) {
+    let handle = core.handle.clone();
+    handle.clone().spawn_task(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(VERIFY_DELAY_MS as u64)).await;
+        handle.post_job(Box::new(move |core| {
+            let history = record(core, "codex", &id);
+            if core.scheduler.disposed || !scheduler_enabled(core, "codex")
+                || history["pendingWindow"] != true || history["warmupAt"] != completed { return; }
+            if native_id(core) == Some(&id) {
+                crate::monitor::codex_quota::after_warmup(core, id, |_, _| {});
+            } else if core.scheduler.background.last_poll.contains_key(&id) {
+                core.scheduler.background.requested_accounts.insert(id);
+                arm(core);
+            }
+        }));
+    });
+}
+
 fn next_task(config: &Value, history: &Value, now: i64) -> Option<i64> {
     let times = config["times"].as_array().into_iter().flatten()
         .filter(|_| enabled(config, "daily"))
         .filter_map(|clock| next_local_slot(now, clock.as_str()?));
-    let windows = ["windowEnd", "weeklyWindowEnd"].into_iter()
+    let windows = [reset_deadline(history), history["weeklyWindowEnd"].as_i64()].into_iter().flatten()
         .filter(|_| enabled(config, "onReset"))
-        .filter_map(|field| history[field].as_i64().filter(|end| *end > now));
+        .filter(|end| *end > now);
     times.chain(windows).min()
 }
 
@@ -156,15 +202,23 @@ fn next_background_check(task: Option<i64>, poll: i64,
     task.into_iter().chain(online.then_some(poll)).min().map(|at| at.max(settle))
 }
 
-pub(crate) fn first_native_sample(core: &mut Core, id: &str, account: Option<&Value>, at: i64) {
+pub(crate) fn record_native_sample(core: &mut Core, id: &str, account: Option<&Value>, at: i64) {
     if native_id(core) != Some(id) || !core.scheduler.background.last_poll.contains_key(id) {
         core.scheduler.background.last_poll.insert(id.to_owned(), at);
-        if let Some(account) = account {
-            codex_accounts::quota::remember_and_publish(core, id, account, at);
-        } else {
-            codex_accounts::subscription::refresh(core, Some(id), "", false);
-        }
+        let plan = account.and_then(|value| value["plan"].as_str()).unwrap_or("");
+        codex_accounts::subscription::refresh(core, Some(id), plan, false);
     }
+    // An unsuccessful startup read already sets last_poll. It must not
+    // prevent the first successful warm-up from filling in plan and credits.
+    if let Some(account) = account {
+        codex_accounts::quota::publish_full(core, id, account, at);
+    }
+}
+
+fn sort_candidates(rows: &mut [(i64, String, bool)], order: &[String]) {
+    rows.sort_by_key(|(at, id, _)| {
+        (*at, order.iter().position(|ordered| ordered == id).unwrap_or(usize::MAX))
+    });
 }
 
 fn candidates(core: &Core, now: i64, wake_only: bool) -> Vec<(i64, String, bool)> {
@@ -174,6 +228,11 @@ fn candidates(core: &Core, now: i64, wake_only: bool) -> Vec<(i64, String, bool)
         return Vec::new();
     }
     let settle = super::super::system_wake::settling_deadline(core, now).unwrap_or(0);
+    if !wake_only && core.monitor.network {
+        if let Some(id) = core.scheduler.background.manual_order.front() {
+            return vec![(now.max(settle), id.clone(), true)];
+        }
+    }
     let configs = configured(core);
     if wake_only && configs.is_empty() { return Vec::new(); }
     let Ok(catalog) = codex_accounts::saved_accounts(core.store.codex_accounts_path()) else { return Vec::new() };
@@ -181,7 +240,7 @@ fn candidates(core: &Core, now: i64, wake_only: bool) -> Vec<(i64, String, bool)
     if !wake_only {
         codex_accounts::quota::attach(&core.store, &mut catalog);
     }
-    catalog["accounts"].as_array().into_iter().flatten().filter_map(|row| {
+    let mut rows: Vec<_> = catalog["accounts"].as_array().into_iter().flatten().filter_map(|row| {
         let id = row["id"].as_str()?;
         let last = core.scheduler.background.last_poll.get(id).copied();
         let poll = list_deadline(row, last, now);
@@ -201,7 +260,9 @@ fn candidates(core: &Core, now: i64, wake_only: bool) -> Vec<(i64, String, bool)
         let list_request = !wake_only && core.monitor.network && at > now
             && core.scheduler.background.requested_accounts.contains(id);
         Some((if list_request { now.max(settle) } else { at }, id.to_owned(), list_request))
-    }).collect()
+    }).collect();
+    sort_candidates(&mut rows, &stored_order(core));
+    rows
 }
 
 pub(super) fn background_deadline(core: &Core, now: i64, wake_only: bool) -> Option<i64> {
@@ -220,7 +281,8 @@ fn check_at(core: &Core, id: &str, config: &Value, history: &Value, now: i64, fu
     let scanned_at = history["lastStartedAt"].as_i64().unwrap_or(0);
     let newest_due = due.iter().filter_map(|key| key.split_once(':'))
         .filter_map(|(kind, timestamp)| match kind {
-            "reset" | "weekly" => timestamp.parse::<i64>().ok(),
+            "reset" => timestamp.parse::<i64>().ok()?.checked_add(RESET_DELAY),
+            "weekly" => timestamp.parse::<i64>().ok(),
             _ => None,
         }).max().unwrap_or(0);
     let overdue_daily = enabled(config, "daily") && config["times"].as_array().into_iter().flatten()
@@ -229,32 +291,57 @@ fn check_at(core: &Core, id: &str, config: &Value, history: &Value, now: i64, fu
     if newest_due > scanned_at || overdue_daily { now } else { scheduled }
 }
 
-impl Background {
-    fn request_accounts(&mut self, catalog: &Value, native: Option<&str>) {
-        self.requested_accounts = catalog.as_array().into_iter().flatten()
-            .filter(|row| !enabled(row, "needsLogin"))
-            .filter_map(|row| row["id"].as_str())
-            .filter(|&id| Some(id) != native && Some(id) != self.running.as_deref())
-            .map(str::to_owned).collect();
-    }
+fn refresh_order(rows: &Value, order: &[String], running: Option<&str>) -> std::collections::VecDeque<String> {
+    let mut ids: Vec<_> = rows.as_array().into_iter().flatten()
+        .filter(|row| !enabled(row, "needsLogin"))
+        .filter_map(|row| row["id"].as_str())
+        .filter(|id| Some(*id) != running)
+        .collect();
+    ids.sort_by_key(|id| order.iter().position(|key| key == id).unwrap_or(usize::MAX));
+    ids.into_iter().map(str::to_owned).collect()
 }
 
 pub(crate) fn list_pending(core: &Core) -> bool {
     let bg = &core.scheduler.background;
-    bg.running.is_some() || !bg.requested_accounts.is_empty()
+    bg.running.is_some() || !bg.manual_order.is_empty() || !bg.requested_accounts.is_empty()
 }
 
-pub(crate) fn refresh_saved(core: &mut Core) {
-    let Ok(rows) = codex_accounts::saved_accounts(core.store.codex_accounts_path()) else { return };
-    let native = native_id(core).map(str::to_owned);
-    core.scheduler.background.request_accounts(&rows, native.as_deref());
+pub(crate) fn refresh_saved(core: &mut Core, catalog: &Value) {
+    let rows = &catalog["accounts"];
+    let order = stored_order(core);
+    let bg = &mut core.scheduler.background;
+    bg.manual_order = refresh_order(rows, &order, bg.running.as_deref());
+    let detected = catalog["detected"].as_array().into_iter().flatten();
+    bg.manual_native = rows.as_array().into_iter().flatten().chain(detected)
+        .find(|row| enabled(row, "active")).and_then(|row| row["id"].as_str()).map(str::to_owned);
+    // The separate detected section follows saved accounts.
+    if let Some(id) = &bg.manual_native {
+        if bg.running.as_ref() != Some(id) && !bg.manual_order.contains(id) {
+            bg.manual_order.push_back(id.clone());
+        }
+    }
     tick_background(core, now_ms());
     arm(core);
 }
 
 pub(super) fn tick_background(core: &mut Core, now: i64) {
-    if let Some((at, id, list_request)) = candidates(core, now, false).into_iter().filter(|(at, _, _)| *at <= now).min() {
+    if let Some((at, id, list_request)) = candidates(core, now, false).into_iter().find(|(at, _, _)| *at <= now) {
         core.scheduler.background.requested_accounts.remove(&id);
+        if list_request && core.scheduler.background.manual_order.front() == Some(&id) {
+            core.scheduler.background.manual_order.pop_front();
+            codex_accounts::subscription::refresh(core, Some(&id), "", true);
+            core.scheduler.background.last_poll.insert(id.clone(), now);
+            if native_id(core) == Some(&id) || core.scheduler.background.manual_native.as_ref() == Some(&id) {
+                core.scheduler.background.running = Some(id.clone());
+                crate::monitor::codex_quota::check(core, id, now, |core, _| {
+                    core.scheduler.background.running = None;
+                    arm(core);
+                });
+            } else {
+                start_background(core, id, ReadKind::ListRefresh);
+            }
+            return;
+        }
         if list_request {
             start_background(core, id, ReadKind::ListRefresh);
             return;
@@ -264,11 +351,8 @@ pub(super) fn tick_background(core: &mut Core, now: i64) {
             // Join the panel request if it started after this deadline.
             crate::monitor::codex_quota::check(core, id.clone(), at, move |core, result| {
                 if core.scheduler.background.last_poll.get(&id) == Some(&now) {
-                    if let Some(quota) = result.ok().filter(|q| q["status"] == "ready") {
-                        codex_accounts::quota::remember_and_publish(core, &id, &quota, now_ms());
-                    } else {
-                        codex_accounts::subscription::refresh(core, Some(&id), "", false);
-                    }
+                    let plan = result.as_ref().ok().and_then(|q| q["plan"].as_str()).unwrap_or("");
+                    codex_accounts::subscription::refresh(core, Some(&id), plan, false);
                 }
                 arm(core);
             });
@@ -304,9 +388,10 @@ pub fn snapshot_for(core: &Core, id: &str) -> Value {
         "windowDurationMinutes": support["durationMinutes"],
         "windowMessage": support["message"],
         "outcome": history["outcome"],
-        "message": message,
+        "message": if history["outcome"] == "confirmed" { "预热成功" } else { &message },
         "previousWarmupCompletedAt": history["previousWarmupCompletedAt"],
         "warmupCompletedAt": history["warmupCompletedAt"],
+        "pendingWindow": history["pendingWindow"],
         "nextQuotaRecoveryAt": history["nextQuotaRecoveryAt"],
     })
 }
@@ -498,12 +583,15 @@ fn after_quota(core: &mut Core, id: String, manual: bool, profile: AutomationPro
     let already_done = completed_warmup_history(history.clone(), window.as_ref(), weekly.as_ref(), &keys, now).is_some();
     if keys.is_empty() || already_done || exhausted || !matches!(codex_warmup_decision(&quota, window.as_ref(), &keys, manual, now), Ok(CodexWarmupDecision::Send)) {
         // Keep an unready trigger available for the next fresh quota read.
+        let history_pending = history["pendingWindow"] == true;
         if already_done { reserve_codex_keys(&mut history, &keys); }
         if let Err(error) = save(core, "codex", &id, history) {
             finish(core, &id, manual, Some(("error", safe_message(&error.code))), Some(error), now);
             return;
         }
         let outcome = manual.then(|| if already_done { ("skipped", "当前窗口已完成预热".into()) }
+            else if exhausted { ("skipped", "额度已用尽，已跳过预热".into()) }
+            else if history_pending { ("skipped", "窗口待确认，已跳过重复预热".into()) }
             else { ("skipped", CODEX_WARMUP_SKIPPED.into()) });
         finish(core, &id, manual, outcome, None, now);
         return;
@@ -524,14 +612,25 @@ fn after_quota(core: &mut Core, id: String, manual: bool, profile: AutomationPro
         drop(profile);
         handle.post_job(Box::new(move |core| {
             match sent {
-                Ok(_) => {
+                Ok(outcome) => {
+                    let sample = after.as_ref().and_then(window_of);
                     if let Some(quota) = after.filter(|quota| quota["status"] == "ready") {
                         codex_accounts::quota::remember_and_publish(core, &id, &quota, now_ms());
-                        let mut history = record(core, "codex", &id);
-                        apply_observed_windows(&mut history, window_of(&quota).as_ref(), weekly_window_of(&quota).as_ref(), now_ms(), false);
-                        let _ = save(core, "codex", &id, history);
                     }
-                    finish(core, &id, manual, Some(("sent", "预热请求已完成".into())), None, completed);
+                    let mut history = record(core, "codex", &id);
+                    log_warmup(&mut history, &outcome.model, completed, window.as_ref(), sample.as_ref());
+                    let pending = (window.is_some() || sample.is_some()) && sample.as_ref().is_none_or(|w| provisional(w, completed) || w["end"].as_i64().unwrap_or(0) <= completed);
+                    history["pendingWindow"] = json!(pending);
+                    history["resetDue"] = json!(0);
+                    if let Err(error) = save(core, "codex", &id, history) {
+                        finish(core, &id, manual, Some(("error", safe_message(&error.code))), Some(error), completed);
+                        return;
+                    }
+                    let result = if pending { ("sent", "预热请求已完成，窗口待确认") }
+                        else if sample.is_none() { ("sent", "预热请求已完成") }
+                        else { ("confirmed", "预热成功") };
+                    finish(core, &id, manual, Some((result.0, result.1.into())), None, completed);
+                    if pending { verify_later(core, id, completed); }
                 }
                 Err(error) => {
                     if error.code != "CODEX_UNCERTAIN" {
@@ -557,11 +656,15 @@ fn after_quota(core: &mut Core, id: String, manual: bool, profile: AutomationPro
 fn finish(core: &mut Core, id: &str, manual: bool, result: Option<(&str, String)>, error: Option<AppError>, at: i64) {
     if let Some((outcome, message)) = result {
         let mut history = record(core, "codex", id);
-        if outcome == "sent" {
+        if matches!(outcome, "sent" | "confirmed") {
             let next = history["nextQuotaRecoveryAt"].as_i64();
             rotate_warmup_times(&mut history, at, next);
             history["warmupAt"] = json!(at);
             history["lastSuccessfulWarmupAt"] = json!(at);
+        }
+        if outcome == "skipped" {
+            history["skipReason"] = json!(message);
+            history["skippedAt"] = json!(at);
         }
         history["outcome"] = json!(outcome);
         history["errorCode"] = json!(error.map(|error| normalize_code(&error.code)).unwrap_or_default());
@@ -573,7 +676,7 @@ fn finish(core: &mut Core, id: &str, manual: bool, result: Option<(&str, String)
             Err(error) => safe_message(&error.code),
         };
         core.scheduler.background.messages.insert(id.into(), message.clone());
-        notify_codex_account(core, id, manual, message);
+        notify_warmup(core, id, manual, at, message);
     }
     core.scheduler.background.running = None;
     core.scheduler.background.sending = false;
@@ -642,11 +745,30 @@ mod tests {
         background.last_poll.insert("a".into(), 100);
         background.last_poll.insert("b".into(), 200);
         let rows = json!([{"id":"a"},{"id":"b"},{"id":"c"},{"id":"d","needsLogin":true}]);
-        for _ in 0..2 { background.request_accounts(&rows, Some("c")); }
-        assert_eq!(background.requested_accounts.len(), 1);
-        assert!(background.requested_accounts.contains("b"));
+        let queue = refresh_order(&rows, &["c".into(),"b".into()], background.running.as_deref());
+        assert_eq!(queue, ["c","b"]);
         assert_eq!(background.last_poll.get("a"), Some(&100));
         assert_eq!(background.last_poll.get("b"), Some(&200));
+    }
+
+    #[test]
+    fn manual_refresh_keeps_native_in_place_and_appends_new_accounts() {
+        let rows = json!([{"id":"new"},{"id":"mine","active":true},{"id":"first"},{"id":"last"},{"id":"expired","needsLogin":true}]);
+        let order = ["first", "expired", "mine", "last"].map(str::to_owned);
+        assert_eq!(refresh_order(&rows, &order, None), ["first","mine","last","new"]);
+    }
+
+    #[test]
+    fn simultaneous_warmups_follow_the_saved_account_order() {
+        let mut rows = vec![
+            (100, "b".into(), false),
+            (50, "z".into(), false),
+            (100, "a".into(), false),
+            (100, "c".into(), false),
+        ];
+        sort_candidates(&mut rows, &["c".into(), "a".into(), "b".into()]);
+        let ids: Vec<_> = rows.into_iter().map(|(_, id, _)| id).collect();
+        assert_eq!(ids, ["z", "c", "a", "b"]);
     }
 
     #[test]
@@ -682,7 +804,7 @@ mod tests {
         let personal = json!({"windowEnd":now-1000,"weeklyWindowEnd":now+60_000,"keys":[format!("reset:{}",now-1000)]});
         let team = json!({"windowEnd":now+4000,"weeklyWindowEnd":now-1000,"keys":[]});
         assert_eq!(next_task(&config, &personal, now), Some(now+60_000));
-        assert_eq!(next_task(&config, &team, now), Some(now+4000));
+        assert_eq!(next_task(&config, &team, now), Some(now+4000+RESET_DELAY));
         assert!(due_codex_keys_for(&config, true, &personal, now).is_empty());
         assert_eq!(due_codex_keys_for(&config, true, &team, now), vec![format!("weekly:{}",now-1000)]);
     }

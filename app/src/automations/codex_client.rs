@@ -271,6 +271,7 @@ async fn binary_version() -> Option<String> {
 
 #[derive(Debug, Clone)]
 pub struct WarmupOutcome {
+    pub model: String,
     pub account_key: String,
 }
 
@@ -415,7 +416,7 @@ pub async fn warmup_at(expected_account_key: &str, proxy: Option<&str>, profile:
         if !completed || failed {
             return Err(action_error("NETWORK_ERROR"));
         }
-        Ok(WarmupOutcome { account_key: auth.account_key.clone() })
+        Ok(WarmupOutcome { model: model_name, account_key: auth.account_key.clone() })
     }
     .await;
     match result {

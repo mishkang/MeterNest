@@ -228,7 +228,7 @@ fn copy_resources(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn build(target: &Path, release: &Path, version: &str) -> Result<()> {
+pub fn build(target: &Path, release: &Path, version: &str, arch: super::MacArch) -> Result<()> {
     let scratch = Scratch::create(target)?;
     let volume = scratch.0.join("volume");
     let app = volume.join("MeterNest.app");
@@ -246,6 +246,16 @@ pub fn build(target: &Path, release: &Path, version: &str) -> Result<()> {
     )?;
     let helper = resources.join("bin/meternest-wake-helper");
     fs::copy(target.join("meternest-wake-helper"), &helper)?;
+    let expected = match arch {
+        super::MacArch::Apple => "arm64",
+        super::MacArch::Intel => "x86_64",
+    };
+    for binary in [macos.join("MeterNest"), helper.clone()] {
+        let result = Command::new("/usr/bin/lipo").arg("-archs").arg(&binary).output()?;
+        if !result.status.success() || String::from_utf8_lossy(&result.stdout).trim() != expected {
+            return Err(format!("Expected {expected} binary at {}", binary.display()).into());
+        }
+    }
     copy_resources(&root().join("app/resources"), &resources)?;
     for path in [&helper, &app] {
         execute(
@@ -255,7 +265,7 @@ pub fn build(target: &Path, release: &Path, version: &str) -> Result<()> {
         )?;
     }
     std::os::unix::fs::symlink("/Applications", volume.join("Applications"))?;
-    let name = format!("MeterNest_{version}_aarch64.dmg");
+    let name = arch.dmg_name(version);
     let package = scratch.0.join(&name);
     execute(
         Command::new("/usr/bin/hdiutil")

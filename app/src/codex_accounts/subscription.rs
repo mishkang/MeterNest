@@ -227,7 +227,7 @@ pub fn refresh(core: &mut Core, target: Option<&str>, observed: &str, force: boo
                 }
                 if success {
                     crate::automations::scheduler::arm(core);
-                    if let Some(window) = core.app.get_webview_window("settings") {
+                    for window in crate::windows::settings_windows(core) {
                         let mut event = state[&id].clone();
                         event["id"] = json!(id);
                         let _ = window.emit("meternest-codex-subscription", event);

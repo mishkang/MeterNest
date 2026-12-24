@@ -132,11 +132,14 @@ fn render(value: Value) {
     close_menu(false);
     let list = id("saved-workbuddy-accounts");
     clear(&list);
+    let accounts = seq(&value["accounts"]);
+    let latest = accounts.iter().filter_map(|row| row["at"].as_i64()).filter(|at| *at > 0).max().map(|at| at as f64);
+    crate::accounts::render_last_read("workbuddy-accounts-read", latest);
     let detected = &value["detected"];
     let detected_list = id("detected-workbuddy-accounts");
     clear(&detected_list);
     hidden(&id("detected-workbuddy-section"), detected.is_null());
-    if seq(&value["accounts"]).is_empty() {
+    if accounts.is_empty() {
         append(
             &list,
             &[el(
@@ -146,7 +149,7 @@ fn render(value: Value) {
             )],
         );
     }
-    for (row, pending) in crate::account_order::sorted(&list, seq(&value["accounts"]))
+    for (row, pending) in crate::account_order::sorted(&list, accounts)
         .into_iter()
         .map(|row| (row, false))
         .chain(detected.as_object().map(|_| (detected, true)))
@@ -225,14 +228,6 @@ fn render(value: Value) {
             append(&copy, &[el("small", "", tr!("尚未读取"))]);
         }
         let details = el("div", "codex-account-quota-details", "");
-        let at = row["at"].as_i64().unwrap_or(0);
-        if at > 0 {
-            append(&details, &[el(
-                "span",
-                "",
-                tr!("上次读取：{0}", i18n::date_format(at as f64, &SHORT_DATE)),
-            )]);
-        }
         if let Some(message) = row["error"].as_str().filter(|value| !value.is_empty()) {
             let message = i18n::message(message);
             let error = el("span", "", &message);

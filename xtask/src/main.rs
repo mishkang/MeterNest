@@ -135,34 +135,73 @@ fn release() -> Result<PathBuf> {
     Ok(directory)
 }
 
-#[cfg(target_os = "macos")]
-fn build_mac(bump_version: bool) -> Result<()> {
-    if !cfg!(target_arch = "aarch64") {
-        return Err("Apple Silicon required for the arm64 DMG".into());
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MacArch {
+    Apple,
+    Intel,
+}
+
+impl MacArch {
+    fn targets(command: &str) -> &'static [Self] {
+        match command {
+            "mac" => &[Self::Apple],
+            "mac-intel" => &[Self::Intel],
+            "mac-all" => &[Self::Apple, Self::Intel],
+            _ => &[],
+        }
     }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Apple => "aarch64",
+            Self::Intel => "x86_64",
+        }
+    }
+
+    fn cargo_target(self, host: &str) -> Option<&'static str> {
+        match self {
+            Self::Apple if host == "aarch64" => None,
+            Self::Apple => Some("aarch64-apple-darwin"),
+            Self::Intel => Some("x86_64-apple-darwin"),
+        }
+    }
+
+    fn dmg_name(self, version: &str) -> String {
+        format!("MeterNest_{version}_{}.dmg", self.name())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn build_mac(targets: &[MacArch], bump_version: bool) -> Result<()> {
     if bump_version {
         bump()?;
     }
+    let version = package_version()?;
     build_ui()?;
-    execute(cargo().env("MACOSX_DEPLOYMENT_TARGET", "13.0").args([
-        "build",
-        "--locked",
-        "--release",
-        "-p",
-        "meternest",
-        "-p",
-        "meternest-wake-helper",
-    ]))?;
-    dmg::build(
-        &target_directory().join("release"),
-        &release()?,
-        &package_version()?,
-    )
+    let output = release()?;
+    for &arch in targets {
+        let mut build = cargo();
+        build.env("MACOSX_DEPLOYMENT_TARGET", "13.0").args([
+            "build", "--locked", "--release", "-p", "meternest", "-p", "meternest-wake-helper",
+        ]);
+        let mut directory = target_directory();
+        if let Some(target) = arch.cargo_target(std::env::consts::ARCH) {
+            build.args(["--target", target]);
+            directory.push(target);
+        }
+        execute(&mut build)?;
+        dmg::build(&directory.join("release"), &output, &version, arch)?;
+    }
+    Ok(())
 }
 
 #[cfg(not(target_os = "macos"))]
-fn build_mac(_: bool) -> Result<()> {
+fn build_mac(_: &[MacArch], _: bool) -> Result<()> {
     Err("Build the DMG on macOS".into())
+}
+
+fn bump_requested(args: &[&str]) -> bool {
+    matches!(args, [_, "--bump"])
 }
 
 fn main() -> Result<()> {
@@ -175,16 +214,45 @@ fn main() -> Result<()> {
             build_ui()?;
             execute(cargo().args(["run", "--locked", "-p", "meternest"]))
         }
-        ["mac"] => build_mac(true),
-        ["mac", "--no-bump"] => build_mac(false),
-        ["mac", "--bump"] => build_mac(true),
-        _ => Err("Usage: cargo run -p xtask -- <ui|prepare|dev|mac [--bump|--no-bump]>".into()),
+        [cmd] | [cmd, "--bump" | "--no-bump"] if !MacArch::targets(cmd).is_empty() => {
+            build_mac(MacArch::targets(cmd), bump_requested(&values))
+        }
+        _ => Err("Usage: cargo run -p xtask -- <ui|prepare|dev|mac|mac-intel|mac-all> [--bump|--no-bump]".into()),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mac_version_changes_only_on_explicit_bump() {
+        for command in ["mac", "mac-intel", "mac-all"] {
+            assert!(!bump_requested(&[command]));
+            assert!(!bump_requested(&[command, "--no-bump"]));
+            assert!(bump_requested(&[command, "--bump"]));
+        }
+    }
+
+    #[test]
+    fn mac_commands_keep_distinct_packages() {
+        use MacArch::*;
+        assert_eq!(MacArch::targets("mac"), &[Apple]);
+        assert_eq!(MacArch::targets("mac-intel"), &[Intel]);
+        assert_eq!(MacArch::targets("mac-all"), &[Apple, Intel]);
+        assert_eq!(Apple.dmg_name("1.0.1"), "MeterNest_1.0.1_aarch64.dmg");
+        assert_eq!(Intel.dmg_name("1.0.1"), "MeterNest_1.0.1_x86_64.dmg");
+    }
+
+    #[test]
+    fn preserve_native_apple_build_and_isolate_cross_builds() {
+        use MacArch::*;
+        assert_eq!(Apple.cargo_target("aarch64"), None);
+        assert_eq!(Apple.cargo_target("x86_64"), Some("aarch64-apple-darwin"));
+        for host in ["aarch64", "x86_64"] {
+            assert_eq!(Intel.cargo_target(host), Some("x86_64-apple-darwin"));
+        }
+    }
 
     #[test]
     fn version_bump_carries_into_the_next_decimal_place() {

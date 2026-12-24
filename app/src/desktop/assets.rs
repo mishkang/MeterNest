@@ -24,7 +24,6 @@ files! {
     ("/codex-monitor/panel.css", "text/css; charset=utf-8"),
     ("/codex-monitor/hover.html", "text/html; charset=utf-8"),
     ("/codex-monitor/hover.css", "text/css; charset=utf-8"),
-    ("/settings/index.html", "text/html; charset=utf-8"),
     ("/settings/style.css", "text/css; charset=utf-8"),
     ("/runtime/bootstrap.js", "text/javascript; charset=utf-8"),
     ("/runtime/meternest_ui.js", "text/javascript; charset=utf-8"),

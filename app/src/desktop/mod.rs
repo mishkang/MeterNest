@@ -24,14 +24,12 @@ pub type Result<T> = std::result::Result<T, AppError>;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum View {
     Panel,
-    Settings,
     Hover,
 }
 impl View {
     pub fn from_label(label: &str) -> Option<Self> {
         match label {
             "panel" => Some(Self::Panel),
-            "settings" => Some(Self::Settings),
             "hover" => Some(Self::Hover),
             _ => None,
         }
@@ -40,14 +38,12 @@ impl View {
     pub fn label(self) -> &'static str {
         match self {
             Self::Panel => "panel",
-            Self::Settings => "settings",
             Self::Hover => "hover",
         }
     }
     fn path(self) -> &'static str {
         match self {
             Self::Panel => "/codex-monitor/panel.html",
-            Self::Settings => "/settings/index.html",
             Self::Hover => "/codex-monitor/hover.html",
         }
     }
@@ -64,33 +60,11 @@ struct Ui {
     windows: HashMap<View, HostedWindow>,
     tray: Option<TrayIcon>,
     application_menu: Option<muda::Menu>,
-    settings_position: Option<objc2_foundation::NSRect>,
 }
 
 impl Ui {
     fn close_window(&mut self, view: View) {
-        let Some(host) = self.windows.remove(&view) else { return };
-        if view == View::Settings {
-            use tao::platform::macos::WindowExtMacOS;
-            let native = host.window.ns_window().cast::<objc2_app_kit::NSWindow>();
-            self.settings_position = unsafe { native.as_ref() }.map(|window| window.frame());
-        }
-        drop(host);
-        if view == View::Settings {
-            show_settings_dock_icon(false);
-        }
-    }
-}
-
-fn show_settings_dock_icon(visible: bool) {
-    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
-    if let Some(main) = objc2_foundation::MainThreadMarker::new() {
-        let policy = if visible { NSApplicationActivationPolicy::Regular }
-            else { NSApplicationActivationPolicy::Accessory };
-        let app = NSApplication::sharedApplication(main);
-        if app.activationPolicy() != policy {
-            let _ = app.setActivationPolicy(policy);
-        }
+        self.windows.remove(&view);
     }
 }
 
@@ -236,40 +210,6 @@ impl WebviewWindow {
         let args = serde_json::to_string(&(event, payload)).map_err(failed)?;
         self.eval(format!("window.__METER_NEST__.emit(...{args})"))
     }
-    pub fn is_visible(&self) -> Result<bool> {
-        self.on_window(|w| Ok(w.window.is_visible()))
-    }
-
-    pub fn has_saved_settings_position(&self) -> Result<bool> {
-        self.app.on_ui(|ui| Ok(ui.settings_position.is_some()))
-    }
-
-    pub fn reveal_settings(&self) -> Result<()> {
-        self.on_window(|w| {
-            if !w.window.is_visible() {
-                show_settings_dock_icon(true);
-                w.window.set_visible(true);
-                w.window.set_focus();
-            }
-            Ok(())
-        })
-    }
-
-    pub fn set_focus(&self) -> Result<()> {
-        self.on_window(|w| {
-            w.window.set_focus();
-            Ok(())
-        })
-    }
-    pub fn unminimize(&self) -> Result<()> {
-        self.on_window(|w| {
-            w.window.set_minimized(false);
-            Ok(())
-        })
-    }
-    pub fn is_focused(&self) -> Result<bool> {
-        self.on_window(|w| Ok(w.window.is_focused()))
-    }
     pub fn set_title(&self, title: impl Into<String>) -> Result<()> {
         let title = title.into();
         self.on_window(move |w| {
@@ -374,37 +314,23 @@ fn create_window(
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let generation = NEXT.fetch_add(1, Ordering::Relaxed);
-    let settings = view == View::Settings;
-    let mut window_builder = WindowBuilder::new()
+    let window_builder = WindowBuilder::new()
         .with_title(title)
         .with_inner_size(size)
         .with_visible(false)
         .with_resizable(false)
-        .with_decorations(settings)
-        .with_minimizable(settings)
+        .with_decorations(false)
+        .with_minimizable(false)
         .with_maximizable(false)
-        .with_transparent(!settings)
+        .with_transparent(true)
         .with_focused(false)
-        .with_focusable(matches!(view, View::Panel | View::Settings));
-    if settings {
-        use tao::platform::macos::WindowBuilderExtMacOS;
-        window_builder = window_builder
-            .with_fullsize_content_view(true)
-            .with_title_hidden(true)
-            .with_titlebar_transparent(true);
-    }
+        .with_focusable(view == View::Panel);
     let window = window_builder.build(target).map_err(failed)?;
     {
         use tao::platform::macos::WindowExtMacOS;
         let owner = window.ns_window().cast::<objc2_app_kit::NSWindow>();
         if let Some(owner) = unsafe { owner.as_ref() } {
-            if settings {
-                if let Some(frame) = UI.with_borrow(|ui| ui.settings_position) {
-                    owner.setFrame_display(frame, false);
-                }
-            } else {
-                owner.setHasShadow(false);
-            }
+            owner.setHasShadow(false);
         }
     }
     let access = WebviewWindow {
@@ -419,14 +345,14 @@ fn create_window(
     let handler_path = path.clone();
     let load_info = access.clone();
     let webview = WebViewBuilder::new()
-        .with_transparent(!settings)
+        .with_transparent(true)
         .with_accept_first_mouse(view == View::Panel)
         .with_initialization_script_for_main_only(initial_script, true)
         .with_initialization_script_for_main_only(include_str!("bridge.js"), true)
         .with_custom_protocol(assets::SCHEME.to_owned(), |_, request| {
             assets::serve(&request)
         })
-        .with_navigation_handler(move |url| url == nav)
+        .with_navigation_handler(move |url| url == nav || (view == View::Panel && url == "about:srcdoc"))
         .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
         .with_ipc_handler(move |request| {
             if request.uri().to_string() != handler_path || request.body().len() > 65536 {
@@ -435,15 +361,11 @@ fn create_window(
             let Ok(request) = serde_json::from_str::<Request>(request.body()) else {
                 return;
             };
-            if request.command == "meternest_settings_drag" && settings {
-                let result = ipc_window.on_window(|hosted| hosted.window.drag_window().map_err(failed));
-                respond(&ipc_window, request.id, result.map(|()| Value::Null));
-                return;
-            }
             let reply = ipc_window.clone();
             if matches!(request.command.as_str(),
-                "meternest_client_proxy" | "meternest_settings_read" | "meternest_settings_save" |
-                "meternest_account_automation" | "meternest_workbuddy_accounts" | "meternest_settings_close")
+                "meternest_inline_settings" | "meternest_settings_painted" | "meternest_settings_ready" | "meternest_client_proxy" | "meternest_settings_read" | "meternest_settings_save" |
+                "meternest_account_automation" | "meternest_workbuddy_accounts" |
+                "meternest_codex_account_order")
             {
                 crate::bridge::queue_settings_request(
                     ipc_window.clone(), request.command, request.args,
@@ -586,19 +508,9 @@ pub fn run(start: impl FnOnce(&AppHandle) -> Result<()> + 'static, tray_only: bo
                                 if let Some(core) = app.core() {
                                     core.post_job(Box::new(crate::monitor::hide_panel));
                                 }
-                            } else if view == View::Settings {
-                                if let Some(window) = app.get_webview_window("settings") {
-                                    // Flush the active field before destroying its WebView.
-                                    let _ = window.eval(
-                                        "if (!window.__METER_NEST__.emit('meternest-settings-closing')) window.__METER_NEST__.invoke('meternest_settings_close', {});".into(),
-                                    );
-                                }
                             } else {
                                 UI.with_borrow_mut(|ui| ui.close_window(view));
                             }
-                        }
-                        WindowEvent::Focused(focused) => {
-                            crate::windows::focused(&app, view, focused)
                         }
                         _ => {}
                     }

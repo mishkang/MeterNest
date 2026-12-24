@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' https: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' https: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-src 'self'">
   <title>额度速览</title>
   <link rel="stylesheet" href="panel.css">
   <link rel="stylesheet" href="../themes.css">
@@ -48,7 +48,15 @@
       <path d="M62 -15 C201 48 235 -45 282 0" stroke="currentColor" stroke-width=".65" opacity="0.105"/>
       <path d="M65 -15 C204 52 237 -51 282 -3" stroke="currentColor" stroke-width=".65" opacity="0.102"/>
       <path d="M68 -15 C207 56 239 -57 282 -6" stroke="currentColor" stroke-width=".65" opacity="0.099"/>
-    </svg><h1><span class="mark"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5l8 8 8-8v14"/></svg></span>额度速览<span class="live-dot"></span></h1><button id="proxy-launch" hidden title="使用代理启动 Codex"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 4 20 12 6 20Z"/></svg><span id="proxy-launch-text">启动</span></button><button id="refresh" title="刷新数据"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg><span id="refresh-text">刷新</span></button></header>
+    </svg><h1><span class="mark"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5l8 8 8-8v14"/></svg></span>额度速览<span class="live-dot"></span></h1><button id="proxy-launch" hidden title="启动 Codex"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 4 20 12 6 20Z"/></svg><span id="proxy-launch-text">启动</span></button><button id="points-launch" hidden title="启动 WorkBuddy"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 4 20 12 6 20Z"/></svg><span id="points-launch-text">启动</span></button><button id="quota-switch" hidden><span aria-hidden="true">⇄</span><span>切换账号</span></button><button id="points-switch" hidden><span aria-hidden="true">⇄</span><span>切换账号</span></button><button id="refresh" title="刷新数据"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg><span id="refresh-text">刷新</span></button>
+    <button type="button" id="open-settings" title="设置" aria-label="设置">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+        <path d="M10 2h4l.7 2.6 2 .9 2.5-1.1 2.1 3.5-2 2v4.2l2 2-2.1 3.5-2.5-1.1-2 .9L14 22h-4l-.7-2.6-2-.9-2.5 1.1-2.1-3.5 2-2V9.9l-2-2 2.1-3.5 2.5 1.1 2-.9Z"/>
+        <circle cx="12" cy="12" r="3.4"/>
+      </svg>
+    </button></header>
+  <dialog id="quota-dialog" aria-labelledby="quota-target"><strong id="quota-target" autofocus tabindex="-1"></strong><p id="quota-prompt"></p><div><button id="quota-cancel">取消</button><button id="quota-accept">确认切换</button></div></dialog>
+  <dialog id="points-dialog" aria-labelledby="points-target"><strong id="points-target" autofocus tabindex="-1"></strong><p id="points-prompt"></p><div><button id="points-cancel">取消</button><button id="points-accept">确认切换</button></div></dialog>
   <div id="launch-notice" hidden role="status"><span id="launch-msg"></span><button id="launch-confirm" hidden>确认重启</button><button id="launch-dismiss" aria-label="关闭">×</button></div>
   <nav class="provider-tabs" role="tablist" aria-label="额度来源">
     <button id="tab-codex" role="tab" aria-selected="true" aria-controls="codex-content" data-provider="codex"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8l4 4-4 4m7 0h5M5 3h14q3 0 3 3v12q0 3-3 3H5q-3 0-3-3V6q0-3 3-3Z"/></svg>Codex</button>
@@ -102,7 +110,7 @@
 
     </div>
   </main>
-  <footer id="overview-footer"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2"/></svg><p id="codex-refresh-summary"></p><p id="workbuddy-refresh-summary" hidden></p></footer>
+  <footer id="overview-footer"><span id="switch-notice" role="status" hidden></span><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2"/></svg><p id="codex-refresh-summary"></p><p id="workbuddy-refresh-summary" hidden></p></footer>
   <section id="record-detail" aria-labelledby="record-detail-title" hidden>
     <div class="story-head">
     <div class="detail-navigation">

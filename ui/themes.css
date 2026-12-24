@@ -221,19 +221,28 @@ label:nth-child(3) .product-icon { background:#fcf0de; color:#ae601e }
 #general-settings .product-icon+.row-copy strong { font-size:15px; font-weight:600 }
 #general-settings section:has(#tray-source) { position:relative }
 #general-settings #tray-source { position:absolute; top:15px; right:66px; margin:0 }
-#general-settings .startup-row { border-top:1px solid var(--line) }
+#general-settings .startup-cards {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px;
+    margin-top:10px; border:0; background:none; box-shadow:none
+}
+#general-settings .startup-cards .startup-row {
+    margin:0; padding:8px 18px; border:1px solid var(--line);
+    border-radius:14px; background:var(--card); gap:11px
+}
 #general-settings .network-card,#network-settings .network-card {
     display:grid; grid-template-columns:1fr 172px; align-items:center; padding:11px 18px; gap:3px 12px; min-height:65px
 }
 .settings-main .network-card>label { margin:0; font-size:13px; font-weight:500 }
 .settings-main .network-card>p { margin:0; font-size:11.5px; grid-column:1 }
-.settings-main .mode-select { grid-area:1 / 2 / 3; margin:0 }
+.settings-main .network-card > .mode-select { grid-area:1 / 2 / 3; margin:0 }
 .settings-main .mode-button,.settings-main #proxy { min-height:32px; padding:7px 12px; font-size:12px; border-radius:8px }
 #network-settings #mode-label { grid-row:1 / 3 }
-#network-settings .network-card .field-label { margin-top:20px }
-#network-settings #proxy { grid-area:3 / 2 / 5; margin-top:18px }
+#network-settings .network-card .field-label, #network-settings #proxy { grid-row:3; margin-top:10px }
+#network-settings #proxy + p { grid-column:1 / -1; margin-top:3px }
 .settings-main .mode-options,.codex-account-menu { border-radius:11px; padding:5px; box-shadow:0 8px 24px #102c2721 }
-.settings-main footer { font-size:11px; color:var(--muted); margin-top:12px }
+.settings-main footer .credential-note { display:inline-flex; align-items:center; gap:4px; line-height:16px }
+.settings-main footer .credential-note svg { display:block; flex:none }
+.settings-main footer { align-items:center; font-size:11px; color:var(--muted); margin-top:12px }
 #codex-accounts-settings { position:relative }
 #tray-source,.account-source { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:220px; gap:3px; padding:3px; background:var(--tint); border:1px solid var(--line); border-radius:8px }
 .account-source { margin-bottom:14px }
@@ -241,10 +250,10 @@ label:nth-child(3) .product-icon { background:#fcf0de; color:#ae601e }
 #tray-source input:checked+span,.account-source button[aria-pressed=true] { background:var(--card); color:var(--accent); font-weight:500; box-shadow:0 1px 3px #00000008 }
 #network-settings :is(.interval input,#proxy):focus { outline:none; box-shadow:none; background:var(--tint) }
 .codex-list-actions,#add-workbuddy-account { position:absolute; top:3px; right:0 }
-.codex-list-actions { display:grid; grid-template-columns:repeat(2, minmax(92px, 1fr)); gap:8px }
+.codex-list-actions { display:grid; grid-template-columns:repeat(2, max-content); gap:8px }
 :is(#refresh-codex-accounts,#add-workbuddy-account,#add-codex-account) {
     display:inline-flex; align-items:center; justify-content:center; gap:4px;
-    box-sizing:border-box; height:29px; min-height:0; border:1px solid transparent; border-radius:7px; padding:0 10px; font-size:12px; line-height:16px;
+    box-sizing:border-box; min-width:68px; height:29px; min-height:0; border:1px solid transparent; border-radius:7px; padding:0 10px; font-size:12px; line-height:16px;
     color:var(--theme-button-text); white-space:nowrap
 }
 :is(#refresh-codex-accounts,#add-workbuddy-account,#add-codex-account) svg { display:block; flex:none; width:14px; height:14px }
@@ -259,8 +268,8 @@ label:nth-child(3) .product-icon { background:#fcf0de; color:#ae601e }
 .codex-account-row[data-sort-account] {
     --points-divider:156px;
     display:grid; grid-template-columns:14px 26px minmax(0,1fr) 27px;
-    grid-template-rows:30px minmax(56px,auto) minmax(16px,auto);
-    gap:5px 10px; padding:9px 18px 7px; height:auto; align-items:center;
+    grid-template-rows:30px 56px 16px;
+    gap:5px 10px; padding:9px 18px 7px; height:128px; align-items:center;
     border-top:0; min-height:128px
 }
 section>.codex-account-row[data-sort-account]+.codex-account-row { border-top:0; box-shadow:inset 0 1px var(--line) }
@@ -324,15 +333,15 @@ body[data-view=panel]::before { background:var(--hero); box-shadow:none }
     width:26px; height:26px; border-radius:8px;
 }
 .live-dot { margin:0; background:var(--hero-second) }
-#overview-header :is(#refresh,#proxy-launch),.account-card :is(#quota-account-picker,#points-account-picker) {
+#overview-header > button:is(:enabled,:disabled),.account-card :is(#quota-account-picker,#points-account-picker) {
     color:var(--hero-text); border:1px solid var(--heroRule); background:var(--heroBtn);
     height:28px; border-radius:8px
 }
-#proxy-launch { margin-left:auto; margin-right:8px; padding:3px 10px; font-size:12px }
+#quota-switch,#proxy-launch { margin-left:auto; margin-right:8px; padding:3px 10px; font-size:12px }
 #launch-notice:not([hidden]) { position:absolute; top:52px; left:16px;right:16px;z-index:20;display:flex;align-items:center;gap:8px;background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:10px;box-shadow:0 5px 16px #0002;font-size:12px }
 #launch-msg { flex:1 }
 #launch-notice button { padding:4px 7px }
-#refresh,#proxy-launch:not([hidden]) { display:flex; align-items:center; gap:6px }
+#quota-switch:not([hidden]),#refresh,#proxy-launch:not([hidden]) { display:flex; align-items:center; gap:6px }
 body .provider-tabs { border-radius:0; margin:8px 20px 0; padding:0; gap:22px; border:none; border-bottom:1px solid var(--heroRule); background:transparent }
 body .provider-tabs button { height:41px; flex:none; padding:0; font-weight:600 }
 body .provider-tabs button[aria-selected=true]::after { bottom:-1px; height:2px }
@@ -409,7 +418,9 @@ body[data-view=panel] .provider-content>.account-card {
 #model-list .model-rate { color:var(--text); font-size:12px }
 body[data-view=panel] #overview-footer { border-radius:0 0 20px 20px; background:var(--input); margin:0; padding:8px 20px; min-height:34px; align-items:center; border:0 }
 #overview-footer p { font-size:10.5px }
-.account-card .account-heading h2 { font-size:11px }
+.account-card .account-heading :is(h2,#identity,#workbuddy-identity) {
+    margin:0; padding:0; font-size:12px; line-height:22px; white-space:nowrap
+}
 #reset-credits strong { margin-left:10px; font-size:12px; color:var(--hero-text); font-weight:500 }
 .history .record { gap:10px; position:relative; border:0; padding:0 }
 .history .record:has(.done)::before { content:"✓" }
@@ -435,18 +446,23 @@ body { -webkit-font-smoothing:antialiased }
 .codex-account-row .codex-account-quota-line { display:grid; grid-template-columns:1fr auto; gap:9px }
 .codex-account-row .codex-account-quota-track { grid-area:2 / 1 / 3 / -1; width:100% }
 .codex-account-row .codex-account-quota-windows .codex-account-quota-percent { color:var(--accent); font-size:13px }
+#saved-codex-accounts .codex-account-quota-windows { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+#saved-codex-accounts .missing .codex-account-quota-track { background:color-mix(in srgb,var(--muted) 20%,transparent) }
+#saved-codex-accounts .missing .codex-account-quota-percent { color:var(--muted) }
+#saved-codex-accounts .codex-account-quota-details:empty { min-height:16px }
 .codex-account-quota-line+.codex-account-quota-line .codex-account-quota-fill:not(.low) { background:var(--bar) }
 .codex-account-menu { min-width:154px }
 .codex-account-menu button::before { content:"⇄"; margin-right:10px }
 .codex-account-menu :is([data-menu-action=task],[data-account-action=automation])::before { content:"◷" }
 .codex-account-menu :is([data-menu-action^=relogin],[data-account-action=relogin])::before { content:"↻" }
 .codex-account-menu .account-remove::before { content:"−" }
-#about-settings .about-identity { flex-direction:column; text-align:center; padding:18px; gap:14px }
+#about-settings .about-identity { justify-content:center; padding:8px 12px 16px; gap:12px }
+#about-settings .about-icon { width:54px; height:54px }
 #about-settings .about-icon rect { fill:var(--accent) }
 #about-settings .about-icon path { stroke:var(--theme-button-text) }
 #about-settings .about-identity p { display:none }
-#about-settings .about-identity h2 { font-size:22px; margin-bottom:10px }
-#about-version { background:none; color:var(--muted); font-size:12px }
+#about-settings .about-identity h2 { font-size:19px; margin:0 0 3px }
+#about-version { padding:0; background:none; color:var(--muted); font-size:12px }
 #about-settings .about-features>div { min-height:65px; padding:12px 18px }
 #about-settings .about-features h3 { font-size:13px; font-weight:500 }
 
@@ -468,3 +484,222 @@ body { -webkit-font-smoothing:antialiased }
 .about-refresh dt { color:var(--accent); font-weight:500 }
 .about-refresh dd { margin:0; color:var(--muted) }
 .account-card .account-error { display:grid; place-items:center; flex:none; width:18px; height:18px; margin-left:6px; border-radius:50%; background:#f59e0b; color:#fff; font-size:12px; font-weight:700; cursor:help }
+
+.account-card #quota-account-options { width:calc(100% - 40px); box-sizing:border-box; font-variant-numeric:tabular-nums }
+#quota-account-options :is(button,.quota-columns) { display:grid; grid-template-columns:minmax(0,1fr) 52px 52px; align-items:center; text-align:right; padding:6px 10px 6px 24px; gap:6px; font-size:12px }
+#quota-account-options .quota-columns { color:var(--text); font-size:11px; border-bottom:1px solid var(--border); position:sticky; top:-5px; background:var(--card); z-index:1 }
+#quota-account-options span:first-child { text-align:left; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#quota-account-options button[aria-pressed=true] { background:var(--tint); color:var(--accent) }
+#quota-account-options button[aria-pressed=true]::after { left:7px; right:auto; top:50%; transform:translateY(-50%) }
+#quota-account-options .missing { color:var(--muted) }
+#quota-account-options .hours { color:var(--accent) }
+#quota-account-options .week { color:color-mix(in srgb,var(--text) 45%,#d58b24) }
+#quota-account-options .low { color:color-mix(in srgb,var(--text) 25%,#f04438); font-weight:600 }
+#quota-dialog { margin:auto; width:300px; padding:18px; border-radius:14px; border:1px solid var(--border); color:var(--text); background:var(--card); font-size:13px; overflow-wrap:anywhere }
+/* Keep the native modal, but shade only the rounded panel inside the window gutters. */
+:is(#quota-dialog,#points-dialog)::backdrop { background:transparent }
+body[data-view=panel]:has(:is(#quota-dialog,#points-dialog)[open])::after {
+    content:""; position:absolute; inset:0; border-radius:inherit;
+    background:#07162866; z-index:101; pointer-events:none
+}
+#quota-dialog p { margin:10px 0 16px; line-height:1.6 }
+#quota-dialog div { display:flex; justify-content:flex-end; gap:10px }
+#quota-target { outline:none }
+#quota-dialog button { appearance:none; border:0; box-shadow:none; height:32px; display:inline-flex; align-items:center; justify-content:center; padding:0 12px; border-radius:7px; background:var(--tint); color:var(--accent) }
+#quota-dialog #quota-accept { background:var(--accent); color:var(--theme-button-text) }
+
+.account-card .picker-identity { display:flex; align-items:center; min-width:0; gap:5px }
+.account-card .picker-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.account-card .picker-current { flex:none; padding:0 5px; font-size:10px; line-height:16px; border-radius:5px; color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,var(--card)) }
+
+#quota-dialog button:focus-visible { outline:2px solid currentColor; outline-offset:-4px }
+#overview-footer { position:relative }
+#switch-notice { position:absolute; inset:0; display:grid; place-items:center; background:var(--input); color:var(--accent); font-size:11px; line-height:15px; text-align:center; border-radius:inherit; padding-inline:8px; overflow-wrap:anywhere }
+#switch-notice[hidden] { display:none }
+#overview-footer:has(#switch-notice:not([hidden])) > :is(p,svg) { visibility:hidden }
+
+#points-switch,#points-launch { margin-left:auto; margin-right:8px; padding:3px 10px; font-size:12px }
+#points-switch:not([hidden]),#refresh,#points-launch:not([hidden]) { display:flex; align-items:center; gap:6px }
+#points-dialog { margin:auto; width:300px; padding:18px; border-radius:14px; border:1px solid var(--border); color:var(--text); background:var(--card); font-size:13px; overflow-wrap:anywhere }
+#points-dialog p { margin:10px 0 16px; line-height:1.6 }
+#points-dialog div { display:flex; justify-content:flex-end; gap:10px }
+#points-target { outline:none }
+#points-dialog button { appearance:none; border:0; box-shadow:none; height:32px; display:inline-flex; align-items:center; justify-content:center; padding:0 12px; border-radius:7px; background:var(--tint); color:var(--accent) }
+#points-dialog #points-accept { background:var(--accent); color:var(--theme-button-text) }
+#points-dialog button:focus-visible { outline:2px solid currentColor; outline-offset:-4px }
+.account-card #points-account-options { width:calc(100% - 40px); box-sizing:border-box }
+#points-account-options :is(button,.points-columns) { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:10px; padding:6px 28px 6px 10px; font-size:12px }
+#points-account-options .picker-balance { font-variant-numeric:tabular-nums; color:var(--accent) }
+#points-account-options .low { color:color-mix(in srgb,var(--text) 25%,#f04438); font-weight:600 }
+#points-account-options button[aria-pressed=true] { background:var(--tint); color:var(--accent) }
+#points-account-options button[aria-pressed=true]::after { top:50%; transform:translateY(-50%) }
+
+#points-account-options .points-columns { position:sticky; top:-5px; z-index:1; background:var(--card); border-bottom:1px solid var(--border); color:var(--text); font-size:11px }
+
+#overview-header > button:enabled:hover {
+    background:color-mix(in srgb,var(--hero-text) 8%,var(--heroBtn));
+    border-color:var(--heroRule); color:var(--hero-text)
+}
+#overview-header > button:focus { outline:none; box-shadow:none }
+#overview-header > button:focus-visible { outline:2px solid var(--hero-accent); outline-offset:-4px }
+#overview-header #open-settings {
+    display:grid; place-items:center; flex:0 0 28px; padding:0; margin-left:8px
+}
+:is(#record-back,#inline-back) {
+    display:inline-flex; align-items:center; gap:4px; opacity:.9; color:var(--hero-text);
+    font:12px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif
+}
+.back-chevron { width: 5px; height: 5px; margin-inline-start: 1px; border-bottom: 1px solid; border-left: 1px solid; transform: rotate(45deg); }
+#inline-settings {
+    position:absolute; inset:0; width:100%; height:100%; z-index:100;
+    background:var(--input); border:0; border-radius:inherit
+}
+@media (max-width:450px) {
+    body[data-view=settings] .sidebar { flex-basis:86px; gap:0 }
+    #inline-back {
+        position:absolute; left:16px; top:8px; height:30px; padding:0;
+        border:0; border-radius:3px; box-shadow:none; outline:none
+    }
+    #inline-back, #inline-back:hover, #inline-back:active { background:transparent; color:var(--hero-text) }
+    #inline-back:focus-visible { outline:2px solid var(--hero-accent); outline-offset:-2px }
+    .sidebar .window-title { line-height:46px; font-size:15px; font-weight:600; pointer-events:none }
+    body .sidebar .settings-tabs { gap:0; justify-content:space-evenly; padding:0 6px }
+    .sidebar .settings-tabs button { height:40px; font-size:12px; padding:0 4px; min-width:0; overflow-wrap:anywhere }
+    .sidebar .settings-tabs svg { display:none }
+    .settings-main { padding:12px 14px 10px; overflow-wrap:anywhere }
+    .settings-main header { margin-bottom:6px }
+    .settings-main header h1 { display:none }
+    .settings-main header p { font-size:11px }
+    .settings-main .settings-sections { scrollbar-width:none; overscroll-behavior:contain }
+    .settings-sections::-webkit-scrollbar, #cp-dialog::-webkit-scrollbar { display:none }
+    .settings-main footer { margin-top:6px; gap:6px }
+    .settings-main .group-heading { flex-wrap:wrap; gap:4px }
+    .theme-grid { grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px }
+    .theme-grid button { min-width:0; font-size:11px; padding:3px; white-space:normal }
+    .theme-swatch { height:32px; overflow:hidden }
+    .theme-swatch::before { left:4px; top:14px; box-shadow:18px 0 var(--swatch-second),0 11px var(--sample-label) }
+    #general-settings section[aria-labelledby=sources-label], #general-settings .startup-cards {
+        grid-template-columns:1fr; grid-auto-flow:row; gap:0
+    }
+    #general-settings section[aria-labelledby=sources-label] label { padding:7px 12px; min-height:58px }
+    #general-settings section[aria-labelledby=sources-label] label.sub-row { min-height:44px }
+    #general-settings section[aria-labelledby=sources-label] label:nth-child(3) { margin-top:8px }
+    #general-settings .startup-cards { gap:8px }
+    #general-settings #tray-source { position:static; width:calc(100% - 24px); margin:0 12px 10px }
+    .settings-main .setting-row:not(.codex-account-row) { margin:0 12px; min-height:52px }
+    .settings-main .setting-row .row-copy { min-width:0; white-space:normal }
+    #general-settings .network-card,#network-settings .network-card { padding:10px 12px; grid-template-columns:minmax(0,1fr) 166px }
+    #network-settings #proxy { min-width:0; width:100% }
+    .refresh-inputs .setting-row .interval { flex:none; white-space:nowrap; gap:6px }
+    .refresh-inputs .interval input { flex:none; width:70px }
+    .refresh-inputs .setting-row > span:first-child { flex:1; min-width:0 }
+    .settings-main .account-source {
+        position:sticky; top:2px; z-index:3; width:100%; margin:0; height:35px;
+        box-shadow:0 0 0 5px var(--input)
+    }
+    #codex-accounts-settings > :is(#accounts-codex-panel,#accounts-workbuddy-panel) > .group-heading {
+        position:sticky; top:37px; z-index:2; margin:0; padding:10px 0 5px; background:var(--input);
+        display:grid; grid-template-columns:minmax(0,1fr) auto; gap:7px 4px
+    }
+    #codex-accounts-settings :is(.codex-account-status-row,#workbuddy-account-message) {
+        grid-column:1/-1; margin:0; padding:7px 10px; border-radius:8px;
+        background:var(--tint); color:var(--accent); font-size:12px; font-weight:500;
+        line-height:1.5; overflow-wrap:anywhere; max-height:96px; overflow:auto
+    }
+    #codex-accounts-settings #codex-account-status { margin:0; flex:1; color:inherit }
+    #codex-accounts-settings .codex-account-status-row button { flex:none; margin:0 }
+    #codex-accounts-settings .codex-account-status-row:has(p:empty):not(:has(button:not([hidden]))),
+    #codex-accounts-settings #workbuddy-account-message:empty { display:none }
+    :is(#saved-codex-accounts,#saved-workbuddy-accounts):has([data-sort-account]) {
+        background:none; border:0; overflow:visible; box-shadow:none; padding-top:3px
+    }
+    .settings-main section > .codex-account-row[data-sort-account] {
+        background:var(--card); border:1px solid var(--line); border-radius:12px; box-shadow:none;
+        margin:0; padding:10px 11px
+    }
+    .settings-main section > .codex-account-row[data-sort-account] + .codex-account-row { margin-top:8px; box-shadow:none }
+    .settings-main .codex-account-row[data-sort-account] .account-drag-handle { grid-row:1; height:28px; margin:0 }
+    .settings-main .codex-account-row[data-sort-account] :is(.codex-account-quota-windows,.account-points,.codex-account-quota-details) {
+        grid-column:1/-1; font-variant-numeric:tabular-nums
+    }
+    .settings-main .codex-account-row[data-sort-account] .codex-account-quota-details:empty { display:none }
+    .settings-main .codex-account-row[data-sort-account] .codex-account-quota-windows { min-height:46px }
+    #saved-workbuddy-accounts .codex-account-row[data-sort-account] .codex-account-name { flex-wrap:nowrap }
+    #saved-workbuddy-accounts .codex-account-row[data-sort-account] .codex-account-name strong { flex:0 1 auto }
+    #saved-workbuddy-accounts .codex-account-row[data-sort-account] span.codex-account-meta {
+        order:0; flex:none; max-width:42%; white-space:nowrap; text-overflow:ellipsis;
+        background:var(--input); color:var(--text); border:0; border-radius:6px; font-size:11px; line-height:20px; padding:0 6px
+    }
+    .settings-main .account-points .points-legend { justify-content:stretch; grid-template-columns:minmax(0,1fr) }
+    .settings-main .account-points .points-total strong { overflow-wrap:anywhere }
+    .settings-main .account-points .points-breakdown { min-width:0 }
+    .settings-main .account-points .points-legend strong { text-align:right; font-weight:500 }
+    .settings-main .account-points .balance-bar { margin-top:7px }
+    .settings-main .codex-account-row[data-sort-account]:not(:has(.codex-account-quota-details:not(:empty))) {
+        grid-template-rows:auto auto
+    }
+    #saved-codex-accounts .codex-account-row[data-sort-account] .codex-account-meta:not([hidden]) { display:contents }
+    #saved-codex-accounts .codex-account-name .codex-account-meta span:not(.plan-badge) {
+        order:3; flex:0 0 100%; text-align:left; background:none; padding:0; line-height:16px
+    }
+    #saved-codex-accounts .codex-account-name .plan-badge { flex:none; padding:0 6px }
+    #saved-codex-accounts .codex-account-row[data-sort-account] .codex-account-name { flex-wrap:nowrap; display:grid; grid-template-columns:minmax(0,max-content) auto auto auto; justify-content:start }
+    #saved-codex-accounts .codex-account-name .codex-account-meta span:not(.plan-badge) { grid-row:2; grid-column:1/-1 }
+    #saved-codex-accounts .codex-account-row[data-sort-account] .codex-account-quota-details {
+        display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; font-size:11px; font-variant-numeric:tabular-nums
+    }
+    #saved-codex-accounts .reset-count { grid-column:1/-1; color:var(--text) }
+    #saved-codex-accounts .codex-account-quota-details span { white-space:normal }
+    #codex-accounts-settings .account-group-title { flex-direction:column; align-items:flex-start; gap:2px }
+    #codex-accounts-settings .account-read-time { white-space:normal }
+    #codex-accounts-settings .codex-list-actions,#codex-accounts-settings #add-workbuddy-account { position:static; margin:0 0 0 auto; flex:none }
+    .settings-main .codex-account-row[data-sort-account] {
+        grid-template-columns:12px 26px minmax(0,1fr) 27px; grid-template-rows:auto auto auto;
+        gap:6px; height:auto; padding:10px; min-height:0
+    }
+    .settings-main .codex-account-row[data-sort-account] .codex-account-name { flex-wrap:wrap; gap:4px }
+    .settings-main .codex-account-row[data-sort-account] .codex-account-meta { flex:1 0 100%; max-width:100%; order:3; white-space:normal; grid-template-columns:auto 1fr }
+    .settings-main .codex-account-row[data-sort-account] .codex-account-name strong { max-width:100%; flex:1; min-width:0 }
+    .settings-main .codex-account-row :is(.account-points,.codex-account-quota-windows) { gap:12px; padding:7px 8px; grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .settings-main .codex-account-row .codex-account-quota-line { gap:5px; white-space:normal }
+    .settings-main .codex-account-row .codex-account-quota-percent { white-space:nowrap }
+    .settings-main .codex-account-row[data-sort-account] .codex-account-quota-details { gap:3px 8px }
+    .codex-account-confirm section { max-width:calc(100vw - 32px) }
+    .settings-main:has(#cp-dialog[open]) > :is(header,form) { display:none }
+    #cp-dialog {
+        position:static; flex:1; min-height:0; max-height:none; width:100%; margin:0; padding:0 0 4px;
+        background:transparent; box-shadow:none; border-radius:0; overscroll-behavior:contain
+    }
+    #cp-dialog .cp-head { gap:9px; color:var(--text) }
+    #cp-dialog .cp-head small { color:var(--muted); font-size:11px; line-height:1.5 }
+    #cp-dialog .cp-grid, #cp-dialog .cp-actions, #cp-dialog #cp-confirm {
+        background:var(--card); border:1px solid var(--line); border-radius:13px;
+        padding:15px 12px; margin-top:12px; gap:14px 10px
+    }
+    #cp-dialog .cp-actions button { flex:1; min-height:32px }
+    #cp-dialog #cp-result:empty { display:none }
+    #cp-dialog .cp-grid { grid-template-columns:30% minmax(0,1fr) }
+    .cp-actions { flex-wrap:wrap }
+    .cp-actions small { flex-basis:100% }
+}
+@media (max-width:450px) {
+    .settings-main .warmup-history { grid-template-columns:1fr; gap:5px }
+    .warmup-history div { display:flex; justify-content:space-between; gap:6px }
+    .settings-main:has(#codex-accounts-settings[hidden]) #page-description { overflow-wrap:anywhere }
+    .settings-main:has(:is(#codex-automation-settings,#automation-settings,#workbuddy-task-settings):not([hidden])) h1 {
+        display:block; font-size:15px; margin:0
+    }
+    :is(#back-to-codex-accounts,#back-from-workbuddy-legacy,#back-from-workbuddy-task) { display:none }
+    .settings-main .codex-account-row .account-points { grid-template-columns:36% minmax(0,1fr) }
+    .account-points .points-legend { display:grid; gap:4px }
+    .account-points .points-legend>div { min-width:0; flex-wrap:wrap }
+    .account-points .points-legend strong { margin-left:auto }
+    .settings-main :is(.automation-row,.manual-row,.network-card,.interval) input { min-width:0 }
+    .settings-main input[type=checkbox] { flex-shrink:0 }
+
+    #cp-dialog h2 { font-size:16px; outline:none }
+    html:not(:lang(zh)) #overview-header h1 { font-size:14px; line-height:1.1 }
+    html:not(:lang(zh)) #overview-header :is(#refresh,#quota-switch,#points-switch,#points-launch,#proxy-launch) {
+        font-size:11px; padding-inline:5px; line-height:1.1
+    }
+}

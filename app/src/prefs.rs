@@ -176,6 +176,7 @@ pub fn defaults() -> Value {
         "showResetFeed": true,
         "showWorkBuddyHistory": true,
         "openAtLogin": false,
+        "keepDisplayOnLock": false,
         "networkMode": default_network_mode,
         "proxyUrl": "http://127.0.0.1:7897",
         "showTrayValue": false,
@@ -239,7 +240,7 @@ pub fn patch_settings(previous: &Value, patch: &Value) -> Result<Value, String> 
                 next[field] = value.clone();
             }
             "language" | "theme" | "showResetFeed" | "showWorkBuddyHistory" | "openAtLogin"
-            | "networkMode" | "proxyUrl" | "showTrayValue" | "trayValueSource" => {
+            | "keepDisplayOnLock" | "networkMode" | "proxyUrl" | "showTrayValue" | "trayValueSource" => {
                 next[field] = value.clone();
             }
             _ => return Err(invalid()),
@@ -259,6 +260,9 @@ pub fn validate_settings(value: &Value) -> Result<Value, String> {
         (Some(login), Some(mode), Some(proxy)) => {
             if mode != "proxy" && mode != "direct" {
                 return Err("设置格式无效".to_string());
+            }
+            if value.get("keepDisplayOnLock").is_some_and(|v| !v.is_boolean()) {
+                return Err("设置格式无效".into());
             }
             let show_tray_value = value.get("showTrayValue").and_then(Value::as_bool).unwrap_or(false);
             let tray_value_source = value
@@ -303,6 +307,7 @@ pub fn validate_settings(value: &Value) -> Result<Value, String> {
                 "showResetFeed": show_reset_feed,
                 "showWorkBuddyHistory": show_workbuddy_history,
                 "openAtLogin": login,
+                "keepDisplayOnLock": value["keepDisplayOnLock"] == true,
                 "networkMode": mode,
                 "proxyUrl": proxy_url,
                 "showTrayValue": show_tray_value,
@@ -332,7 +337,7 @@ pub fn read_preferences(saved: &Value) -> Value {
                 "showResetFeed" | "showWorkBuddyHistory" => {
                     merged[key] = json!(value.as_bool() != Some(false));
                 }
-                "openAtLogin" | "showTrayValue" => {
+                "openAtLogin" | "showTrayValue" | "keepDisplayOnLock" => {
                     if let Some(flag) = value.as_bool() {
                         merged[key] = json!(flag);
                     }
@@ -387,6 +392,17 @@ pub fn read_preferences(saved: &Value) -> Value {
 #[cfg(test)]
 mod patch_tests {
     use super::*;
+
+    #[test]
+    fn locked_display_defaults_off_and_preserves_automation() {
+        let old = read_preferences(&json!({"openAtLogin":true}));
+        assert_eq!(old["keepDisplayOnLock"], false);
+        assert!(patch_settings(&old, &json!({"keepDisplayOnLock":"true"})).is_err());
+        let on = patch_settings(&old, &json!({"keepDisplayOnLock":true})).unwrap();
+        assert_eq!(read_preferences(&on)["keepDisplayOnLock"], true);
+        assert_eq!(on["automation"], old["automation"]);
+        assert_eq!(patch_settings(&on, &json!({"keepDisplayOnLock":false})).unwrap(), old);
+    }
 
     #[test]
     fn successive_fields_preserve_other_preferences() {
