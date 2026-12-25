@@ -116,11 +116,12 @@
           </div>
           <div id="accounts-codex-panel">
           <div class="group-heading"><div class="account-group-title"><h2 id="saved-accounts-label">已添加账号</h2><span id="codex-accounts-read" class="account-read-time" hidden></span></div><div class="codex-list-actions"><button type="button" class="account-action" id="refresh-codex-accounts"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10a9 9 0 0 0-15-5L3 8m0-5v5h5M3 14a9 9 0 0 0 15 5l3-3m0 5v-5h-5"/></svg><span id="refresh-codex-label" aria-live="polite">刷新</span></button><button type="button" id="add-codex-account"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.4"><path d="M5 12h14M12 5v14"/></svg><span>添加</span></button></div>
-          <div class="codex-account-status-row">
-            <p id="codex-account-status" class="section-note" role="status"></p>
-            <button type="button" id="cancel-codex-login" class="account-action" hidden>取消登录</button>
-            <button type="button" id="retry-codex-accounts" class="account-action" hidden>重新检测</button>
-          </div>
+            <section id="codex-login" class="network-card login-card" hidden>
+              <h2>请在浏览器中完成 Codex 登录</h2>
+              <p>请在 15 分钟内完成浏览器授权。</p>
+              <input id="codex-login-url" type="text" aria-label="授权链接" readonly hidden>
+              <div class="login-actions"><button type="button" id="codex-login-reopen" class="account-action">重新打开</button><button type="button" id="codex-login-copy" class="account-action">复制授权链接</button><button type="button" id="cancel-codex-login" hidden class="account-action">取消</button></div>
+            </section>
           </div>
           <section id="saved-codex-accounts" aria-labelledby="saved-accounts-label"></section>
           <div id="detected-codex-section" hidden>
@@ -131,19 +132,18 @@
           </div>
           <div id="accounts-workbuddy-panel" hidden>
             <div class="group-heading"><div class="account-group-title"><h2>已添加账号</h2><span id="workbuddy-accounts-read" class="account-read-time" hidden></span></div><button type="button" id="add-workbuddy-account"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.4"><path d="M5 12h14M12 5v14"/></svg><span>添加</span></button>
-            <p id="workbuddy-account-message" class="section-note" role="status"></p>
+            <section id="workbuddy-login" class="network-card login-card" hidden>
+              <h2>请在浏览器中完成 WorkBuddy 登录</h2>
+              <p>正在等待浏览器授权…</p>
+              <input id="workbuddy-login-url" type="text" aria-label="授权链接" readonly hidden>
+              <div class="login-actions"><button type="button" id="workbuddy-login-reopen" class="account-action">重新打开</button><button type="button" id="workbuddy-login-copy" class="account-action">复制授权链接</button><button type="button" id="workbuddy-login-cancel" class="account-action">取消</button></div>
+            </section>
           </div>
             <section id="saved-workbuddy-accounts"></section>
             <div id="detected-workbuddy-section" hidden>
               <h2 class="group-heading" id="detected-workbuddy-label">检测到的本机账号</h2>
               <section id="detected-workbuddy-accounts" aria-labelledby="detected-workbuddy-label"></section>
             </div>
-            <section id="workbuddy-login" class="network-card" hidden>
-              <h2>请在浏览器中完成 WorkBuddy 登录</h2>
-              <p>正在等待浏览器授权…</p>
-              <input id="workbuddy-login-url" type="text" aria-label="授权链接" readonly hidden>
-              <div class="workbuddy-login-actions"><button type="button" id="workbuddy-login-reopen" class="account-action">重新打开</button><button type="button" id="workbuddy-login-copy" class="account-action">复制授权链接</button><button type="button" id="workbuddy-login-cancel" class="account-action">取消</button></div>
-            </section>
           </div>
         </div>
         <div id="network-settings" role="tabpanel" aria-labelledby="tab-network" hidden>
@@ -263,7 +263,13 @@
       <div id="cp-confirm" hidden><p>重新启动会中断当前任务，请先保存进度。</p>
         <button id="cp-cancel">取消</button> <button id="cp-restart">确认重启</button></div>
     </dialog>
-    <footer><span id="version">MeterNest</span><span class="credential-note"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10H18q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2ZM8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg><span>账号凭据在本机加密保存</span></span></footer>
+    <footer><span id="version">MeterNest</span><span class="credential-note"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10H18q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2ZM8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg><span>账号凭据在本机加密保存</span></span>
+          <div class="codex-account-status-row">
+            <p id="codex-account-status" class="section-note" role="status"></p>
+            <button type="button" id="retry-codex-accounts" class="account-action" hidden>重新检测</button>
+          </div>
+            <p id="workbuddy-account-message" class="section-note" role="status"></p>
+    </footer>
   </div>
   
   

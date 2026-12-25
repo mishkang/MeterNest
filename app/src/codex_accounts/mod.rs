@@ -1,5 +1,6 @@
 pub(crate) mod subscription;
 mod login;
+pub(crate) type BrowserLogin = (tokio::sync::watch::Receiver<bool>, crate::core::CoreHandle);
 pub(crate) mod quota;
 pub(crate) mod storage;
 
@@ -260,7 +261,7 @@ impl Catalog {
         Ok(())
     }
 
-    async fn sign_in(&mut self, id: Option<&str>, proxy: &str, cancel: tokio::sync::watch::Receiver<bool>) -> Result<(bool, String, bool), AppError> {
+    async fn sign_in(&mut self, id: Option<&str>, proxy: &str, cancel: BrowserLogin) -> Result<(bool, String, bool), AppError> {
         let native = NativeStore::open(&self.profile_homes[0])?;
         let current = native.read()?;
         let is_active = |target| current.as_deref().and_then(|raw| Account::from_auth(raw).ok())
@@ -451,7 +452,7 @@ impl Operation {
 
 pub async fn run(
     plan: Option<&crate::client_proxy::SwitchPlan>,
-    path: PathBuf, proxy: String, operation: Operation, cancel: Option<tokio::sync::watch::Receiver<bool>>,
+    path: PathBuf, proxy: String, operation: Operation, cancel: Option<BrowserLogin>,
 ) -> (Result<Value, AppError>, bool, Option<(String, bool)>) {
     let mut changed_native = false;
     let mut sync_id = None;

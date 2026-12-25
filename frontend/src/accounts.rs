@@ -13,6 +13,71 @@ thread_local! {
     static ANCHOR: RefCell<Option<El>> = const { RefCell::new(None) };
 }
 
+pub(crate) enum Notice { Progress, Done, Warning }
+
+pub(crate) fn notice(key: &'static str, value: String, kind: Notice) {
+    let target = id(key);
+    set_text(&target, value);
+    if key == "codex-account-status" {
+        hidden(&id("retry-codex-accounts"), true);
+    }
+    let delay = match kind {
+        Notice::Progress => return,
+        Notice::Done => 3000,
+        Notice::Warning => 5000,
+    };
+    // A replacement gets a new text node even when the message is identical.
+    let Some(node) = target.first_child() else { return };
+    let callback = wasm_bindgen::closure::Closure::once_into_js(move || {
+        if target.first_child().as_ref() == Some(&node) {
+            set_text(&target, "");
+            if key == "codex-account-status" {
+                hidden(&id("retry-codex-accounts"), true);
+            }
+        }
+    });
+    let _ = window().set_timeout_with_callback_and_timeout_and_arguments_0(
+        callback.unchecked_ref(), delay,
+    );
+}
+
+pub(crate) fn bind_login_copy(button: &'static str, input: &'static str, status: &'static str) {
+    click(&id(button), move || {
+        let url = id(input);
+        focus(&url);
+        url.unchecked_into::<web_sys::HtmlInputElement>().select();
+        if let Ok(method) = prop(document().as_ref(), "execCommand").dyn_into::<js_sys::Function>()
+        {
+            if method
+                .call1(document().as_ref(), &"copy".into())
+                .ok()
+                .and_then(|result| result.as_bool())
+                == Some(true)
+            {
+                notice(status, tr!("已复制授权链接"), Notice::Done);
+            }
+        }
+    });
+}
+
+fn login_url(url: &str) {
+    set_value(&id("codex-login-url"), url);
+    hidden(&id("codex-login-url"), url.is_empty());
+    for key in ["codex-login-copy", "codex-login-reopen"] {
+        disabled(&id(key), url.is_empty());
+    }
+}
+
+fn load_login_url() {
+    spawn_local(async {
+        if let Ok(url) = invoke("meternest_codex_accounts", json!({"action":"login-url"})).await {
+            if !id("codex-login").hidden() && !id("cancel-codex-login").has_attribute("disabled") {
+                login_url(str_val(&url));
+            }
+        }
+    });
+}
+
 fn menu() -> El {
     id("codex-account-menu")
 }
@@ -43,35 +108,58 @@ fn run_with_pid(action: &str, account: &str, pid: Value) {
         text("refresh-codex-label", tr!("刷新中…"));
     }
     hidden(&id("retry-codex-accounts"), true);
-    let login = matches!(action, "add" | "relogin");
+    let login = matches!(action, "add" | "relogin" | "resume-login");
+    hidden(&id("codex-login"), !login);
     hidden(&id("cancel-codex-login"), !login);
+    if login {
+        login_url("");
+        if action == "resume-login" { load_login_url(); }
+    }
     disabled(&id("cancel-codex-login"), !login);
-    text("codex-account-status", match action {
-        "list" | "refresh-all" => String::new(),
-        "add" | "relogin" => tr!("请保持设置窗口打开，并在 15 分钟内完成浏览器授权。"),
-        "switch" => tr!("正在检查…"),
-        _ => tr!("正在检测本机 Codex 账号…"),
-    });
+    if action != "list" {
+        text("codex-account-status", match action {
+            "refresh-all" => tr!("刷新中…"),
+            "add" | "relogin" | "resume-login" => String::new(),
+            "switch" => tr!("正在检查…"),
+            _ => tr!("正在检测本机 Codex 账号…"),
+        });
+    }
     let action = action.to_owned();
     let request = json!({"action":action,"id":account,"pid":pid});
     spawn_local(async move {
         match invoke("meternest_codex_accounts", request).await {
             Ok(state) if yes(&state["cancelled"]) => {
-                text("codex-account-status", tr!("已取消 Codex 登录。"));
+                notice("codex-account-status", tr!("已取消 Codex 登录。"), Notice::Done);
             }
             Ok(state) => {
                 render(&state);
+                if action == "list" && state["loginState"].is_string() {
+                    BUSY.set(false);
+                    run("resume-login", "");
+                    if state["loginState"] == "cancelling" {
+                        disabled(&id("cancel-codex-login"), true);
+                        text("codex-account-status", tr!("正在取消登录…"));
+                    }
+                    return;
+                }
                 let status = match action.as_str() {
                     "refresh-all" if yes(&state["refreshTimedOut"]) => tr!("刷新超时，部分账号可能仍在更新。"),
-                    "refresh-all" if yes(&state["refreshIncomplete"]) => tr!("部分账号未能获取最新额度，请稍后重试。"),
+                    "refresh-all" if !seq(&state["staleAccounts"]).is_empty() => {
+                        let names = seq(&state["staleAccounts"]).iter().map(str_val).collect::<Vec<_>>().join(", ");
+                        tr!("额度未更新：{0}。请稍后重试。", names)
+                    }
                     "import" => tr!("账号已导入"),
                     "switch" if yes(&state["launchFailed"]) => tr!("账号已切换，未能确认 Codex 启动，请检查客户端。"),
                     "switch" => tr!("账号已切换。"),
-                    "add" | "relogin" => tr!("账号登录成功"),
+                    "add" | "relogin" | "resume-login" => tr!("账号登录成功"),
                     "remove" => tr!("账号已移除"),
                     _ => String::new(),
                 };
-                text("codex-account-status", status);
+                let warning = (action == "refresh-all" && !status.is_empty())
+                    || (action == "switch" && yes(&state["launchFailed"]));
+                if action != "list" {
+                    notice("codex-account-status", status, if warning { Notice::Warning } else { Notice::Done });
+                }
             }
             Err(error) => {
                 if !matches!(action.as_str(), "list" | "refresh-all") {
@@ -80,11 +168,15 @@ fn run_with_pid(action: &str, account: &str, pid: Value) {
                     }
                 }
                 let error = error.as_string().or_else(|| prop(&error, "message").as_string());
-                text("codex-account-status", message(&error.unwrap_or_else(|| tr!("操作未完成，请重试"))));
+                notice("codex-account-status", message(&error.unwrap_or_else(|| tr!("操作未完成，请重试"))), Notice::Warning);
                 hidden(&id("retry-codex-accounts"), false);
             }
         }
         let restore_focus = document().active_element().is_some_and(|element| element.id() == "cancel-codex-login");
+        if login {
+            hidden(&id("codex-login"), true);
+            login_url("");
+        }
         hidden(&id("cancel-codex-login"), true);
         disabled(&id("add-codex-account"), false);
         if action == "refresh-all" {
@@ -105,6 +197,7 @@ fn cancel_login() {
     spawn_local(async move {
         match invoke("meternest_codex_accounts", json!({"action":"cancel-login"})).await {
             Ok(result) if yes(&result) && !button.hidden() => {
+                login_url("");
                 text("codex-account-status", tr!("正在取消登录…"));
             }
             Err(_) if !button.hidden() => {
@@ -405,6 +498,14 @@ pub fn start() {
     });
     click(&id("refresh-codex-accounts"), || run("refresh-all", ""));
     click(&id("add-codex-account"), || run("add", ""));
+    listen("codex-login-ready", |_| load_login_url());
+    bind_login_copy("codex-login-copy", "codex-login-url", "codex-account-status");
+    click(&id("codex-login-reopen"), || spawn_local(async {
+        if invoke("meternest_codex_accounts", json!({"action":"reopen-login"})).await.is_err()
+            && !id("codex-login").hidden() {
+            notice("codex-account-status", tr!("无法打开浏览器。"), Notice::Warning);
+        }
+    }));
     click(&id("cancel-codex-login"), cancel_login);
     click(&id("retry-codex-accounts"), refresh);
     click(&id("codex-account-cancel"), || close_confirm(false));
@@ -429,7 +530,7 @@ pub fn start() {
                 close_menu(false);
                 spawn_local(async move {
                     let Ok(state) = invoke("meternest_client_proxy", json!({"action":"read"})).await else {
-                        text("codex-account-status", tr!("客户端状态已变化，请重新确认切换。"));
+                        notice("codex-account-status", tr!("客户端状态已变化，请重新确认切换。"), Notice::Warning);
                         return;
                     };
                     if BUSY.get() || CONFIRM.with_borrow(Option::is_some) { return; }

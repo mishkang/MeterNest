@@ -1,4 +1,7 @@
 use super::*;
+use crate::accounts::{notice, Notice};
+
+const STATUS: &str = "workbuddy-account-message";
 use std::cell::Cell;
 
 thread_local! {
@@ -47,7 +50,11 @@ fn command(action: &str, account: &str, patch: Value) {
                     if pending.is_some() {
                         SNAPSHOT.with_borrow(render_task);
                     }
-                    show_message(error(&reason));
+                    if pending.is_some() || TASK.with_borrow(Option::is_some) {
+                        show_message(error(&reason));
+                    } else {
+                        notice(STATUS, error(&reason), Notice::Warning);
+                    }
                 }
             }
         }
@@ -267,20 +274,25 @@ fn render(value: Value) {
     disabled(&id("add-workbuddy-account"), yes(&value["authorizing"]) || yes(&value["switching"]));
     disabled(&id("workbuddy-login-cancel"), yes(&value["saving"]));
     let url = str_val(&value["url"]);
-    set_value(&id("workbuddy-login-url"), url);
+    set_value(&id("workbuddy-login-url"), if id("workbuddy-login").hidden() { "" } else { url });
     hidden(&id("workbuddy-login-url"), url.is_empty());
     for field in ["workbuddy-login-reopen", "workbuddy-login-copy"] {
         disabled(&id(field), url.is_empty());
     }
+    let message = str_val(&value["message"]);
     if yes(&value["switching"]) {
-        text("workbuddy-account-message", tr!("正在切换账号…"));
-    } else if yes(&value["desktopConflict"])
+        notice(STATUS, tr!("正在切换账号…"), Notice::Progress);
+    } else if !message.is_empty() {
+        let kind = if yes(&value["warning"]) { Notice::Warning } else { Notice::Done };
+        notice(STATUS, i18n::message(message), kind);
+    } else if yes(&value["desktopConflict"]) && !yes(&value["authorizing"])
         && !seq(&value["accounts"]).iter().any(|row| yes(&row["active"]))
-        && str_val(&value["message"]).is_empty()
+        && SNAPSHOT.with_borrow(|old| !yes(&old["desktopConflict"]))
     {
-        text("workbuddy-account-message", tr!("尚未确认客户端账号。请打开 WorkBuddy，若仍是原账号，请点击左下角头像切换账号。"));
-    } else {
-        text("workbuddy-account-message", i18n::message(str_val(&value["message"])));
+        notice(STATUS, tr!("尚未确认客户端账号。请打开 WorkBuddy，若仍是原账号，请点击左下角头像切换账号。"), Notice::Warning);
+    } else if SNAPSHOT.with_borrow(|old| yes(&old["switching"])
+        || (!yes(&old["authorizing"]) && yes(&value["authorizing"]))) {
+        text(STATUS, "");
     }
     render_task(&value);
     SNAPSHOT.replace(value);
@@ -451,22 +463,7 @@ pub(super) fn start() {
     ] {
         click(&id(node), move || command(action, "", Value::Null));
     }
-    click(&id("workbuddy-login-copy"), || {
-        let url = id("workbuddy-login-url");
-        focus(&url);
-        url.unchecked_into::<HtmlInputElement>().select();
-        if let Ok(method) = prop(document().as_ref(), "execCommand").dyn_into::<js_sys::Function>()
-        {
-            if method
-                .call1(document().as_ref(), &"copy".into())
-                .ok()
-                .and_then(|result| result.as_bool())
-                == Some(true)
-            {
-                text("workbuddy-account-message", tr!("已复制授权链接"));
-            }
-        }
-    });
+    crate::accounts::bind_login_copy("workbuddy-login-copy", "workbuddy-login-url", STATUS);
     for node in ["back-from-workbuddy-task", "back-from-workbuddy-legacy"] {
         click(&id(node), || select_tab("codex-accounts"));
     }

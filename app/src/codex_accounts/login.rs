@@ -50,7 +50,7 @@ fn browser_url(value: &Value) -> Option<url::Url> {
 }
 
 /// Codex owns the browser authorization and callback in this isolated profile.
-pub async fn sign_in(profile: &Path, proxy: &str, mut cancel: watch::Receiver<bool>) -> Result<(), AppError> {
+pub async fn sign_in(profile: &Path, proxy: &str, (mut cancel, handle): super::BrowserLogin) -> Result<(), AppError> {
     let mut child = codex_command(proxy)?
         .env("CODEX_HOME", profile)
         .env_remove("OPENAI_API_KEY")
@@ -62,7 +62,7 @@ pub async fn sign_in(profile: &Path, proxy: &str, mut cancel: watch::Receiver<bo
         .kill_on_drop(true)
         .spawn()
         .map_err(|_| login_error())?;
-    let result = wait_for_login(&mut cancel, login_session(&mut child)).await;
+    let result = wait_for_login(&mut cancel, login_session(&mut child, handle)).await;
     drop(cancel);
     // Stop the callback server before the temporary profile is removed.
     let _ = child.kill().await;
@@ -80,7 +80,7 @@ async fn wait_for_login(
     }
 }
 
-async fn login_session(child: &mut Child) -> Result<(), AppError> {
+async fn login_session(child: &mut Child, handle: crate::core::CoreHandle) -> Result<(), AppError> {
     let mut stdin = child.stdin.take().ok_or_else(login_error)?;
     let stdout = child.stdout.take().ok_or_else(login_error)?;
     let mut lines = BufReader::new(stdout.take(2 * 1024 * 1024)).lines();
@@ -114,6 +114,14 @@ async fn login_session(child: &mut Child) -> Result<(), AppError> {
                 if !crate::macos::open_url(url.as_str()) {
                     return Err(login_error());
                 }
+                handle.post_job(Box::new(move |core| {
+                    if core.codex_login_cancel.as_ref().is_some_and(|tx| !*tx.borrow()) {
+                        core.codex_login_url = Some(url.to_string());
+                        for window in crate::windows::settings_windows(core) {
+                            let _ = window.emit("codex-login-ready", ());
+                        }
+                    }
+                }));
                 deadline = tokio::time::Instant::now() + LOGIN_TIMEOUT;
                 login_id = Some(id.to_owned());
             }

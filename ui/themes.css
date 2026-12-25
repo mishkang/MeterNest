@@ -514,7 +514,8 @@ body[data-view=panel]:has(:is(#quota-dialog,#points-dialog)[open])::after {
 
 #quota-dialog button:focus-visible { outline:2px solid currentColor; outline-offset:-4px }
 #overview-footer { position:relative }
-#switch-notice { position:absolute; inset:0; display:grid; place-items:center; background:var(--input); color:var(--accent); font-size:11px; line-height:15px; text-align:center; border-radius:inherit; padding-inline:8px; overflow-wrap:anywhere }
+#switch-notice, .settings-main footer :is(.codex-account-status-row,#workbuddy-account-message) { position:absolute; inset:0; background:var(--input); color:var(--accent); font-size:11px; line-height:15px; text-align:center; border-radius:inherit; padding-inline:8px; overflow-wrap:anywhere }
+#switch-notice { display:grid; place-items:center }
 #switch-notice[hidden] { display:none }
 #overview-footer:has(#switch-notice:not([hidden])) > :is(p,svg) { visibility:hidden }
 
@@ -601,15 +602,24 @@ body[data-view=panel]:has(:is(#quota-dialog,#points-dialog)[open])::after {
         position:sticky; top:37px; z-index:2; margin:0; padding:10px 0 5px; background:var(--input);
         display:grid; grid-template-columns:minmax(0,1fr) auto; gap:7px 4px
     }
-    #codex-accounts-settings :is(.codex-account-status-row,#workbuddy-account-message) {
-        grid-column:1/-1; margin:0; padding:7px 10px; border-radius:8px;
-        background:var(--tint); color:var(--accent); font-size:12px; font-weight:500;
-        line-height:1.5; overflow-wrap:anywhere; max-height:96px; overflow:auto
+    #codex-accounts-settings .login-card {
+        grid-column:1/-1; min-width:0; margin:0; padding:10px 12px;
+        font-size:12px; font-weight:400; white-space:normal
     }
-    #codex-accounts-settings #codex-account-status { margin:0; flex:1; color:inherit }
-    #codex-accounts-settings .codex-account-status-row button { flex:none; margin:0 }
-    #codex-accounts-settings .codex-account-status-row:has(p:empty):not(:has(button:not([hidden]))),
-    #codex-accounts-settings #workbuddy-account-message:empty { display:none }
+    .login-card input { width:100%; min-width:0 }
+    /* Overlay only the active account page's footer, preserving list height. */
+    .settings-main footer { position:relative }
+    .settings-main footer :is(.codex-account-status-row,#workbuddy-account-message) {
+        display:none; inset:-6px 0 -8px; margin:0; overflow:auto; z-index:4
+    }
+    footer #codex-account-status { flex:1; margin:0; color:inherit; font:inherit }
+    footer #retry-codex-accounts { flex:none; margin:0; min-height:22px }
+    .settings-main:has(#codex-accounts-settings:not([hidden]) #accounts-codex-panel:not([hidden])) footer .codex-account-status-row:has(p:not(:empty)),
+    .settings-main:has(#codex-accounts-settings:not([hidden]) #accounts-workbuddy-panel:not([hidden])) footer #workbuddy-account-message:not(:empty) {
+        display:flex; align-items:safe center; justify-content:center
+    }
+    .settings-main:has(#codex-accounts-settings:not([hidden]) #accounts-codex-panel:not([hidden])) footer:has(#codex-account-status:not(:empty)) > span,
+    .settings-main:has(#codex-accounts-settings:not([hidden]) #accounts-workbuddy-panel:not([hidden])) footer:has(#workbuddy-account-message:not(:empty)) > span { visibility:hidden }
     :is(#saved-codex-accounts,#saved-workbuddy-accounts):has([data-sort-account]) {
         background:none; border:0; overflow:visible; box-shadow:none; padding-top:3px
     }

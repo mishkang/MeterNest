@@ -266,15 +266,21 @@ fn finish_list_refresh(core: &mut crate::core::Core, tx: Reply, mut catalog: Val
     }
     crate::codex_accounts::quota::attach(&core.store, &mut catalog);
     catalog["refreshTimedOut"] = json!(pending);
-    catalog["refreshIncomplete"] = json!(catalog["accounts"].as_array().into_iter().flatten().any(|row|
-        row["needsLogin"] != true && row["quota"]["sampledAt"].as_i64().unwrap_or(0) < sampled_since
-    ));
+    let stale: Vec<_> = catalog["accounts"].as_array().into_iter().flatten()
+        .filter(|row| row["needsLogin"] != true && row["quota"]["sampledAt"].as_i64().unwrap_or(0) < sampled_since)
+        .filter_map(|row| row["email"].as_str())
+        .collect();
+    catalog["staleAccounts"] = json!(stale);
     let _ = tx.send(Ok(catalog));
 }
 
 fn codex_accounts(window: WebviewWindow, state: CoreHandle, operation: crate::codex_accounts::Operation, refresh_all: bool) -> Result<Value, AppError> {
     let label = window.label().to_owned();
     call(state, &label, &["panel"], move |core, tx| {
+        if refresh_all && core.codex_login_cancel.is_some() {
+            let _ = tx.send(Err(AppError::message("请先完成或取消浏览器授权。")));
+            return;
+        }
         if refresh_all && (!core.monitor.network || core.monitor.disposed || core.codex_switching
             || !monitor::enabled(core, "codex")) {
             let _ = tx.send(Err(AppError::message("暂时无法刷新，请检查网络和 Codex 显示设置。")));
@@ -307,7 +313,7 @@ fn codex_accounts(window: WebviewWindow, state: CoreHandle, operation: crate::co
         let cancel = browser_login.then(|| {
             let (sender, receiver) = tokio::sync::watch::channel(false);
             core.codex_login_cancel = Some(sender);
-            receiver
+            (receiver, core.handle.clone())
         });
         let path = core.store.codex_accounts_path();
         let proxy = core.proxy_url();
@@ -320,6 +326,7 @@ fn codex_accounts(window: WebviewWindow, state: CoreHandle, operation: crate::co
             handle.post_job(Box::new(move |core| {
                 if browser_login {
                     core.codex_login_cancel = None;
+                    core.codex_login_url = None;
                 }
                 if changes_native {
                     core.codex_switching = false;
@@ -525,8 +532,21 @@ pub fn dispatch(window: WebviewWindow, command: &str, args: Value) -> Result<Val
             let operation = match args["action"].as_str() {
                 Some("list" | "refresh-all") => Operation::List,
                 Some("layout") => return account_layout(window, state),
+                Some("login-url" | "reopen-login") => {
+                    let reopen = args["action"] == "reopen-login";
+                    return call(state, window.label(), &["panel"], move |core, tx| {
+                        let url = core.codex_login_url.as_deref();
+                        let result = if reopen && !url.is_some_and(crate::macos::open_url) {
+                            Err(AppError::message("无法打开浏览器。"))
+                        } else {
+                            Ok(json!(url))
+                        };
+                        let _ = tx.send(result);
+                    });
+                }
                 Some("cancel-login") => return call(state, window.label(), &["panel"], move |core, tx| {
                     let accepted = core.codex_login_cancel.as_ref().is_some_and(|login| login.send(true).is_ok());
+                    if accepted { core.codex_login_url = None; }
                     let _ = tx.send(Ok(json!(accepted)));
                 }),
                 Some("add") => Operation::Add,

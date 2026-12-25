@@ -14,7 +14,7 @@ thread_local! {
 type NotifyBlock = RcBlock<dyn Fn(*mut AnyObject)>;
 
 pub(crate) fn dismiss_panel(handle: &CoreHandle) {
-    handle.post_job(Box::new(crate::monitor::hide_panel));
+    handle.post_job(Box::new(crate::monitor::hide_on_focus_loss));
 }
 
 pub fn install_workspace_monitors(core: CoreHandle, _mtm: MainThreadMarker) {
@@ -164,7 +164,7 @@ unsafe extern "C" {
         user_data: *mut std::ffi::c_void,
         out_ref: *mut *mut AnyObject,
     ) -> i32;
-    fn RegisterEventHotKey(key_code: u32, modifiers: u32, hot_key_id: EventHotKeyID, target: *mut AnyObject, options: *mut std::ffi::c_void, out_ref: *mut *mut AnyObject) -> i32;
+    fn RegisterEventHotKey(key_code: u32, modifiers: u32, hot_key_id: EventHotKeyID, target: *mut AnyObject, options: u32, out_ref: *mut *mut AnyObject) -> i32;
     fn UnregisterEventHotKey(in_ref: *mut AnyObject) -> i32;
     fn GetEventParameter(
         event: *mut AnyObject,
@@ -172,7 +172,7 @@ unsafe extern "C" {
         desired_type: u32,
         actual_type: *mut u32,
         size: usize,
-        actual_size: *mut u32,
+        actual_size: *mut usize,
         data: *mut std::ffi::c_void,
     ) -> i32;
 }
@@ -188,7 +188,8 @@ static mut CURRENT_HOT_KEY: *mut AnyObject = std::ptr::null_mut();
 
 unsafe extern "C" fn hot_key_handler(_target: *mut AnyObject, event: *mut AnyObject, _user: *mut std::ffi::c_void) -> i32 {
     let mut hot_id = EventHotKeyID { signature: 0, id: 0 };
-    let mut actual: u32 = 0;
+    // Carbon ByteCount is pointer-sized on both supported architectures.
+    let mut actual: usize = 0;
     let status = GetEventParameter(
         event,
         EVENT_PARAM_DIRECT_OBJECT,
@@ -198,7 +199,7 @@ unsafe extern "C" fn hot_key_handler(_target: *mut AnyObject, event: *mut AnyObj
         &mut actual,
         &mut hot_id as *mut _ as *mut std::ffi::c_void,
     );
-    if status == 0 && hot_id.id == 1 {
+    if status == 0 && actual == std::mem::size_of::<EventHotKeyID>() && hot_id.id == 1 {
         if let Some(sender) = ESC_SENDER.get() {
             sender.post_job(Box::new(|core: &mut crate::core::Core| {
                 crate::monitor::on_escape_key(core);
@@ -224,7 +225,7 @@ pub fn register_escape(core: CoreHandle) -> bool {
         }
         let id = EventHotKeyID { signature: 0x4d_455445, id: 1 };
         let mut hot_key: *mut AnyObject = std::ptr::null_mut();
-        let register = RegisterEventHotKey(ESC_KEY_CODE, 0, id, target, std::ptr::null_mut(), &mut hot_key);
+        let register = RegisterEventHotKey(ESC_KEY_CODE, 0, id, target, 0, &mut hot_key);
         if register != 0 {
             return false;
         }
@@ -242,3 +243,28 @@ pub fn unregister_escape() {
     }
 }
 
+
+#[cfg(test)]
+#[test]
+fn native_escape_event_round_trip() {
+    use std::ptr::null_mut;
+    unsafe extern "C" {
+        fn CreateEvent(allocator: *mut AnyObject, class: u32, kind: u32, time: f64,
+                       attributes: u32, event: *mut *mut AnyObject) -> i32;
+        fn SetEventParameter(event: *mut AnyObject, name: u32, kind: u32,
+                             size: usize, data: *const EventHotKeyID) -> i32;
+        fn ReleaseEvent(event: *mut AnyObject);
+    }
+    unsafe {
+        let mut event = null_mut();
+        assert_eq!(CreateEvent(null_mut(), EVENT_CLASS_KEYBOARD, EVENT_HOT_KEY_PRESSED,
+                               0.0, 0, &mut event), 0);
+        let key = EventHotKeyID { signature: 0x4d_455445, id: 1 };
+        assert_eq!(SetEventParameter(event, EVENT_PARAM_DIRECT_OBJECT, TYPE_EVENT_HOT_KEY_ID,
+                                    std::mem::size_of_val(&key), &key), 0);
+        for _ in 0..1000 {
+            assert_eq!(hot_key_handler(null_mut(), event, null_mut()), 0);
+        }
+        ReleaseEvent(event);
+    }
+}

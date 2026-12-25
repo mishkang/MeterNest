@@ -975,14 +975,25 @@ pub fn show_panel(core: &mut Core) {
 }
 
 pub fn hide_panel(core: &mut Core) {
+    dismiss_panel(core, false);
+}
+
+pub fn hide_on_focus_loss(core: &mut Core) {
+    dismiss_panel(core, core.monitor.panel_visible && core.monitor.inline_settings);
+}
+
+fn dismiss_panel(core: &mut Core, preserve_settings: bool) {
     core.monitor.open_panel_on_tray_release = false;
     if !core.monitor.panel_visible && core.monitor.pending_settings.is_none() {
         return;
     }
     core.monitor.panel_visible = false;
     core.monitor.pending_settings = None;
-    if let Some(panel) = core.app.get_webview_window("panel") {
-        let _ = panel.emit("panel-hidden", ());
+    // The settings document owns its navigation, scroll position and pending login.
+    if !preserve_settings {
+        if let Some(panel) = core.app.get_webview_window("panel") {
+            let _ = panel.emit("panel-hidden", ());
+        }
     }
     {
         let _ = core.app.run_on_main_thread(crate::macos::power::unregister_escape);
@@ -1093,6 +1104,11 @@ pub fn on_escape_key(core: &mut Core) {
             let _ = panel.emit("settings-back", ());
         }
     } else if core.monitor.panel_visible {
+        if let Some(panel) = core.app.get_webview_window("panel") {
+            if core.monitor.panel_loaded && panel.emit("panel-escape", ()).is_ok() {
+                return;
+            }
+        }
         hide_panel(core);
     }
 }

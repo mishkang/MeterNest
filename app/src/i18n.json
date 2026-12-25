@@ -2542,7 +2542,8 @@
   ],
   "刷新中…": ["Refreshing…", "Actualisation…", "更新中…", "새로고침 중…", "重新整理中…"],
   "刷新超时，部分账号可能仍在更新。": ["Refresh timed out. Some accounts may still be updating.", "Délai dépassé. Certains comptes peuvent encore être en cours de mise à jour.", "更新がタイムアウトしました。一部のアカウントは更新中の可能性があります。", "시간이 초과되었습니다. 일부 계정은 아직 업데이트 중일 수 있습니다.", "重新整理逾時，部分帳號可能仍在更新。"],
-  "部分账号未能获取最新额度，请稍后重试。": ["Could not refresh some accounts’ quotas. Try again later.", "Certains quotas sont indisponibles. Réessayez plus tard.", "一部のアカウントの利用枠を更新できませんでした。後で再試行してください。", "일부 계정의 한도를 업데이트하지 못했습니다. 나중에 다시 시도하세요.", "部分帳號未能取得最新額度，請稍後重試。"],
+  "请先完成或取消浏览器授权。": ["Complete or cancel browser authorization first.", "Terminez ou annulez d’abord l’autorisation.", "先にブラウザ認証を完了またはキャンセルしてください。", "브라우저 인증을 먼저 완료하거나 취소하세요.", "請先完成或取消瀏覽器授權。"],
+  "额度未更新：{0}。请稍后重试。": ["Quota not updated for {0}. Try again later.", "Quota non actualisé pour {0}. Réessayez plus tard.", "{0} の利用枠を更新できませんでした。後で再試行してください。", "{0}의 한도를 업데이트하지 못했습니다. 나중에 다시 시도하세요.", "額度未更新：{0}。請稍後重試。"],
   "刷新列表": ["Refresh list", "Actualiser la liste", "リストを更新", "목록 새로고침", "重新整理列表"],
   "暂时无法刷新，请检查网络和 Codex 显示设置。": ["Check your connection and Codex display settings.", "Vérifiez la connexion et les réglages d’affichage de Codex.", "接続と Codex の表示設定を確認してください。", "네트워크 및 Codex 표시 설정을 확인하세요.", "暫時無法重新整理，請檢查網路和 Codex 顯示設定。"],
   "添加": ["Add", "Ajouter", "追加", "추가", "新增"],
@@ -2567,12 +2568,12 @@
     "다시 확인",
     "重新偵測"
   ],
-  "请保持设置窗口打开，并在 15 分钟内完成浏览器授权。": [
-    "Keep Settings open and finish browser authorization within 15 minutes.",
-    "Gardez les réglages ouverts et autorisez la connexion dans le navigateur sous 15 minutes.",
-    "設定画面を開いたまま、15 分以内にブラウザで認証してください。",
-    "설정 창을 열어 둔 채 15분 안에 브라우저 인증을 완료하세요.",
-    "請保持設定視窗開啟，並在 15 分鐘內完成瀏覽器授權。"
+  "请在 15 分钟内完成浏览器授权。": [
+    "Complete browser authorization within 15 minutes.",
+    "Terminez l’autorisation dans le navigateur sous 15 minutes.",
+    "15 分以内にブラウザで認証してください。",
+    "15분 안에 브라우저 인증을 완료하세요.",
+    "請在 15 分鐘內完成瀏覽器授權。"
   ],
   "Codex 登录已超时。请关闭旧授权页，在 MeterNest 中重新发起登录。": [
     "Codex sign-in timed out. Close the old tab and restart sign-in in MeterNest.",
@@ -2882,6 +2883,13 @@
     "WorkBuddy アカウントがありません",
     "WorkBuddy 계정이 없습니다",
     "尚未新增 WorkBuddy 帳號"
+  ],
+  "请在浏览器中完成 Codex 登录": [
+    "Finish signing in to Codex in your browser",
+    "Terminez la connexion à Codex dans le navigateur",
+    "ブラウザーで Codex へのログインを完了してください",
+    "브라우저에서 Codex 로그인을 완료하세요",
+    "請在瀏覽器中完成 Codex 登入"
   ],
   "请在浏览器中完成 WorkBuddy 登录": [
     "Finish signing in to WorkBuddy in your browser",

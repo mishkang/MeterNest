@@ -256,6 +256,7 @@ fn build_core(
         client_proxy: Default::default(),
         codex_switching: false,
         workbuddy_accounts: Default::default(),
+        codex_login_url: None,
         codex_login_cancel: None,
         packaged,
     };

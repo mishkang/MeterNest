@@ -161,6 +161,8 @@ body.compact-view #overview-footer { margin-top: 8px; padding-top: 10px; }
 #feed-status { cursor: help; }
 .record { display: flex; align-items: center; width: 100%; gap: 9px; padding: 2px 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; text-align: start; }
 .record:last-child { border-bottom-color: transparent; }
+#records .record:focus-visible { box-shadow: none; outline: 2px solid var(--blue); outline-offset: -2px; }
+#records.restored-focus .record:focus { outline: none; box-shadow: none; }
 .record:hover .record-chevron { color: var(--blue); }
 .record-copy { flex: 1; min-width: 0; align-self: stretch; grid-template-columns: minmax(0, 1fr) auto; }
 .record-title { display: flex; align-items: center; grid-area: 1 / 1; }

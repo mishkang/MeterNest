@@ -312,9 +312,14 @@ pub(crate) fn snapshot(core: &Core) -> Value {
 }
 
 fn emit(core: &Core, message: &str) {
+    emit_status(core, message, !message.is_empty());
+}
+
+fn emit_status(core: &Core, message: &str, warning: bool) {
     for window in crate::windows::settings_windows(core) {
         let mut state = snapshot(core);
         state["message"] = json!(message);
+        state["warning"] = json!(warning);
         let _ = window.emit("meternest-workbuddy-accounts", state);
     }
 }
@@ -391,7 +396,7 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
         }
         Some("cancel") => {
             cancel(core);
-            emit(core, "已取消 WorkBuddy 登录。");
+            emit_status(core, "已取消 WorkBuddy 登录。", false);
         }
         Some("reopen") => {
             let url = core
@@ -446,13 +451,7 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
                         }
                         Ok::<(), AppError>(())
                     });
-                    emit(
-                        core,
-                        saved
-                            .err()
-                            .as_ref()
-                            .map_or("账号已导入", |err| &err.message),
-                    );
+                    emit_status(core, saved.as_ref().err().map_or("账号已导入", |err| &err.message), saved.is_err());
                 }));
             });
         }
@@ -510,13 +509,7 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
                             sync_desktop_name(core);
                             crate::monitor::refresh_workbuddy(core, true);
                             switch_result(core, &id, saved.as_ref().err().map(|e| e.message.as_str()));
-                            emit(
-                                core,
-                                saved.err().as_ref().map_or(
-                                    "账号已切换，可以打开 WorkBuddy。",
-                                    |err| &err.message,
-                                ),
-                            );
+                            emit_status(core, saved.as_ref().err().map_or("账号已切换，可以打开 WorkBuddy。", |err| &err.message), saved.is_err());
                         }
                         Err(error) => {
                             if error.code == "DESKTOP_LOGIN_UNAVAILABLE" {
@@ -576,13 +569,7 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
                         core.workbuddy_accounts.next.remove(&id);
                         Ok(())
                     });
-                    emit(
-                        core,
-                        result
-                            .err()
-                            .as_ref()
-                            .map_or("账号已移除", |error| &error.message),
-                    );
+                    emit_status(core, result.as_ref().err().map_or("账号已移除", |err| &err.message), result.is_err());
                 }));
             });
         }
@@ -653,7 +640,7 @@ fn finish_login(core: &mut Core, result: Result<(Session, String), AppError>) {
             let saved = saved.and_then(|()| register(core, &id, Some(name)));
             match saved {
                 Ok(()) => {
-                    emit(core, "WorkBuddy 账号已授权。");
+                    emit_status(core, "WorkBuddy 账号已授权。", false);
                     let _ = start_query(core, id, false, true);
                 }
                 Err(error) => emit(core, &error.message),

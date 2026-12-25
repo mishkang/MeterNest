@@ -14,6 +14,8 @@ if (window !== parent && document.body.dataset.view === 'settings') {
   window.__METER_NEST__ = {
     async invoke(command, args) {
       if (command === 'meternest_settings_ready') {
+        // Commit the checked styles with transitions disabled before revealing the frame.
+        void document.body.offsetHeight;
         document.body.dataset.ready = 'true';
         window.frameElement.style.visibility = 'visible';
         window.focus();
@@ -30,6 +32,7 @@ if (window !== parent && document.body.dataset.view === 'settings') {
         }
         return;
       }
+      if (command === 'meternest_codex_accounts') return parent.codexAccountRequest(window.frameElement, args);
       const result = await host.invoke(command, args);
       if (command === 'meternest_settings_read') result.initialPage = window.frameElement.dataset.page;
       return result;
@@ -108,6 +111,42 @@ if (document.body.dataset.view === 'panel') {
   const bridge = window.__METER_NEST__;
   let frame;
   let generation = 0;
+  // The panel outlives the settings iframe when the browser takes focus.
+  // Keep one authorization request, never the credentials or a stale account list.
+  let login;
+  const accounts = args => bridge.invoke('meternest_codex_accounts', args);
+  window.codexAccountRequest = async (target, args, request = accounts) => {
+    const {action} = args;
+    if (action === 'add' || action === 'relogin') {
+      if (!login) {
+        const task = {cancelling:false};
+        login = task;
+        task.done = request(args).then(
+          result => ({cancelled:!!result.cancelled}),
+          error => ({error})
+        );
+      }
+    } else if (action === 'cancel-login') {
+      const task = login;
+      const accepted = await request(args);
+      if (accepted && task) task.cancelling = true;
+      return accepted;
+    } else if (action === 'list') {
+      const catalog = await request(args);
+      if (login) catalog.loginState = login.cancelling ? 'cancelling' : 'pending';
+      return catalog;
+    } else if (action !== 'resume-login') {
+      return request(args);
+    }
+    const task = login;
+    if (!task) return request({action:'list'});
+    const outcome = await task.done;
+    if (!target || target !== frame || target.style.visibility !== 'visible') return {cancelled:true};
+    if (login === task) login = null;
+    if (outcome.error) throw outcome.error;
+    if (outcome.cancelled) return outcome;
+    return request({action:'list'});
+  };
   async function close() {
     if (!frame) return;
     await bridge.invoke('meternest_inline_settings', {open:false});

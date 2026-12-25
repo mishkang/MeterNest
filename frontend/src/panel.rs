@@ -538,6 +538,7 @@ impl Panel {
     fn render_records(&mut self, state: &Value) {
         hide_tip();
         let list = id("records");
+        let restored = has_class(&list, "restored-focus");
         let focused = document()
             .active_element()
             .and_then(|el| el.get_attribute("data-record-id"));
@@ -581,6 +582,7 @@ impl Panel {
             });
             append(&list, &[row.clone()]);
             if focused.as_deref() == Some(&record_id) {
+                class(&list, "restored-focus", restored);
                 focus(&row);
             }
         }
@@ -807,6 +809,7 @@ impl Panel {
             .find(|row| Some(get_attr(row, "data-record-id")) == previous)
             .unwrap_or_else(|| id("history-title"));
         ov().set_scroll_top(self.old_scroll);
+        class(&id("records"), "restored-focus", has_class(&trigger, "record"));
         focus(&trigger);
         self.fit();
     }
@@ -1591,6 +1594,22 @@ fn bind_account_switch() {
     });
 }
 
+fn panel_escape() {
+    hide_tip();
+    if points_dialog().open() {
+        points_dialog().close();
+    } else if switch_dialog().open() {
+        switch_dialog().close();
+    } else if let Some((button, _)) = PICKERS.iter().find(|(_, menu)| !id(menu).hidden()) {
+        close_account_menus();
+        focus(&id(button));
+    } else if !id("record-detail").hidden() {
+        PANEL.with_borrow_mut(Panel::back);
+    } else {
+        send("codex_monitor_hide", json!({}));
+    }
+}
+
 pub fn start() {
     bind_account_switch();
     bind_points_switch();
@@ -1612,15 +1631,13 @@ pub fn start() {
             close_account_menus();
         }
     });
+    listen("panel-escape", |_| panel_escape());
     on(&document(), "keydown", |event| {
-        if key(&event) == "Escape" {
-            if points_dialog().open() { points_dialog().close(); event.prevent_default(); event.stop_immediate_propagation(); return; }
-            if switch_dialog().open() { switch_dialog().close(); event.prevent_default(); event.stop_immediate_propagation(); return; }
-            if let Some((button, _)) = PICKERS.iter().find(|(_, menu)| !id(menu).hidden()) {
-                event.prevent_default();
-                event.stop_immediate_propagation();
-                close_account_menus();
-                focus(&id(button));
+        if key(&event) == "Escape" && !event.default_prevented() {
+            event.prevent_default();
+            event.stop_immediate_propagation();
+            if !event.dyn_ref::<web_sys::KeyboardEvent>().is_some_and(|key| key.repeat()) {
+                panel_escape();
             }
         }
     });
@@ -1648,10 +1665,8 @@ pub fn start() {
     capture(&document(), "scroll", true, |_| hide_tip());
     on(&document(), "visibilitychange", |_| hide_tip());
     on(&window(), "blur", |_| hide_tip());
-    on(&document(), "keydown", |event| {
-        if key(&event) == "Escape" {
-            hide_tip();
-        }
+    on(&id("records"), "focusout", |_| {
+        class(&id("records"), "restored-focus", false);
     });
     click(&id("record-back"), || PANEL.with_borrow_mut(Panel::back));
     click(&id("record-original"), || {

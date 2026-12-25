@@ -133,5 +133,20 @@ for (const message of messages) {
 }
 q('#record-back').click();
 check('back', q('#record-detail').hidden, true);
+for (const source of ['keyboard','hotkey']) {
+    const trigger = q('#records .record');
+    const record = trigger.dataset.recordId;
+    trigger.click();
+    check(source+' detail open', q('#record-detail').hidden, false);
+    if (source==='keyboard') document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',cancelable:true}));
+    else window.__METER_NEST__.emit('panel-escape');
+    check(source+' detail back', q('#record-detail').hidden, true);
+    check(source+' restored record', document.activeElement.dataset.recordId, record);
+    const restored = document.activeElement;
+    check(source+' restored shadow', getComputedStyle(restored).boxShadow, 'none');
+    check(source+' restored outline', getComputedStyle(restored).outlineStyle, 'none');
+    restored.blur();
+    check(source+' release focus suppression', q('#records').classList.contains('restored-focus'), false);
+}
 await toggleSource();
 return true;

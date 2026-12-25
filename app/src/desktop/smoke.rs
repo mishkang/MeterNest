@@ -34,7 +34,31 @@ fn run(app: &AppHandle) {
         for(let i=0;i<60 && !byId('quota-account-options').hasAttribute('data-options');i++) await new Promise(r=>setTimeout(r,50));
         const pause = ms => new Promise(resolve => setTimeout(resolve,ms));
         const before = document.body.getBoundingClientRect();
-        byId('open-settings').click();
+        window.checkInitialSwitches = () => new Promise((resolve,reject)=>{
+          const timeout=setTimeout(()=>reject(Error('Settings did not become visible')),3000);
+          const observer=new MutationObserver(()=>{
+            const frame=byId('inline-settings');
+            if(frame?.style.visibility!=='visible') return;
+            observer.disconnect();
+            clearTimeout(timeout);
+            try {
+              const inputs=frame.contentDocument.querySelectorAll('#general-settings input[type=checkbox]');
+              if(inputs.length!==7) throw Error('Unexpected general switch count');
+              const values={};
+              for(const el of inputs) {
+                const style=frame.contentWindow.getComputedStyle(el,'::before');
+                const x=style.transform==='none'?0:new DOMMatrix(style.transform).m41;
+                if(x!==(el.checked?14:0) || el.getAnimations().length)
+                  throw Error('Initial switch transition '+[el.id,el.checked,x]);
+                values[el.id]=el.checked;
+              }
+              resolve(values);
+            } catch(error) { reject(error); }
+          });
+          observer.observe(document.body,{attributes:true,subtree:true,attributeFilter:['style']});
+          byId('open-settings').click();
+        });
+        await window.checkInitialSwitches();
         const embedded = () => byId('inline-settings')?.contentDocument;
         for(let i=0;i<60 && !embedded()?.body?.dataset.ready;i++) await pause(50);
         const inner = embedded();
@@ -176,14 +200,30 @@ fn run(app: &AppHandle) {
         if(controls()!==initial) throw Error('Account scroll '+initial+' -> '+controls());
         const verifyProgress = async (key,button) => {
           const message=field(key), previous=message.textContent;
+          const footer=inner.querySelector('footer'), height=section.clientHeight;
+          const card=field(button.startsWith('add-codex')?'codex-login':'workbuddy-login');
+          card.hidden=false;
+          const controls=[...card.querySelectorAll('.login-actions button')];
+          const hidden=controls.map(b=>b.hidden);
+          controls.forEach(b=>b.hidden=false);
+          const first=controls[0].getBoundingClientRect();
+          for(const btn of controls){
+            const r=btn.getBoundingClientRect();
+            if(!r.height || r.height!==first.height || r.top!==first.top || getComputedStyle(btn).boxShadow!=='none')
+              throw Error('Login button alignment '+btn.id);
+          }
+          controls.forEach((b,i)=>b.hidden=hidden[i]);
+          card.hidden=true;
           message.textContent='正在切换账号…';
           section.scrollTop=section.scrollHeight;
           await pause(60);
           const box=message.getBoundingClientRect(), view=section.getBoundingClientRect();
-          if(!box.height || box.top<field(button).getBoundingClientRect().bottom || box.bottom>view.bottom ||
+          if(!box.height || box.top<view.bottom-2 || box.bottom>inner.documentElement.clientHeight ||
+             !footer.contains(message) || section.clientHeight!==height || getComputedStyle(field('version')).visibility!=='hidden' ||
              section.scrollWidth>section.clientWidth+1 || !message.contains(inner.elementFromPoint(box.x+8,box.y+box.height/2)))
             throw Error('Switch progress '+key+' '+JSON.stringify(box));
           message.textContent=previous;
+          if(!previous && getComputedStyle(field('version')).visibility!=='visible') throw Error('Footer not restored');
           section.scrollTop=section.scrollHeight;
           await pause(50);
         };
@@ -365,6 +405,108 @@ fn run(app: &AppHandle) {
         byId('tab-codex').click();
         return true;
     "#).and_then(|_| verify(app, "panel", r#"
+        const pause=ms=>new Promise(r=>setTimeout(r,ms));
+        const embedded=()=>document.getElementById('inline-settings')?.contentDocument;
+        const accounts=Array.from({length:5},(_,i)=>({id:'test-'+i,email:'test'+i+'@example.com'}));
+        // The browser takes focus and destroys the settings document, not the login.
+        const originalRequest=window.codexAccountRequest;
+        let finishLogin, starts=0;
+        const fakeAccounts=async ({action})=>{
+          if(action==='add') {
+            starts++;
+            return new Promise(resolve=>{finishLogin=resolve});
+          }
+          if(action==='login-url') return 'https://example.com/auth';
+          if(action==='refresh-all') return {accounts,staleAccounts:[accounts[2].email]};
+          if(action==='cancel-login') { finishLogin({cancelled:true}); return true; }
+          return {accounts};
+        };
+        window.codexAccountRequest=(target,args)=>originalRequest(target,args,fakeAccounts);
+        const loginField=key=>embedded()?.getElementById(key);
+        const waitLogin=async condition=>{
+          for(let i=0;i<80;i++) { if(condition()) return; await pause(25); }
+          throw Error('Login restore '+condition+' '+loginField('codex-account-status')?.textContent);
+        };
+        const enterAccounts=async()=>{
+          window.__METER_NEST__.emit('open-inline-settings','codex-accounts');
+          await waitLogin(()=>embedded()?.body?.dataset.ready && loginField('saved-codex-accounts').childElementCount===5);
+        };
+        const leaveAccounts=async()=>{
+          window.__METER_NEST__.emit('panel-hidden');
+          await waitLogin(()=>!embedded());
+        };
+        await enterAccounts();
+        for(const cancel of [true,false]) {
+          loginField('add-codex-account').click();
+          await waitLogin(()=>starts===(cancel?1:2));
+          await leaveAccounts();
+          await enterAccounts();
+          await waitLogin(()=>!loginField('codex-login').hidden && loginField('codex-login').textContent.includes('15') &&
+            loginField('codex-login-url').value==='https://example.com/auth' &&
+            loginField('add-codex-account').disabled && loginField('refresh-codex-accounts').disabled &&
+            !loginField('cancel-codex-login').hidden && !loginField('cancel-codex-login').disabled &&
+            loginField('retry-codex-accounts').hidden);
+          if(cancel) loginField('cancel-codex-login').click();
+          else finishLogin({accounts});
+          await waitLogin(()=>loginField('codex-account-status').textContent.includes(cancel?'已取消':'登录成功') &&
+            !loginField('add-codex-account').disabled && loginField('codex-login').hidden && !loginField('codex-login-url').value && loginField('cancel-codex-login').hidden);
+        }
+        loginField('add-codex-account').click();
+        await waitLogin(()=>starts===3);
+        await leaveAccounts();
+        finishLogin({accounts});
+        await pause(50);
+        await enterAccounts();
+        await waitLogin(()=>loginField('codex-account-status').textContent.includes('登录成功'));
+        if(starts!==3) throw Error('Duplicate login after reopening');
+        const work = extra=>window.__METER_NEST__.emit('meternest-workbuddy-accounts',{
+          accounts:accounts.map(a=>({...a,name:a.email})),...extra
+        });
+        const status=()=>loginField('codex-account-status').textContent;
+        const workStatus=()=>loginField('workbuddy-account-message').textContent;
+        work({message:'已取消 WorkBuddy 登录。'});
+        await pause(3800);
+        if(status() || workStatus()) throw Error('Success notice did not expire');
+        // The hidden WebView coalesces timers. Inspect exact delays and run the callbacks
+        // in order to check that earlier notices cannot erase later ones.
+        const win=embedded().defaultView, originalTimer=win.setTimeout, timers=[];
+        win.setTimeout=function(fn,ms,...args){
+          if(ms===3000 || ms===5000) return timers.push({fn,ms});
+          return originalTimer.call(win,fn,ms,...args);
+        };
+        loginField('refresh-codex-accounts').click();
+        await waitLogin(()=>status().includes(accounts[2].email));
+        if(status().includes(accounts[1].email)) throw Error('Incorrect stale account');
+        loginField('accounts-workbuddy').click();
+        await pause(250);
+        work({message:'test warning',warning:true});
+        if(!status() || !workStatus()) throw Error('Missing warning '+[status(),workStatus()]);
+        work({authorizing:true,url:'https://example.com/login'});
+        work({authorizing:true,url:'https://example.com/login',message:'test warning',warning:true});
+        work({message:'已取消 WorkBuddy 登录。'});
+        if(String(timers.map(t=>t.ms))!=='5000,5000,5000,3000') throw Error('Notice delays '+timers.map(t=>t.ms));
+        win.setTimeout=originalTimer;
+        timers.slice(0,3).forEach(t=>t.fn());
+        if(status() || !workStatus()) throw Error('Stale warning timer');
+        timers[3].fn();
+        if(workStatus()) throw Error('Cancellation notice still visible');
+        work({authorizing:true,url:'https://example.com/login'});
+        const area=embedded().querySelector('.settings-sections');
+        area.scrollTop=area.scrollHeight;
+        await pause(100);
+        const card=loginField('workbuddy-login').getBoundingClientRect();
+        if(!area.scrollTop || !card.height || card.top<loginField('add-workbuddy-account').getBoundingClientRect().bottom ||
+           card.bottom>area.getBoundingClientRect().bottom || area.scrollWidth>area.clientWidth+1)
+            throw Error('Login card clipped '+JSON.stringify(card));
+        for(const key of ['reopen','copy','cancel']){
+            const btn=loginField('workbuddy-login-'+key), r=btn.getBoundingClientRect();
+            if(!btn.contains(embedded().elementFromPoint(r.x+r.width/2,r.y+r.height/2)))
+                throw Error('Hidden WorkBuddy login action '+key);
+        }
+        await leaveAccounts();
+        window.codexAccountRequest=originalRequest;
+        return true;
+    "#)).and_then(|_| verify(app, "panel", r#"
         globalThis.__METER_NEST__.emit('open-inline-settings','network');
         const frame = () => globalThis.document.getElementById('inline-settings');
         for(let i=0;i<60 && !frame()?.contentDocument?.body?.dataset.ready;i++) await new Promise(r=>setTimeout(r,50));
@@ -470,6 +612,9 @@ fn run(app: &AppHandle) {
         document.querySelector('#dismiss-settings-message').click();
         }
         if(dialog.open || !card.offsetHeight) throw Error('Proxy tab navigation');
+        area.scrollTop=area.scrollHeight;
+        globalThis.savedNetworkScroll=area.scrollTop;
+        globalThis.savedSettingsDocument=document;
         wp('open').click();
         return shown && dialog.open && before === [innerWidth,innerHeight].join()
           && document.querySelectorAll('#network-settings input[type=number]').length === 4
@@ -482,12 +627,25 @@ fn run(app: &AppHandle) {
         handle.post_job(Box::new(|core| core.monitor.panel_visible = true));
         crate::macos::power::dismiss_panel(handle);
         handle.post_job(Box::new(move |core| {
-            let _ = tx.send(!core.monitor.panel_visible);
+            let hidden = !core.monitor.panel_visible && core.monitor.inline_settings;
+            crate::monitor::on_tray_left_press(core);
+            crate::monitor::on_tray_left_release(core);
+            let _ = tx.send(hidden && core.monitor.panel_visible);
         }));
-        match rx.recv_timeout(Duration::from_secs(2)) {
+        match rx.recv_timeout(Duration::from_secs(3)) {
             Ok(true) => verify(app, "panel", r#"
+                const frame=document.getElementById('inline-settings');
+                const doc=frame?.contentDocument;
+                if(!doc || doc!==window.savedSettingsDocument || !doc.getElementById('cp-dialog').open ||
+                  !doc.getElementById('wp-logo').offsetWidth) throw Error('Lost WorkBuddy proxy page on focus loss');
+                doc.getElementById('inline-back').click();
+                const network=doc.getElementById('network-settings');
+                if(network.hidden || !window.savedNetworkScroll ||
+                   Math.abs(doc.querySelector('.settings-sections').scrollTop-window.savedNetworkScroll)>1)
+                    throw Error('Lost network scroll after proxy back');
+                delete window.savedSettingsDocument;
+                doc.getElementById('inline-back').click();
                 for(let i=0;i<60 && document.getElementById('inline-settings');i++) await new Promise(r=>setTimeout(r,50));
-                window.__METER_NEST__.emit('codex-monitor-reset-expanded');
                 return !document.getElementById('inline-settings') && !document.getElementById('overview-header').inert;
             "#),
             _ => Err("Settings outside click did not dismiss panel".into()),
@@ -495,6 +653,7 @@ fn run(app: &AppHandle) {
     });
     let result = result.and_then(|_| {
         let handle = app.core().ok_or("missing core")?;
+        handle.post_job(Box::new(crate::monitor::hide_panel));
         for (action, page) in [("tray-accounts","codex-accounts"),("tray-settings","general"),("tray-about","about")] {
             crate::handle_tray_action(app, action);
             let (tx, rx) = mpsc::channel();
@@ -530,6 +689,73 @@ fn run(app: &AppHandle) {
                 return !document.getElementById('inline-settings');
             "#)?;
         }
+        for enabled in [true,false] {
+            let (tx,rx) = mpsc::channel();
+            handle.post_job(Box::new(move |core| {
+                let mut prefs=core.prefs();
+                prefs["enabledProviders"]=serde_json::json!({"codex":enabled,"workbuddy":!enabled});
+                for key in ["showResetFeed","showWorkBuddyHistory","showTrayValue","openAtLogin","keepDisplayOnLock"] {
+                    prefs[key]=serde_json::json!(enabled);
+                }
+                let _=tx.send(core.store.set("preferences",prefs).is_ok());
+            }));
+            if rx.recv_timeout(Duration::from_secs(2))!=Ok(true) { return Err("Switch fixture failed".into()); }
+            verify(app,"panel",&r#"
+                const values=await window.checkInitialSwitches();
+                for(const [key,value] of Object.entries(values)) {
+                    if(value!==(key==='source-workbuddy'?!EXPECTED:EXPECTED))
+                        throw Error('Saved switch mismatch '+JSON.stringify(values));
+                }
+                const frame=document.getElementById('inline-settings');
+                const reduced=matchMedia('(prefers-reduced-motion:reduce)').matches;
+                // Exercise native checkbox clicks without invoking OS login or lock settings.
+                const sources=frame.contentDocument.querySelectorAll('input[type=checkbox]');
+                if(sources.length!==17) throw Error('Unexpected settings switch count '+sources.length);
+                const host=frame.contentDocument.querySelector('#general-settings');
+                const probes=Array.from(sources,source=>{
+                    const el=source.cloneNode(false);
+                    el.removeAttribute('id');
+                    el.disabled=false;
+                    el.checked=false;
+                    el.style.cssText='position:absolute;left:-100px';
+                    host.append(el);
+                    const track=frame.contentWindow.getComputedStyle(el);
+                    const thumb=frame.contentWindow.getComputedStyle(el,'::before');
+                    const duration=reduced?'0s':'0.18s';
+                    if(track.transitionDuration!==duration ||
+                       thumb.transitionDuration!==duration ||
+                       thumb.transitionTimingFunction!==track.transitionTimingFunction ||
+                       (!reduced && (!track.transitionProperty.includes('background-color') ||
+                                     !thumb.transitionProperty.includes('transform'))))
+                        throw Error('Inconsistent switch motion '+source.id);
+                    return el;
+                });
+                const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+                for(const checked of [true,false]){
+                    for(const el of probes) el.click();
+                    await wait(55);
+                    for(const el of probes){
+                        el.click();
+                        void el.offsetWidth;
+                        el.click();
+                        void el.offsetWidth;
+                        // WebKit can suspend the animation clock in a hidden test panel.
+                        for(const animation of el.getAnimations({subtree:true})) animation.finish();
+                    }
+                    await wait(250);
+                    for(const el of probes){
+                        const style=frame.contentWindow.getComputedStyle(el,'::before');
+                        if(el.checked!==checked || new DOMMatrix(style.transform).m41!==(checked?14:0))
+                            throw Error('Wrong switch endpoint '+[el.checked,checked,style.transform,el.getAnimations({subtree:true}).length]);
+                    }
+                }
+                probes.forEach(el=>el.remove());
+                frame.contentDocument.getElementById('inline-back').click();
+                for(let i=0;i<60 && document.getElementById('inline-settings');i++) await new Promise(r=>setTimeout(r,50));
+                return !document.getElementById('inline-settings');
+            "#.replace("EXPECTED",if enabled {"true"} else {"false"}))?;
+        }
+        println!("PASS all seven settings switches on and off at first reveal");
         println!("PASS tray settings navigation and reveal order");
         Ok(())
     });
