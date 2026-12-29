@@ -150,7 +150,6 @@ fn menu_error(error: impl std::fmt::Display) -> error::AppError {
 }
 
 fn tray_menu(language: &str) -> Result<Menu> {
-    let accounts = build_item("tray-accounts", i18n::text(language, "账号管理"));
     let settings = build_item("tray-settings", i18n::text(language, "设置"));
 
     let about = build_item("tray-about", i18n::text(language, "关于"));
@@ -161,7 +160,6 @@ fn tray_menu(language: &str) -> Result<Menu> {
         "Cmd+Q".parse().ok(),
     );
     Menu::with_items(&[
-        &accounts,
         &settings,
         &about,
         &PredefinedMenuItem::separator(),
@@ -211,9 +209,8 @@ fn handle_tray_action(app: &AppHandle, id: &str) {
     };
     match id {
         "tray-quit" => app.exit(0),
-        "tray-accounts" | "tray-settings" | "tray-about" => {
+        "tray-settings" | "tray-about" => {
             let page = match id {
-                "tray-accounts" => "codex-accounts",
                 "tray-about" => "about",
                 _ => "general",
             };

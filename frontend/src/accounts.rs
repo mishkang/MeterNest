@@ -336,6 +336,21 @@ fn render_subscription(metadata: &El, account: &Value) {
     attr(metadata, "title", metadata.text_content().unwrap_or_default());
 }
 
+pub(crate) fn account_actions(active: bool, more: El) -> El {
+    let actions = el("div", "account-row-actions", "");
+    if active {
+        let current = el("span", "codex-account-state", "");
+        attr(&current, "role", "img");
+        attr(&current, "aria-label", tr!("当前登录"));
+        let icon = el("span", "", "✓");
+        attr(&icon, "aria-hidden", "true");
+        append(&current, &[icon]);
+        append(&actions, &[current]);
+    }
+    append(&actions, &[more]);
+    actions
+}
+
 fn row(account: &Value, pending: bool) -> El {
     let email = str_val(&account["email"]);
     let account_id = str_val(&account["id"]);
@@ -348,9 +363,6 @@ fn row(account: &Value, pending: bool) -> El {
     let title = el("div", "codex-account-name", "");
     attr(&title, "title", email);
     append(&title, &[el("strong", "", email)]);
-    if active {
-        append(&title, &[el("span", "codex-account-state", tr!("当前登录"))]);
-    }
     if lapsed {
         append(&title, &[el("span", "codex-account-state codex-account-expired", tr!("需重新登录"))]);
     }
@@ -372,10 +384,11 @@ fn row(account: &Value, pending: bool) -> El {
     } else {
         let more = button("account-more", "⋯", "menu", account_id);
         attr(&more, "aria-label", tr!("账号操作"));
+        attr(&more, "data-email", email);
         attr(&more, "aria-expanded", "false");
         flag(&more, "data-active", active);
         flag(&more, "data-lapsed", lapsed);
-        append(&row, &[more]);
+        append(&row, &[account_actions(active, more)]);
     }
     row
 }
@@ -424,13 +437,15 @@ fn open_menu(anchor: El, account: &str) {
     if lapsed {
         append(&menu, &[button("", &tr!("重新登录"), "relogin", account)]);
     } else if !active {
-        append(&menu, &[button("", &tr!("切换账号"), "switch", account)]);
+        let switch = button("", &tr!("切换账号"), "switch", account);
+        disabled(&switch, BUSY.get());
+        append(&menu, &[switch]);
     }
     append(&menu, &[button("", &tr!("自动任务"), "automation", account)]);
     if !active {
         append(&menu, &[button("account-remove", &tr!("移除账号"), "remove", account)]);
     }
-    let Some(first) = menu.first_element_child() else { return };
+    let Some(first) = menu.query_selector("button:enabled").ok().flatten() else { return };
     hidden(&menu, false);
     flag(&anchor, "aria-expanded", true);
     let rect = anchor.get_bounding_client_rect();
@@ -446,14 +461,27 @@ fn open_menu(anchor: El, account: &str) {
 fn confirm(action: &'static str, id_value: String, prompt: String) {
     let anchor = ANCHOR.with_borrow(Clone::clone);
     close_menu(false);
-    show_confirmation(prompt, anchor, move || run(action, &id_value));
+    show_confirmation(None, prompt, anchor, move || run(action, &id_value));
 }
 
-pub(crate) fn show_confirmation(prompt: String, anchor: Option<El>, accept: impl FnOnce() + 'static) {
+pub(crate) fn show_confirmation(target: Option<&str>, prompt: String, anchor: Option<El>, accept: impl FnOnce() + 'static) {
     CONFIRM.replace(Some((Box::new(accept), anchor)));
+    let switching = target.is_some();
+    let dialog = id("codex-account-confirm");
+    class(&dialog, "switch-confirm", switching);
+    let title = id("codex-account-target");
+    hidden(&title, !switching);
+    set_text(&title, target.unwrap_or_default());
+    attr(&dialog, "aria-labelledby", if switching { "codex-account-target" } else { "codex-account-confirm-text" });
+    if switching {
+        attr(&dialog, "aria-describedby", "codex-account-confirm-text");
+    } else {
+        let _ = dialog.remove_attribute("aria-describedby");
+    }
+    text("codex-account-accept", if switching { tr!("确认切换") } else { tr!("确定") });
     text("codex-account-confirm-text", prompt);
     hidden(&id("codex-account-confirm"), false);
-    focus(&id("codex-account-cancel"));
+    if switching { focus(&title); } else { focus(&id("codex-account-cancel")); }
 }
 
 fn close_confirm(accept: bool) {
@@ -540,7 +568,8 @@ pub fn start() {
                     } else {
                         tr!("将本机 Codex 切换到所选账号？")
                     };
-                    show_confirmation(prompt, anchor, move || run_with_pid("switch", &id, pid));
+                    let email = anchor.as_ref().map(|el| get_attr(el, "data-email")).unwrap_or_default();
+                    show_confirmation(Some(&email), prompt, anchor, move || run_with_pid("switch", &id, pid));
                 });
             }
             "remove" => confirm("remove", id, tr!("从 MeterNest 移除此账号？")),

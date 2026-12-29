@@ -31,7 +31,7 @@ fn run(app: &AppHandle) {
     let result = verify(app, "panel", r#"
         const state = await window.__METER_NEST__.invoke('codex_monitor_read', {});
         const byId = id => document.getElementById(id);
-        for(let i=0;i<60 && !byId('quota-account-options').hasAttribute('data-options');i++) await new Promise(r=>setTimeout(r,50));
+        for(let i=0;i<60 && !byId('proxy-launch').offsetWidth;i++) await new Promise(r=>setTimeout(r,50));
         const pause = ms => new Promise(resolve => setTimeout(resolve,ms));
         const before = document.body.getBoundingClientRect();
         window.checkInitialSwitches = () => new Promise((resolve,reject)=>{
@@ -61,9 +61,9 @@ fn run(app: &AppHandle) {
         await window.checkInitialSwitches();
         const embedded = () => byId('inline-settings')?.contentDocument;
         for(let i=0;i<60 && !embedded()?.body?.dataset.ready;i++) await pause(50);
-        const inner = embedded();
+        let inner = embedded();
         if (!inner?.body?.dataset.ready) throw Error('Embedded settings failed '+inner?.body?.innerText.slice(0,90));
-        for (const page of ['general','network','codex-accounts','about']) {
+        for (const page of ['general','network','about']) {
           inner.getElementById('tab-'+page).click();
           await pause(100);
           const area = inner.querySelector('.settings-sections');
@@ -145,6 +145,11 @@ fn run(app: &AppHandle) {
           if (dialog.open) throw Error('Embedded proxy back');
         }
         // Run the real list and task controls with synthetic accounts, without a login.
+        field('inline-back').click();
+        for(let i=0;i<60 && embedded();i++) await pause(50);
+        byId('tab-accounts').click();
+        for(let i=0;i<60 && !embedded()?.body?.dataset.ready;i++) await pause(50);
+        inner = embedded();
         const port = inner.defaultView.__METER_NEST__;
         const invoke = port.invoke;
         const accounts = Array.from({length:5},(_,i)=>({
@@ -153,12 +158,13 @@ fn run(app: &AppHandle) {
         }));
         port.invoke = (command,args) => {
           const ready = value => inner.defaultView.Promise.resolve(value);
+          if(command==='meternest_client_proxy' && args.action==='read') return ready({pid:123});
           if(command==='meternest_codex_accounts' && args.action==='list') return ready({accounts});
           if(command==='meternest_account_automation' && args.action==='read')
             return ready({email:accounts[4].email,config:{times:['06:00','11:02','16:05','21:06']},state:{},wake:{}});
           return invoke(command,args);
         };
-        field('tab-codex-accounts').click();
+        field('accounts-codex').click();
         await pause(100);
         const section = inner.querySelector('.settings-sections');
         const controls=()=>['.account-source','#accounts-codex-panel > .group-heading'].map(sel=>inner.querySelector(sel).getBoundingClientRect().y).join();
@@ -171,8 +177,8 @@ fn run(app: &AppHandle) {
           ['add-codex-account','add-workbuddy-account'].some(k=>field(k).textContent.trim()!=='添加'))
           throw Error('Account button labels');
         const heading=field('saved-accounts-label').getBoundingClientRect();
-        const actions=inner.querySelector('.codex-list-actions').getBoundingClientRect();
-        if(actions.x<heading.right || actions.top>=heading.bottom || actions.right>inner.body.clientWidth)
+        const actions=field('add-codex-account').getBoundingClientRect();
+        if(!actions.height || actions.bottom>heading.top || actions.right>inner.body.clientWidth)
           throw Error('Account toolbar');
         const checkBorders = provider => {
           const list=field('saved-'+provider+'-accounts');
@@ -187,9 +193,94 @@ fn run(app: &AppHandle) {
           if(new Set(borders).size!==1) throw Error('Inconsistent borders '+provider);
         };
         checkBorders('codex');
+        const checkActions = row => {
+          const action=row.querySelector('.account-row-actions .codex-account-state');
+          const moreButton=row.querySelector('.account-more');
+          const more=moreButton.getBoundingClientRect();
+          if(more.width!==24 || more.height!==24 || row.querySelector('.direct-switch') ||
+              Math.abs(row.getBoundingClientRect().right-more.right-12)>1 || row.scrollWidth>row.clientWidth+1)
+            throw Error('Account actions alignment');
+          if(action) {
+            const box=action.getBoundingClientRect();
+            if(action.getAttribute('aria-label')!=='当前登录' || action.getAttribute('role')!=='img' ||
+                box.width!==more.width || box.height!==more.height || Math.abs(box.y+box.height/2-more.y-more.height/2)>0.5 ||
+                Math.abs(more.left-box.right-6)>0.5) throw Error('Current badge alignment');
+            moreButton.click();
+            if(inner.querySelector('.codex-account-menu:not([hidden]) :is([data-account-action=switch], [data-menu-action=switch-client], [data-menu-action=open-client])'))
+              throw Error('Switch available for current account');
+            moreButton.click();
+          }
+          const name=row.querySelector('.codex-account-name strong').getBoundingClientRect();
+          if(Math.abs((name.top+name.bottom)/2-(more.top+more.bottom)/2)>1)
+            throw Error('Account actions name alignment '+JSON.stringify([name,more]));
+          const expiry=row.querySelector('.codex-account-meta:not([hidden]) span:not(.plan-badge)');
+          const headerCenter=(name.top+(expiry?.getBoundingClientRect().bottom ?? name.bottom))/2;
+          for(const selector of ['.account-drag-handle','.codex-account-icon']) {
+            const item=row.querySelector(selector).getBoundingClientRect();
+            if(Math.abs(item.top+item.height/2-headerCenter)>1)
+              throw Error('Account header alignment '+selector+' '+JSON.stringify([item,headerCenter]));
+          }
+          return action;
+        };
+        const clickSwitch = row => {
+          const anchor=row.querySelector('.account-more');
+          anchor.click();
+          const action=inner.querySelector('.codex-account-menu:not([hidden]) :is([data-account-action=switch], [data-menu-action=switch-client])');
+          if(!action || action.textContent!=='切换账号' || !action.offsetHeight || action.disabled)
+            throw Error('Missing switch menu item');
+          const menu=action.parentElement.getBoundingClientRect();
+          const trigger=anchor.getBoundingClientRect();
+          if(menu.width!==120 || Math.abs(menu.right-trigger.right)>1)
+            throw Error('Account menu width or alignment '+JSON.stringify([menu,trigger]));
+          const style=inner.defaultView.getComputedStyle(action);
+          if(style.boxShadow!=='none' || style.borderTopWidth!=='0px' || style.borderRadius!=='5px')
+            throw Error('Switch menu style');
+          action.click();
+          return anchor;
+        };
+        const checkSwitchDialog = async (row,name)=>{
+          checkActions(row);
+          const anchor=clickSwitch(row);
+          await pause(70);
+          const modal=field('codex-account-confirm'), box=modal.querySelector('section').getBoundingClientRect();
+          if(modal.hidden || field('codex-account-target').textContent!==name ||
+             field('codex-account-accept').textContent!=='确认切换' || box.width!==300 ||
+             Math.abs(box.left+box.width/2-inner.defaultView.innerWidth/2)>1 ||
+             Math.abs(box.top+box.height/2-inner.defaultView.innerHeight/2)>1)
+            throw Error('Account switch dialog '+JSON.stringify(box));
+          for(const btn of modal.querySelectorAll('button')){
+            const style=inner.defaultView.getComputedStyle(btn);
+            if(btn.offsetHeight!==32 || style.boxShadow!=='none' || style.borderTopWidth!=='0px' ||
+               style.outlineStyle!=='none' || style.borderRadius!=='7px') throw Error('Switch button '+btn.id);
+          }
+          field('codex-account-cancel').click();
+          if(!modal.hidden || inner.activeElement!==anchor) throw Error('Cancel switch focus');
+        };
+        const codexRows=field('saved-codex-accounts').children;
+        if(checkActions(codexRows[0]).textContent!=='✓' || codexRows[0].querySelector('.direct-switch'))
+          throw Error('Current Codex account action');
+        await checkSwitchDialog(codexRows[1],accounts[1].email);
+        const listPort = port.invoke;
+        let completeSwitch;
+        port.invoke = (command,args) => command==='meternest_codex_accounts' && args.action==='switch'
+          ? new inner.defaultView.Promise(resolve=>completeSwitch=resolve) : listPort(command,args);
+        clickSwitch(codexRows[1]);
+        await pause(80);
+        field('codex-account-accept').click();
+        await pause(50);
+        window.__METER_NEST__.emit('codex-switch-progress',{stage:'switch'});
+        const feedback=field('codex-account-status');
+        if(!feedback.offsetHeight || !feedback.textContent.includes('正在切换')) throw Error('Codex switch progress');
+        completeSwitch({accounts});
+        await pause(70);
+        if(!feedback.offsetHeight || !feedback.textContent.includes('已切换')) throw Error('Codex switch result');
+        feedback.textContent='';
+        port.invoke=listPort;
         const first=field('saved-codex-accounts').firstElementChild;
         const rect=sel=>first.querySelector(sel).getBoundingClientRect();
         const email=rect('.codex-account-name strong'),plan=rect('.plan-badge'),expiry=rect('.codex-account-meta span:not(.plan-badge)');
+        const quotaTop=rect('.codex-account-quota-windows').top-first.getBoundingClientRect().top;
+        if(Math.abs(quotaTop-58)>1) throw Error('Account header height '+quotaTop+JSON.stringify([email,expiry,rect('.account-row-actions')]));
         if(plan.x<email.right || plan.top>=email.bottom || expiry.top<email.bottom || expiry.height>18)
           throw Error('Plan layout '+JSON.stringify([email,plan,expiry]));
         const [a,b]=first.querySelectorAll('.codex-account-quota-details span:not(.reset-count)');
@@ -243,6 +334,20 @@ fn run(app: &AppHandle) {
         port.invoke = invoke;
         field('accounts-workbuddy').click();
         await pause(200);
+        const wbFixture=await invoke('meternest_workbuddy_accounts',{action:'list'});
+        window.__METER_NEST__.emit('meternest-workbuddy-accounts',{accounts:[{id:'wb-test',name:'Example',desktopSaved:true}]});
+        await checkSwitchDialog(field('saved-workbuddy-accounts').firstElementChild,'Example');
+        const sendWork = payload => window.__METER_NEST__.emit('meternest-workbuddy-accounts',
+          {accounts:[{id:'wb-test',name:'Example',active:true}], ...payload});
+        sendWork({switching:true});
+        const status = field('workbuddy-account-message');
+        if (!status.offsetHeight || !status.textContent.includes('正在切换')) throw Error('WorkBuddy switch progress');
+        sendWork({message:'账号已切换，可以打开 WorkBuddy。'});
+        if (!status.offsetHeight || !status.textContent.includes('账号已切换')) throw Error('WorkBuddy switch result');
+        if(checkActions(field('saved-workbuddy-accounts').firstElementChild).textContent!=='✓')
+          throw Error('Current WorkBuddy action');
+        status.textContent='';
+        window.__METER_NEST__.emit('meternest-workbuddy-accounts',wbFixture);
         const more = inner.querySelector('#saved-workbuddy-accounts .account-more');
         if(!more) throw Error('Embedded WorkBuddy accounts missing');
         checkBorders('workbuddy');
@@ -280,129 +385,23 @@ fn run(app: &AppHandle) {
         if (!ready) throw Error("Panel assets "+[avatar,document.querySelectorAll("[role=tab]").length,getComputedStyle(document.body).marginTop,getComputedStyle(document.body).borderTopLeftRadius]);
         const account = {status:'ready', identity:'local@example.com', buckets:[{id:'codex',
           primary:{windowDurationMins:300,remainingPercent:75},secondary:{windowDurationMins:10080,remainingPercent:68}}]};
-        const preview = {account:{...account,identity:'preview@example.com',buckets:[{primary:{windowDurationMins:300,remainingPercent:9}}]}};
-        const checkCurrent = (rows, name) => {
-          const badge = rows[1].querySelector('.picker-current');
-          if (!badge?.offsetWidth || !badge.textContent || rows[0].querySelector('.picker-current') ||
-              rows[1].querySelector('.picker-name').textContent !== name ||
-              badge.getBoundingClientRect().right > rows[1].getBoundingClientRect().right)
-            throw Error('Current login badge: '+name);
-        };
-        const sortKey = 'meternest-account-order:saved-codex-accounts';
         const headingPosition = (label, name) => {
           const [a,b] = [label,name].map(key=>byId(key).getBoundingClientRect());
           if (!a.width || !b.width || a.y!==b.y || a.height!==22 || b.height!==22)
             throw Error('Account text alignment '+JSON.stringify([a,b]));
           return [a.x,a.y,b.x,b.y].join(',');
         };
-        let codexPosition;
-        const checkShade = (dialog, open) => {
-          const panel = document.body, shade = getComputedStyle(panel,'::after');
-          if (!open) {
-            if (shade.content !== 'none') throw Error('Switch shade left after closing');
-            return;
-          }
-          const bounds = panel.getBoundingClientRect();
-          if (shade.position !== 'absolute' || shade.content === 'none' ||
-              shade.borderRadius !== getComputedStyle(panel).borderRadius ||
-              parseFloat(shade.width) !== bounds.width || parseFloat(shade.height) !== bounds.height ||
-              shade.left !== '0px' || shade.top !== '0px' ||
-              getComputedStyle(dialog,'::backdrop').backgroundColor !== 'rgba(0, 0, 0, 0)')
-            throw Error('Switch shade bounds '+[dialog.id,shade.width,shade.height,shade.borderRadius,
-              bounds.width,bounds.height,getComputedStyle(dialog,'::backdrop').backgroundColor]);
-        };
-        const oldOrder = localStorage.getItem(sortKey);
-        try {
-        localStorage.setItem(sortKey, JSON.stringify(['two','one']));
-        window.__METER_NEST__.emit('codex-monitor-updated',{...state,account,previewAccounts:[
-          {id:'one',active:true,email:'local@example.com'},{id:'two',email:'preview@example.com',preview},
-          {id:'three',email:'weekly@example.com',preview:{account:{...account,plan:'Pro',buckets:[{primary:{windowDurationMins:10080,remainingPercent:0}}]}}},
-          {id:'four',email:'free@example.com',preview:{account:{...account,buckets:[{unlimitedWindowMins:[300],secondary:{windowDurationMins:10080,remainingPercent:20}}]}}},
-          {id:'five',email:'missing@example.com'}]});
-        codexPosition = headingPosition('account-title','identity');
-        byId('quota-account-picker').click();
-        const options = byId('quota-account-options').querySelectorAll('button');
-        if(options.length!==5 || !options[1].textContent.includes('75%68%') ||
-           !byId('quota-account-options').querySelector('.quota-columns').textContent.includes('1周') ||
-           !options[2].textContent.endsWith('--0%') || !options[2].querySelector('.low') ||
-           !options[3].textContent.endsWith('--20%') || options[3].querySelector('.low') ||
-           !options[4].textContent.endsWith('----') ||
-           !options[0].textContent.includes('9%--') || !options[0].querySelector('.low') ||
-           !byId('quota-account-options').offsetWidth) throw Error('Invalid preview quota columns');
-        checkCurrent(options,'local@example.com');
-        options[2].click();
-        const weeklyOnly = byId('usage').querySelectorAll('.quota');
-        if(weeklyOnly.length!==2 || weeklyOnly[0].querySelector('strong').textContent!=='--' ||
-           weeklyOnly[0].querySelector('.fill,.quota-time') || !weeklyOnly[1].textContent.includes('0%'))
-            throw Error('Weekly-only Codex preview');
-        byId('quota-account-picker').click();
-        options[0].click();
-        byId('quota-account-picker').click();
-        checkCurrent(options,'local@example.com');
-        if(options[0].getAttribute('aria-pressed')!=='true') throw Error('Preview selection');
-        byId('quota-account-picker').click();
-        if(byId('quota-switch').hidden || !byId('proxy-launch').hidden) throw Error('Missing switch action');
-        byId('quota-switch').click();
-        for(let i=0;i<40 && !byId('quota-dialog').open;i++) await new Promise(r=>setTimeout(r,50));
-        if(!byId('quota-dialog').open || byId('quota-target').textContent!=='preview@example.com') throw Error('Target mismatch');
-        checkShade(byId('quota-dialog'), true);
-        for(const button of byId('quota-dialog').querySelectorAll('button')) {
-          const style = getComputedStyle(button);
-          if(button.offsetHeight!==32 || style.borderWidth!=='0px' || style.boxShadow!=='none' || style.outlineStyle!=='none')
-            throw Error('Switch button border or height: '+button.id);
-        }
-        byId('quota-cancel').click();
-        checkShade(byId('quota-dialog'), false);
-        byId('quota-account-picker').click();
-        options[1].click();
-        if(byId('quota-dialog').open || byId('proxy-launch').hidden || !byId('quota-switch').hidden) throw Error('Preview reset failed');
-        } finally {
-          if(oldOrder===null) localStorage.removeItem(sortKey); else localStorage.setItem(sortKey,oldOrder);
-        }
+        if(document.querySelector('[id$="-account-picker"], [id$="-account-options"], #quota-switch, #points-switch'))
+            throw Error('Obsolete preview controls');
+        window.__METER_NEST__.emit('codex-monitor-updated',{...state,account});
+        const codexPosition=headingPosition('account-title','identity');
+        if(byId('identity').textContent!==account.identity || !byId('proxy-launch').offsetWidth || !byId('points-launch').hidden)
+            throw Error('Codex local account or launch button');
         window.__METER_NEST__.emit('codex-monitor-updated',state);
         byId('tab-workbuddy').click();
-        const wbKey='meternest-account-order:saved-workbuddy-accounts', oldWb=localStorage.getItem(wbKey);
-        try {
-          localStorage.setItem(wbKey, JSON.stringify(['wb2','wb1']));
-          window.__METER_NEST__.emit('codex-monitor-updated',{...state,workbuddyPreviews:[
-            {id:'wb1',active:true,name:'First'},
-            {id:'wb2',name:'Second',switchAction:'switch',preview:{account:{identity:'Second',balance:2929.13}}},
-            {id:'wb3',name:'Third',switchAction:'import',preview:{account:{identity:'Third',balance:0}}},
-            {id:'wb4',name:'Fourth',switchAction:'relogin'}]});
-          if(!byId('points-launch').offsetWidth || !byId('proxy-launch').hidden) throw Error('WorkBuddy launch button');
-          const wbPosition = headingPosition('workbuddy-title','workbuddy-identity');
-          if(wbPosition!==codexPosition) throw Error('Account positions '+codexPosition+' vs '+wbPosition);
-          byId('points-account-picker').click();
-          const wb=byId('points-account-options').querySelectorAll('button');
-          if(wb.length!==4 || wb[0].querySelector('.picker-name').textContent!=='Second' || wb[1].getAttribute('aria-pressed')!=='true') throw Error('WorkBuddy order');
-          checkCurrent(wb,'First');
-          const headings = byId('points-account-options').querySelectorAll('.points-columns span');
-          if(headings.length!==2 || !headings[1].offsetWidth ||
-            Math.abs(headings[1].getBoundingClientRect().right-wb[0].querySelector('.picker-balance').getBoundingClientRect().right)>1)
-            throw Error('WorkBuddy points heading');
-          if(!byId('points-switch').hidden || wb[0].querySelector('.picker-balance').textContent!=='2,929.13' ||
-             !wb[2].querySelector('.low') || wb[3].querySelector('.picker-balance').textContent!=='--')
-            throw Error('WorkBuddy balance formatting');
-          for(const i of [0,2,3]) {
-            wb[i].click();
-            if(!byId('points-launch').hidden || !byId('points-switch').offsetWidth || !byId('quota-switch').hidden) throw Error('WorkBuddy switch entry');
-            byId('points-switch').click();
-            if(!byId('points-dialog').open || byId('points-target').textContent!==wb[i].querySelector('.picker-name').textContent ||
-               byId('points-accept').offsetHeight!==32) throw Error('WorkBuddy confirmation');
-            checkShade(byId('points-dialog'), true);
-            byId('points-cancel').click();
-            checkShade(byId('points-dialog'), false);
-            byId('points-account-picker').click();
-          }
-          wb[1].click();
-          if(!byId('points-switch').hidden) throw Error('WorkBuddy preview reset');
-        } finally {
-          if(oldWb===null) localStorage.removeItem(wbKey); else localStorage.setItem(wbKey,oldWb);
-        }
-        if(!byId('quota-switch').hidden || byId('points-account-options').querySelector('.quota-columns,.hours,.week')) {
-            throw Error('Codex controls leaked into WorkBuddy');
-        }
-        byId('tab-codex').click();
+        if(!byId('points-launch').offsetWidth || !byId('proxy-launch').hidden) throw Error('WorkBuddy launch button');
+        if(headingPosition('workbuddy-title','workbuddy-identity')!==codexPosition) throw Error('Account alignment');
+        // Enter account management from WorkBuddy in the next check.
         return true;
     "#).and_then(|_| verify(app, "panel", r#"
         const pause=ms=>new Promise(r=>setTimeout(r,ms));
@@ -428,14 +427,24 @@ fn run(app: &AppHandle) {
           throw Error('Login restore '+condition+' '+loginField('codex-account-status')?.textContent);
         };
         const enterAccounts=async()=>{
-          window.__METER_NEST__.emit('open-inline-settings','codex-accounts');
+          document.getElementById('tab-accounts').click();
           await waitLogin(()=>embedded()?.body?.dataset.ready && loginField('saved-codex-accounts').childElementCount===5);
         };
         const leaveAccounts=async()=>{
           window.__METER_NEST__.emit('panel-hidden');
           await waitLogin(()=>!embedded());
         };
+        if(document.getElementById('tab-workbuddy').getAttribute('aria-selected')!=='true')
+          throw Error('Expected WorkBuddy overview');
         await enterAccounts();
+        if(loginField('accounts-codex-panel').hidden || !loginField('accounts-workbuddy-panel').hidden)
+          throw Error('Expected Codex accounts after WorkBuddy overview');
+        loginField('accounts-workbuddy').click();
+        if(loginField('accounts-workbuddy-panel').hidden) throw Error('Manual WorkBuddy selection');
+        loginField('tab-codex').click();
+        await waitLogin(()=>!embedded());
+        await enterAccounts();
+        if(loginField('accounts-codex-panel').hidden) throw Error('Expected Codex on re-entry');
         for(const cancel of [true,false]) {
           loginField('add-codex-account').click();
           await waitLogin(()=>starts===(cancel?1:2));
@@ -654,7 +663,7 @@ fn run(app: &AppHandle) {
     let result = result.and_then(|_| {
         let handle = app.core().ok_or("missing core")?;
         handle.post_job(Box::new(crate::monitor::hide_panel));
-        for (action, page) in [("tray-accounts","codex-accounts"),("tray-settings","general"),("tray-about","about")] {
+        for (action, page) in [("tray-settings","general"),("tray-about","about")] {
             crate::handle_tray_action(app, action);
             let (tx, rx) = mpsc::channel();
             handle.post_job(Box::new(move |core| {
@@ -865,11 +874,32 @@ pub fn layout_probe(app: &AppHandle) -> super::Result<()> {
                  {"role":"announce","at":"2026-12-19T12:00:00Z","translation":"额度即将重置。","text":"Reset scheduled."},
                  {"role":"complete","at":"2026-12-20T06:21:00Z","translation":"额度已重置。","text":"Reset complete."}
              ]},
-            {"id": "r2", "title": "额度重置 · GPT-6.3 Astra 发布", "stage": "completed", "stageLabel": "已完成",
-             "publishedAt": "2026-12-12T12:09:00.000Z", "summary": "所有付费用户的 Codex 额度已重置。", "messages": []},
-            {"id": "r3", "title": "额度重置", "stage": "completed", "stageLabel": "已完成",
-             "publishedAt": "2026-12-03T15:47:00.000Z", "summary": "所有付费用户的 Codex 额度已重置。", "messages": []}
         ]);
+        // Public feed, 2026-12-29. Both events had only an announcement post.
+        let feed = json!({"events": [
+            {
+                "id": "2137714741552595054", "tool": "codex", "type": "usage_reset",
+                "title": "额度重置", "stage": "scheduled", "announcedAt": "2026-12-29T00:58:05Z",
+                "forecast": {"at": "2026-12-30T08:00:00Z", "bound": "before"},
+                "posts": [{"role": "announce", "at": "2026-12-29T00:58:05Z", "translation": "重置预告"}]
+            },
+            {
+                "id": "2137685978311720999", "tool": "codex", "type": "usage_reset",
+                "title": "额度重置 · 节日庆祝", "stage": "completed", "announcedAt": "2026-12-28T23:03:48Z",
+                "completedAt": "2026-12-28T23:30:00Z",
+                "posts": [{"role": "announce", "at": "2026-12-28T23:03:48Z", "translation": "重置预告"}]
+            }
+        ]});
+        let html = format!(r#"<script id="reset-feed-data">{feed}</script>"#);
+        let records = crate::monitor::data::parse_feed(&html, &crate::monitor::data::SOURCES[0]).unwrap();
+        state["records"].as_array_mut().unwrap().extend(records);
+        if !workbuddy {
+            state["records"][0]["stage"] = json!("scheduled");
+            state["records"][0]["forecast"] = json!({"at":"2026-12-30T08:00:00Z","bound":"around"});
+            for record in state["records"].as_array_mut().unwrap().iter_mut().skip(1) {
+                record["forecast"] = serde_json::Value::Null;
+            }
+        }
         state["feedUpdatedAt"] = json!("2026-12-21T07:39:39.000Z");
         state["workbuddy"] = json!({
             "loading": false, "error": "", "updatedAt": "2026-12-21T07:39:39.000Z",
@@ -881,10 +911,11 @@ pub fn layout_probe(app: &AppHandle) -> super::Result<()> {
         });
         let app = core.app.clone();
         std::thread::spawn(move || {
-            let expected = if codex && workbuddy { 664 } else { 614 };
+            let expected = 664;
             let script = include_str!("layout_probe.js")
                 .replace("EXPECTED_HEIGHT", &expected.to_string())
-                .replace("EXPECTED_PROVIDER", provider);
+                .replace("EXPECTED_PROVIDER", provider)
+                .replace("EXPECTED_SINGLE", if codex && workbuddy { "false" } else { "true" });
             match verify(&app, "panel", &script) {
                 Ok(()) => {
                     println!("PASS {provider}: panel={expected} card=205 history=329 footer=34 gap=0, settings and source transition passed");

@@ -1,5 +1,6 @@
 const provider = 'EXPECTED_PROVIDER';
 const height = EXPECTED_HEIGHT;
+const single = EXPECTED_SINGLE;
 const q = selector => document.querySelector(selector);
 const rect = el => el.getBoundingClientRect();
 const check = (label, actual, expected) => {
@@ -18,7 +19,7 @@ const footer = q('#overview-footer');
 const usage = q(codex ? '#usage' : '#workbuddy-usage');
 check('window including shadow', innerHeight, height + 32);
 check('body', document.body.offsetHeight, height);
-check('tabs and top gap', rect(card).top - rect(q('#overview-header')).bottom, height - 614);
+check('tabs and top gap', rect(card).top - rect(q('#overview-header')).bottom, 50);
 check('account card', card.offsetHeight, 205);
 check('history', history.offsetHeight, 329);
 check('history rows', historyRows.offsetHeight, 238);
@@ -49,6 +50,51 @@ function checkToolbarBorder() {
     check('gear shadow', style.boxShadow, 'none');
 }
 checkToolbarBorder();
+check('visible tabs', document.querySelectorAll('.provider-tabs button:not([hidden])').length, single ? 2 : 3);
+const accounts = q('#tab-accounts');
+check('tabs aligned', rect(accounts).top, rect(q('#tab-'+provider)).top);
+check('tab within panel', rect(accounts).right <= rect(document.body).right, true);
+accounts.click();
+await wait(() => q('#inline-settings')?.contentDocument?.body?.dataset.ready);
+const accountDoc = q('#inline-settings').contentDocument;
+const accountEl = id => accountDoc.getElementById(id);
+check('account header', accountEl('account-header').offsetHeight, 96);
+check('default Codex list', accountEl('accounts-codex-panel').hidden, false);
+check('default Codex tab', accountEl('accounts-codex').getAttribute('aria-pressed'), 'true');
+check('initial WorkBuddy list hidden', accountEl('accounts-workbuddy-panel').hidden, true);
+if (provider === 'workbuddy') accountEl('accounts-workbuddy').click();
+check('selected account list', accountEl('accounts-'+provider+'-panel').hidden, false);
+check('account tab active',accountEl('tab-accounts').getAttribute('aria-selected'),'true');
+check('account tab alignment',rect(accountEl('tab-accounts')).left,rect(accounts).left - rect(document.body).left);
+for (const name of ['codex','workbuddy']) {
+    for (const action of ['refresh-'+name+'-accounts','add-'+name+'-account']) {
+        const button = accountEl(action);
+        check(action+' height',button.offsetHeight,name===provider?28:0);
+        if(name===provider) {
+            check(action+' shadow',getComputedStyle(button).boxShadow,'none');
+            check(action+' border',getComputedStyle(button).border,refreshStyle.border);
+        }
+    }
+}
+const activeTab = accountEl('tab-accounts');
+check('selected tab shadow', getComputedStyle(activeTab).boxShadow, 'none');
+check('selected tab alignment', rect(activeTab).top, rect(accounts).top - rect(document.body).top);
+check('account heading visible', accountEl('saved-'+provider+'-accounts').offsetWidth > 0, true);
+check('settings header hidden', accountDoc.querySelector('.sidebar').offsetHeight, 0);
+check('account controls visible', accountEl('open-settings').disabled, false);
+accountEl('tab-'+provider).click();
+await wait(() => !q('#inline-settings'));
+check('return from accounts', document.body.offsetHeight,664);
+check('return selection',q('#tab-'+provider).getAttribute('aria-selected'),'true');
+accounts.click();
+await wait(() => q('#inline-settings')?.contentDocument?.body?.dataset.ready);
+const second = q('#inline-settings').contentDocument;
+check('Codex on re-entry', second.getElementById('accounts-codex-panel').hidden, false);
+second.querySelector('#open-settings').click();
+await wait(() => !second.querySelector('#general-settings').hidden);
+check('gear hides accounts', second.querySelector('#account-header').offsetHeight, 0);
+second.querySelector('#inline-back').click();
+await wait(() => !q('#inline-settings'));
 gear.dispatchEvent(new MouseEvent('click', {bubbles:true, detail:1}));
 await wait(() => q('#inline-settings')?.contentDocument?.body?.dataset.ready);
 const frame = q('#inline-settings');
@@ -57,7 +103,7 @@ check('embedded width', frame.offsetWidth, 386);
 check('embedded height', frame.offsetHeight, height);
 check('embedded theme', settings.documentElement.dataset.theme, 'fjord');
 check('settings loaded', !!settings.querySelector('dialog[open]'), false);
-check('settings navigation', settings.querySelectorAll('.settings-tabs button').length, 4);
+check('settings navigation', settings.querySelectorAll('.settings-tabs button').length, 3);
 const area = settings.querySelector('.settings-sections');
 area.scrollTop = area.scrollHeight;
 check('settings scroll', area.scrollTop > 0, true);
@@ -78,7 +124,7 @@ async function toggleSource() {
     await wait(() => document.body.classList.contains('single-provider') === wasEnabled);
     check('height while editing sources', q('#inline-settings').offsetHeight, height);
     page.querySelector('#inline-back').click();
-    await wait(() => !q('#inline-settings') && document.body.offsetHeight === (wasEnabled ? 614 : 664));
+    await wait(() => !q('#inline-settings') && document.body.offsetHeight === 664);
     check('card after source edit', card.offsetHeight, 205);
     check('history after source edit', history.offsetHeight, 329);
 }
@@ -104,6 +150,7 @@ const facts = q('#record-facts');
 const factLabels = facts.querySelectorAll('dt');
 const factValues = facts.querySelectorAll('dd');
 check('fact columns', factValues.length, 3);
+check('approximate or missing arrival', factValues[1].textContent, single ? '12/30 16:00 左右' : '--');
 check('fact label size', parseFloat(getComputedStyle(factLabels[0]).fontSize), 11);
 check('fact value size', parseFloat(getComputedStyle(factValues[0]).fontSize), 13);
 for (const value of factValues) {
@@ -133,6 +180,18 @@ for (const message of messages) {
 }
 q('#record-back').click();
 check('back', q('#record-detail').hidden, true);
+for (const [id, first, label, arrival] of [
+    ['2137685978311720999', '12/29 07:03', '到账时间', '12/29 07:30'],
+    ['2137714741552595054', '12/29 08:58', '预计到账', single ? '待公布' : '12/30 16:00 前'],
+]) {
+    q('#records [data-record-id="' + id + '"]').click();
+    check('first announcement', q('#record-first-announcement').textContent, first);
+    check('arrival label', q('#record-arrival-label').textContent, label);
+    const value = q('#record-arrival');
+    check('arrival', value.textContent, arrival);
+    check('arrival fits', value.offsetHeight <= 20 && value.scrollWidth <= value.clientWidth, true);
+    q('#record-back').click();
+}
 for (const source of ['keyboard','hotkey']) {
     const trigger = q('#records .record');
     const record = trigger.dataset.recordId;

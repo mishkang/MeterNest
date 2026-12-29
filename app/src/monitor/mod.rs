@@ -35,8 +35,6 @@ pub struct Monitor {
     pub reveal_generation: u32,
     pub pending_settings: Option<&'static str>,
     open_panel_on_tray_release: bool,
-    compact_heights: HashMap<(String, bool), f64>,
-    single_provider_height: Option<f64>,
     pub network: bool,
     pub timer_gen: u64,
     pub workbuddy_pending: bool,
@@ -102,8 +100,6 @@ impl Monitor {
             reveal_generation: 0,
             pending_settings: None,
             open_panel_on_tray_release: false,
-            compact_heights: HashMap::new(),
-            single_provider_height: None,
             network: false,
             timer_gen: 0,
             workbuddy_pending: false,
@@ -189,19 +185,6 @@ pub fn snapshot(core: &Core) -> Value {
     let mut state = display_state(core);
     state["theme"] = core.prefs()["theme"].clone();
     state["loading"] = state["accountLoading"].clone();
-    if core.monitor.panel_created {
-        state["workbuddyPreviews"] = crate::workbuddy::accounts::previews(core);
-        if let Ok(accounts) = crate::codex_accounts::saved_accounts(core.store.codex_accounts_path()) {
-            let active = core.monitor.visible_codex_session().map(|session| session.account_key.as_str());
-            state["previewAccounts"] = json!(accounts.as_array().into_iter().flatten().map(|row| {
-                let id = row["id"].as_str().unwrap_or_default();
-                let cached = crate::codex_accounts::quota::startup_view(&core.store, id)
-                    .map(|(account, at)| json!({"account":account,"updatedAt":to_iso(at),"accountFromStartupCache":true}));
-                json!({"id":id,"email":row["email"],"plan":row["plan"],"active":active == Some(id),"preview":cached})
-            }).collect::<Vec<_>>());
-        }
-    }
-
     let now = now_ms();
     if let Some(records) = state["records"].as_array_mut() {
         for record in records {
@@ -1040,33 +1023,11 @@ fn cursor_point(app: &crate::desktop::AppHandle) -> Option<(f64, f64)> {
     rx.recv().ok()?
 }
 
-fn compact_panel(core: &Core, provider: &str) -> bool {
-    match provider {
-        "codex" => !core.monitor.show_reset_feed,
-        _ => !core.monitor.show_workbuddy_history,
-    }
-}
-
-fn has_provider_tabs(core: &Core) -> bool {
-    enabled(core, "codex") && enabled(core, "workbuddy")
-}
-
 pub fn resize_panel(core: &mut Core) {
     if core.monitor.inline_settings || !core.monitor.panel_created {
         return;
     }
-    let provider = core.monitor.state["provider"].as_str().unwrap_or("codex");
-    let tabs = has_provider_tabs(core);
-    let height = if compact_panel(core, provider) {
-        core.monitor.compact_heights.get(&(provider.to_owned(), tabs))
-            .copied().unwrap_or(if tabs { 400.0 } else { 360.0 })
-    } else if tabs {
-        crate::windows::PANEL_HEIGHT
-    } else {
-        core.monitor.single_provider_height.unwrap_or(crate::windows::PANEL_HEIGHT)
-    };
-
-    apply_panel_height(core, height);
+    apply_panel_height(core, crate::windows::PANEL_HEIGHT);
 }
 
 fn apply_panel_height(core: &mut Core, height: f64) {
@@ -1111,30 +1072,6 @@ pub fn on_escape_key(core: &mut Core) {
         }
         hide_panel(core);
     }
-}
-
-pub fn fit_panel_height(core: &mut Core, provider: &str, height: f64) -> Result<bool, AppError> {
-    if !(240.0..=crate::windows::PANEL_HEIGHT).contains(&height) {
-        return Err(AppError::message("额度窗口尺寸无效"));
-    }
-    if !matches!(provider, "codex" | "workbuddy")
-        || core.monitor.state["provider"].as_str() != Some(provider)
-    {
-        return Ok(false);
-    }
-    let height = height.ceil();
-    let tabs = has_provider_tabs(core);
-    let previous = if compact_panel(core, provider) {
-        core.monitor.compact_heights.insert((provider.to_owned(), tabs), height)
-    } else if !tabs {
-        core.monitor.single_provider_height.replace(height)
-    } else {
-        return Ok(false);
-    };
-    if previous != Some(height) {
-        resize_panel(core);
-    }
-    Ok(true)
 }
 
 pub fn start(core: &mut Core, delay_initial_query: bool) -> bool {

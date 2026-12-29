@@ -1,4 +1,9 @@
 {
+  "预计到账": ["Expected", "Prévision", "反映予定", "예정 시간", "預計到帳"],
+  "到账时间": ["Credited", "Crédité", "反映日時", "반영 시간", "到帳時間"],
+  "待公布": ["TBA", "À préciser", "未発表", "미정", "待公布"],
+  "{0} 左右": ["Around {0}", "Vers {0}", "{0} 頃", "{0}경", "{0} 左右"],
+  "{0} 前": ["By {0}", "Avant {0}", "{0} まで", "{0}까지", "{0} 前"],
   "锁屏时保持显示器常亮": ["Keep display on when locked", "Garder l’écran allumé au verrouillage", "ロック中も画面を点灯", "잠금 중 화면 켜기", "鎖定時保持顯示器常亮"],
   "仅锁屏时生效，解锁后自动恢复": ["Only while locked. Unlocking restores normal display behavior.", "Uniquement pendant le verrouillage. Le déverrouillage rétablit les réglages.", "ロック解除後は元の設定に戻ります", "잠금을 해제하면 원래 설정으로 돌아갑니다", "僅在鎖定時生效，解鎖後恢復原設定"],
   "等待 Codex 退出超时，未切换账号。": ["Timed out waiting for Codex to quit. Account unchanged.", "Délai de fermeture de Codex dépassé. Compte inchangé.", "Codex の終了待ちがタイムアウトしました。切り替えていません。", "Codex 종료 대기 시간이 초과되어 전환하지 않았습니다.", "等待 Codex 結束逾時，未切換帳號。"],
@@ -18,7 +23,7 @@
   "启动时检查所有可用账号。之后每个账号在 5 小时或 7 天额度恢复、套餐到期时刷新，至少每 30 分钟检查一次。": ["All available accounts are checked at startup. Each is checked when its 5-hour or 7-day quota resets or its plan expires, and at least every 30 minutes.", "Chaque compte disponible est vérifié au démarrage, au renouvellement des quotas de 5 h et 7 jours, à expiration du forfait et au moins toutes les 30 minutes.", "起動時に利用可能な全アカウントを確認します。各アカウントの 5 時間枠・7 日間枠のリセット時とプラン満了時に加え、少なくとも 30 分ごとに確認します。", "시작 시 사용 가능한 모든 계정을 확인합니다. 이후 계정별로 5시간 또는 7일 한도 초기화 시점과 요금제 만료 시점에 확인하며 최소 30분마다 확인합니다.", "啟動時檢查所有可用帳號。之後每個帳號在 5 小時或 7 天額度恢復、方案到期時更新，至少每 30 分鐘檢查一次。"],
   "在「账号管理」中点击「刷新」，更新所有可用账号的额度、重置次数、套餐和有效期。": ["In Accounts, click Refresh to update quotas, remaining resets, plans and expiration dates for all available accounts.", "Dans Comptes, cliquez sur « Actualiser » pour actualiser les quotas, réinitialisations restantes, forfaits et dates d’expiration de tous les comptes disponibles.", "アカウント管理で「更新」を押すと、利用可能な全アカウントの利用枠、リセット残数、プランと有効期限を更新します。", "계정 관리에서 새로 고침을 클릭하면 사용 가능한 모든 계정의 한도, 남은 초기화 횟수, 요금제 및 만료일이 업데이트됩니다.", "在「帳號管理」中按「重新整理」，更新所有可用帳號的額度、重設次數、方案和有效期。"],
   "需要授权": ["Authorization required", "Autorisation requise", "認証が必要です", "인증 필요", "需要授權"],
-  "请在设置 → 账号管理 → WorkBuddy 中点击「⋯ → 重新登录」完成授权。": ["Go to Settings → Accounts → WorkBuddy and choose ⋯ → Sign in again.", "Dans Réglages → Comptes → WorkBuddy, choisissez ⋯ → Se reconnecter.", "設定 → アカウント管理 → WorkBuddy で「⋯ → 再ログイン」を選択してください。", "설정 → 계정 관리 → WorkBuddy에서 ⋯ → 다시 로그인을 선택하세요.", "請在設定 → 帳號管理 → WorkBuddy 中點擊「⋯ → 重新登入」完成授權。"],
+  "请在账号管理 → WorkBuddy 中点击「⋯ → 重新登录」完成授权。": ["Go to Accounts → WorkBuddy and choose ⋯ → Sign in again.", "Dans Comptes → WorkBuddy, choisissez ⋯ → Se reconnecter.", "アカウント管理 → WorkBuddy で「⋯ → 再ログイン」を選択してください。", "계정 관리 → WorkBuddy에서 ⋯ → 다시 로그인을 선택하세요.", "請在帳號管理 → WorkBuddy 中點擊「⋯ → 重新登入」完成授權。"],
   "显示上次读取的积分。": ["Showing the last known balance.", "Dernier solde connu.", "前回の残高を表示中です。", "마지막 잔액을 표시합니다.", "顯示上次讀取的積分。"],
   "无法启动 MeterNest。": [
     "MeterNest couldn't start.",

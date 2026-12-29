@@ -335,11 +335,12 @@ fn select_tab(name: &str) {
     LANGUAGE.close(false);
     NETWORK.close(false);
     for (page, _, _) in pages() {
-        let tab = id(&format!("tab-{page}"));
         let selected = page == name;
+        hidden(&id(&format!("{page}-settings")), !selected);
+        if page == "codex-accounts" { continue; }
+        let tab = id(&format!("tab-{page}"));
         flag(&tab, "aria-selected", selected);
         tab.set_tab_index(if selected { 0 } else { -1 });
-        hidden(&id(&format!("{page}-settings")), !selected);
     }
     crate::accounts::close_menu(false);
     if name == "codex-accounts" {
@@ -1140,7 +1141,7 @@ pub fn start() {
     workbuddy_accounts::start();
     click(&id("back-to-codex-accounts"), || {
         select_tab("codex-accounts");
-        focus(&id("tab-codex-accounts"));
+        focus(&id("accounts-codex"));
     });
     listen("meternest-account-automation-updated", |value| {
         SETTINGS.with_borrow_mut(|settings| {
@@ -1157,7 +1158,7 @@ pub fn start() {
         click(&button, move || save_setting("theme", json!({"theme":theme})));
     }
     NETWORK.init();
-    for (page, _, _) in pages() {
+    for (page, _, _) in pages().filter(|(name, _, _)| *name != "codex-accounts") {
         let tab = id(&format!("tab-{page}"));
         click(&tab, move || select_tab(page));
         on(&tab, "keydown", move |event| {
@@ -1169,7 +1170,7 @@ pub fn start() {
                 return;
             }
             event.prevent_default();
-            let names: Vec<_> = pages().map(|(p, _, _)| p).collect();
+            let names: Vec<_> = pages().map(|(p, _, _)| p).filter(|p| *p != "codex-accounts").collect();
             let index = names.iter().position(|p| *p == page).unwrap_or(0);
             let next = match value.as_str() {
                 "Home" => 0,

@@ -213,7 +213,7 @@ pub(crate) fn apply_fallback(core: &Core, data: &mut Value) {
 
 fn render_balance(data: &mut Value, row: Account, busy: bool) {
     if !can_query(&row) {
-        data["error"] = json!("请在设置 → 账号管理 → WorkBuddy 中点击「⋯ → 重新登录」完成授权。");
+        data["error"] = json!("请在账号管理 → WorkBuddy 中点击「⋯ → 重新登录」完成授权。");
         if row.at > 0 && row.balance["status"] == "ready" {
             data["account"] = row.balance;
             data["updatedAt"] = json!(crate::util::to_iso(row.at));
@@ -229,52 +229,6 @@ fn render_balance(data: &mut Value, row: Account, busy: bool) {
     } else {
         data["error"] = if busy { json!("") } else { json!(row.error) };
     }
-}
-
-fn panel_action(lapsed: bool, conflict: bool, saved: bool) -> &'static str {
-    if lapsed { "relogin" } else if conflict { "resolve" } else if saved { "switch" } else { "import" }
-}
-
-pub(crate) fn panel_switch(core: &mut Core, id: &str, action: &str) -> Result<Value, AppError> {
-    let rows = catalog(core);
-    let row = rows.get(id).ok_or_else(|| AppError::message("未找到 WorkBuddy 账号。"))?;
-    let (configured, conflict) = super::desktop_accounts::login_state();
-    if core.workbuddy_accounts.switching || core.workbuddy_accounts.login.is_some()
-        || (!conflict && configured.as_deref() == Some(id))
-        || action != panel_action(row.desktop_lapsed, conflict, row.desktop_saved)
-    {
-        return Err(AppError::message("客户端状态已变化，请重新确认切换。"));
-    }
-    let op = if action == "switch" { "switch-client" } else { "open-client" };
-    command(core, &json!({"action":op, "id":id}))?;
-    Ok(Value::Null)
-}
-
-fn switch_result(core: &Core, id: &str, error: Option<&str>) {
-    if let Some(panel) = core.app.get_webview_window("panel") {
-        let rows = previews(core);
-        let _ = panel.emit("workbuddy-previews", rows.clone());
-        let confirmed = rows.as_array().is_some_and(|items| items.iter().any(|r| r["id"] == id && r["active"] == true));
-        let _ = panel.emit("workbuddy-switch-result", json!({"id":id,"confirmed":confirmed,"error":error}));
-    }
-}
-
-pub(crate) fn previews(core: &Core) -> Value {
-    let rows = catalog(core);
-    if rows.is_empty() {
-        return json!([]);
-    }
-    let (configured, conflict) = super::desktop_accounts::login_state();
-    let active = configured.filter(|_| !conflict);
-    Value::Array(rows.into_iter().map(|(id, row)| {
-        let mut account = row.balance;
-        if !account.is_object() {
-            account = json!({});
-        }
-        account["identity"] = json!(row.name);
-        let updated = (row.at > 0).then(|| crate::util::to_iso(row.at));
-        json!({"switchAction":panel_action(row.desktop_lapsed, conflict, row.desktop_saved), "active":active.as_ref() == Some(&id), "id":id, "name":row.name, "preview":{"account":account,"updatedAt":updated,"error":row.error}})
-    }).collect())
 }
 
 pub(crate) fn snapshot(core: &Core) -> Value {
@@ -345,7 +299,7 @@ fn login_failed(core: &mut Core, error: AppError) {
 
 pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> {
     let id = args["id"].as_str().unwrap_or("");
-    if matches!(args["action"].as_str(), Some("list" | "switch-client")) {
+    if matches!(args["action"].as_str(), Some("list" | "refresh-all" | "switch-client")) {
         sync_desktop_name(core);
         sync_desktop_archive(core);
     }
@@ -353,6 +307,12 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
     let row_exists = accounts.contains_key(id);
     match args["action"].as_str() {
         Some("list") => {}
+        Some("refresh-all") => {
+            if core.prefs()["enabledProviders"]["workbuddy"] != true || core.workbuddy_accounts.switching {
+                return Err(AppError::message("WorkBuddy 正在刷新或已暂停。"));
+            }
+            crate::monitor::refresh_workbuddy(core, true);
+        }
         Some("add" | "relogin") => {
             if core.workbuddy_accounts.login.is_some() {
                 return Err(AppError::message("WorkBuddy 正在授权，请先取消当前操作。"));
@@ -508,7 +468,6 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
                             }
                             sync_desktop_name(core);
                             crate::monitor::refresh_workbuddy(core, true);
-                            switch_result(core, &id, saved.as_ref().err().map(|e| e.message.as_str()));
                             emit_status(core, saved.as_ref().err().map_or("账号已切换，可以打开 WorkBuddy。", |err| &err.message), saved.is_err());
                         }
                         Err(error) => {
@@ -522,7 +481,6 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
                                 }
                             }
                             crate::monitor::refresh_workbuddy(core, true);
-                            switch_result(core, &id, Some(&error.message));
                             emit(core, &error.message);
                         }
                     }
@@ -776,9 +734,6 @@ fn start_query(core: &mut Core, id: String, claim: bool, manual: bool) -> Result
             if independent(&core.monitor.state["workbuddy"])
                 && desktop_id().as_deref() == Some(&id) {
                 crate::monitor::publish(core);
-            }
-            if let Some(panel) = core.app.get_webview_window("panel") {
-                let _ = panel.emit("workbuddy-previews", previews(core));
             }
         }));
     });

@@ -8,6 +8,51 @@ if (window !== parent && document.body.dataset.view === 'settings') {
   const id = key => document.getElementById(key);
   const tasks = ['back-to-codex-accounts','back-from-workbuddy-legacy','back-from-workbuddy-task'].map(id);
   const task = () => tasks.find(el => !el.parentElement.hidden);
+  // Share the panel's tab markup and use the actual account controls, including busy states.
+  const outer = parent.document;
+  const accountHeader = document.createElement('div');
+  accountHeader.id = 'account-header';
+  const toolbar = document.createElement('div');
+  toolbar.id = 'overview-header';
+  const tabs = outer.querySelector('.provider-tabs').cloneNode(true);
+  tabs.removeAttribute('inert');
+  tabs.hidden = false;
+  const gear = outer.getElementById('open-settings').cloneNode(true);
+  gear.disabled = false;
+  gear.onclick = () => host.emit('open-inline-settings', 'general');
+  const wbRefresh = id('refresh-codex-accounts').cloneNode(true);
+  wbRefresh.id = 'refresh-workbuddy-accounts';
+  wbRefresh.querySelector('span').removeAttribute('id');
+  toolbar.append(outer.querySelector('#overview-header h1').cloneNode(true),
+    id('refresh-codex-accounts'), wbRefresh, id('add-codex-account'), id('add-workbuddy-account'), gear);
+  accountHeader.append(outer.querySelector('#overview-header .waves').cloneNode(true), toolbar, tabs);
+  document.body.prepend(accountHeader);
+  const accountTab = id('tab-accounts');
+  accountTab.setAttribute('aria-controls','codex-accounts-settings');
+  accountTab.setAttribute('aria-selected','true');
+  accountTab.tabIndex = 0;
+  for (const tab of tabs.querySelectorAll('[data-provider]')) {
+    tab.setAttribute('aria-selected','false');
+    tab.removeAttribute('aria-controls');
+    tab.tabIndex = -1;
+    tab.onclick = event => parent.returnToProvider(tab.id, event.detail === 0);
+  }
+  tabs.onkeydown = event => {
+    const visible = [...tabs.querySelectorAll('button:not([hidden])')];
+    const last = visible.length - 1;
+    const index = {ArrowLeft:last-1, ArrowRight:0, Home:0, End:last}[event.key];
+    if (index === undefined) return;
+    event.preventDefault();
+    visible[index].click();
+  };
+  const syncTabs = () => {
+    for (const tab of tabs.querySelectorAll('[data-provider]')) {
+      tab.hidden = outer.getElementById(tab.id).hidden;
+    }
+  };
+  const tabObserver = new MutationObserver(syncTabs);
+  tabObserver.observe(outer.querySelector('.provider-tabs'), {subtree:true, attributes:true, attributeFilter:['hidden']});
+  syncTabs();
   let listScroll = 0;
   let closing = false;
   window.meterNestLocale = parent.meterNestLocale;
@@ -19,6 +64,9 @@ if (window !== parent && document.body.dataset.view === 'settings') {
         document.body.dataset.ready = 'true';
         window.frameElement.style.visibility = 'visible';
         window.focus();
+        if (window.frameElement.dataset.page === 'codex-accounts') {
+          if (window.frameElement.dataset.keyboard) accountTab.focus({preventScroll:true});
+        }
         return parent.settingsReady(window.frameElement);
       }
       if (command === 'meternest_settings_close') {
@@ -34,7 +82,9 @@ if (window !== parent && document.body.dataset.view === 'settings') {
       }
       if (command === 'meternest_codex_accounts') return parent.codexAccountRequest(window.frameElement, args);
       const result = await host.invoke(command, args);
-      if (command === 'meternest_settings_read') result.initialPage = window.frameElement.dataset.page;
+      if (command === 'meternest_settings_read') {
+        result.initialPage = window.frameElement.dataset.page;
+      }
       return result;
     },
     async listen(name, callback) {
@@ -44,6 +94,7 @@ if (window !== parent && document.body.dataset.view === 'settings') {
     }
   };
   window.disposeSettings = () => {
+    tabObserver.disconnect();
     for (const unsubscribe of subscriptions) unsubscribe();
   };
   window.settingsBack = () => {
@@ -147,9 +198,16 @@ if (document.body.dataset.view === 'panel') {
     if (outcome.cancelled) return outcome;
     return request({action:'list'});
   };
+  let returnTab;
+  window.returnToProvider = (id, keyboard) => {
+    if (!frame || returnTab) return;
+    returnTab = {id, keyboard};
+    bridge.emit('meternest-settings-closing');
+  };
   async function close() {
     if (!frame) return;
     await bridge.invoke('meternest_inline_settings', {open:false});
+    const wasAccounts = frame.dataset.page === "codex-accounts";
     frame.contentWindow.disposeSettings?.();
     frame.remove();
     frame = null;
@@ -157,7 +215,14 @@ if (document.body.dataset.view === 'panel') {
       item.inert = false;
       delete item.dataset.settingsInert;
     }
-    if (restoreKeyboardFocus) gear.focus({preventScroll:true});
+    if (returnTab) {
+      const tab = document.getElementById(returnTab.id);
+      tab.click();
+      if (returnTab.keyboard) tab.focus({preventScroll:true});
+      returnTab = null;
+    } else if (restoreKeyboardFocus) {
+      (wasAccounts ? document.querySelector('[data-provider][aria-selected=true]') : gear).focus({preventScroll:true});
+    }
   }
   let restoreKeyboardFocus = false;
   async function open(event, page = "general") {
@@ -176,6 +241,7 @@ if (document.body.dataset.view === 'panel') {
       frame.id = 'inline-settings';
       frame.title = gear.title;
       frame.dataset.page = page;
+      if (restoreKeyboardFocus) frame.dataset.keyboard = 'true';
       frame.srcdoc = html;
       for (const item of document.body.children) {
         if (!item.inert) {
@@ -208,6 +274,7 @@ if (document.body.dataset.view === 'panel') {
   };
   window.closeInlineSettings = close;
   gear.addEventListener('click', open);
+  document.getElementById('tab-accounts').onclick = event => open(event, 'codex-accounts');
   bridge.listen('open-inline-settings', ({payload}) => {
     const page = payload || 'general';
     if (!frame) return open(null, page);

@@ -228,16 +228,6 @@ pub fn parse_date(value: &Value) -> f64 {
         .unwrap_or_else(|| Date::parse(str_val(value)))
 }
 
-pub fn numeric_style(el: &El, property: &str) -> f64 {
-    window()
-        .get_computed_style(el)
-        .ok()
-        .flatten()
-        .and_then(|style| style.get_property_value(property).ok())
-        .and_then(|val| val.trim_end_matches("px").parse().ok())
-        .unwrap_or_default()
-}
-
 pub fn intl(class: &str, language: &str, options: &[(&str, &str)]) -> Result<Object, JsValue> {
     let constructor = prop(&global("Intl"), class).dyn_into::<Function>()?;
     let opts = Object::new();

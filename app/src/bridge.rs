@@ -48,14 +48,6 @@ pub fn codex_monitor_refresh(provider: String, window: crate::desktop::WebviewWi
     })
 }
 
-pub fn codex_monitor_fit(provider: String, height: f64, window: crate::desktop::WebviewWindow, state: CoreHandle) -> Result<bool, AppError> {
-    let window_label = window.label().to_string();
-    call(state, &window_label, &["panel"], move |core, tx| {
-        let _ = tx.send(monitor::fit_panel_height(core, &provider, height).map(|value| json!(value)));
-    })
-    .map(|_| true)
-}
-
 pub fn codex_monitor_hide(window: crate::desktop::WebviewWindow, state: CoreHandle) -> Result<bool, AppError> {
     let window_label = window.label().to_string();
     call(state, &window_label, &["panel"], move |core, tx| {
@@ -505,18 +497,6 @@ pub fn dispatch(window: WebviewWindow, command: &str, args: Value) -> Result<Val
     match command {
         "codex_monitor_read" => codex_monitor_read(window,state),
         "codex_monitor_select" => codex_monitor_select(string("provider")?,window,state),
-        "workbuddy_panel_switch" => {
-            let id = string("id")?;
-            let action = string("action")?;
-            call(state, window.label(), &["panel"], move |core, tx| {
-                let _ = tx.send(crate::workbuddy::accounts::panel_switch(core, &id, &action));
-            })
-        }
-        "codex_switch_status" => call(state, window.label(), &["panel"], move |core, tx| {
-            let status = crate::client_proxy::command(core, &json!({"action":"read"}))
-                .map(|v| json!({"pid":v["pid"]}));
-            let _ = tx.send(status);
-        }),
         "workbuddy_launch" => call(state, window.label(), &["panel"], move |core, tx| {
             let _ = tx.send(crate::client_proxy::launch_workbuddy(core));
         }),
@@ -524,7 +504,7 @@ pub fn dispatch(window: WebviewWindow, command: &str, args: Value) -> Result<Val
             let _ = tx.send(crate::client_proxy::panel_launch(core, &args));
         }),
         "codex_monitor_refresh" => codex_monitor_refresh(string("provider")?,window,state),
-        "codex_monitor_fit" => codex_monitor_fit(string("provider")?,num("height")?,window,state).map(|ok|json!(ok)),
+
         "codex_monitor_hide" => codex_monitor_hide(window,state).map(|ok|json!(ok)),
         "codex_monitor_open" => codex_monitor_open(string("url")?,window,state).map(|ok|json!(ok)),
         "meternest_codex_accounts" => {
