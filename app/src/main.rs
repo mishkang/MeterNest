@@ -9,6 +9,7 @@ mod constants;
 mod core;
 mod error;
 mod i18n;
+mod keychain_helper;
 mod login_startup;
 mod macos;
 mod monitor;

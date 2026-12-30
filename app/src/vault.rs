@@ -35,12 +35,22 @@ fn random<const N: usize>() -> Result<[u8; N]> {
 }
 
 trait Keychain {
+    fn master_key(&self, existing: bool) -> Result<Secret> where Self: Sized {
+        master(self, existing)
+    }
     fn get(&self, service: &str, id: &str) -> Result<Option<String>>;
     fn create(&self, value: &str) -> Result<()>;
     fn delete(&self, service: &str, id: &str) -> Result<()>;
 }
 struct System;
 impl Keychain for System {
+    fn master_key(&self, existing: bool) -> Result<Secret> {
+        match option_env!("METERNEST_VAULT_HELPER_SHA256") {
+            Some(hash) => parse_key(&crate::keychain_helper::read(existing, hash)?),
+            // Developer builds without a signed bundle keep the native path.
+            None => master(self, existing),
+        }
+    }
     fn get(&self, service: &str, id: &str) -> Result<Option<String>> {
         storage::keychain_read(service, id)
     }
@@ -52,19 +62,17 @@ impl Keychain for System {
     }
 }
 
+fn parse_key(raw: &str) -> Result<Secret> {
+    let mut key = Zeroizing::new([0; 32]);
+    if STANDARD.decode_slice(raw.as_bytes(), &mut *key).map_err(|_| invalid())? != 32 {
+        return Err(invalid());
+    }
+    Ok(key)
+}
+
 fn master(chain: &impl Keychain, existing: bool) -> Result<Secret> {
     match chain.get(MASTER, KEY_ID)?.map(Zeroizing::new) {
-        Some(raw) => {
-            let mut key = Zeroizing::new([0; 32]);
-            if STANDARD
-                .decode_slice(raw.as_bytes(), &mut *key)
-                .map_err(|_| invalid())?
-                != 32
-            {
-                return Err(invalid());
-            }
-            Ok(key)
-        }
+        Some(raw) => parse_key(&raw),
         None if existing => Err(invalid()),
         None => {
             let key = Zeroizing::new(random()?);
@@ -194,7 +202,7 @@ fn transaction(
             if let Some(key) = cached.as_ref() {
                 decode(key, &bytes)?
             } else {
-                let key = master(chain, true)?;
+                let key = chain.master_key(true)?;
                 let entries = decode(&key, &bytes)?;
                 *cached = Some(key);
                 entries
@@ -234,7 +242,7 @@ fn transaction(
     if let Some(key) = cached.as_ref() {
         commit(&path, key, &entries)?;
     } else {
-        let key = master(chain, false)?;
+        let key = chain.master_key(false)?;
         commit(&path, &key, &entries)?;
         *cached = Some(key);
     }

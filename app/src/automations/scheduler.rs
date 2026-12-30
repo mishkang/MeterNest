@@ -770,6 +770,9 @@ fn epoch_of(core: &Core, provider: &str) -> u64 {
 }
 
 fn quota_error_record(core: &mut Core, provider: &str, epoch: u64, key: &str, keys: &[String], error: AppError) {
+    if keys.iter().any(|k| k.starts_with("early-reset:")) {
+        accounts::log_list_check(core, key, "补预热流程失败", json!({"code":normalize_code(&error.code)}));
+    }
     let mut failed = record(core, provider, key);
     if error.code != "STATE_WRITE_FAILED" {
         if provider == "codex" && error.code != "CODEX_UNCERTAIN" {
@@ -1235,6 +1238,19 @@ fn codex_after_quota(core: &mut Core, epoch: u64, key: String, keys: Vec<String>
     let window = window_of(&quota);
     let weekly = weekly_window_of(&quota);
     let now = now_ms();
+    let supplemental = keys.iter().any(|k| k.starts_with("early-reset:"));
+    if supplemental && (!is_idle_window(window.as_ref(), now)
+        || weekly.as_ref().is_some_and(|w| w["used"].as_f64().is_some_and(|used| used >= 100.0))
+        || !accounts::preferences(core, &key)["onReset"].as_bool().unwrap_or(false))
+    {
+        accounts::log_list_check(core, &key, "发送前额度或预热设置已变化", Value::Null);
+        if let Err(error) = release_codex_reservation(core, &key, &previous) {
+            quota_error_record(core, "codex", epoch, &key, &keys, error);
+            return;
+        }
+        perform_end(core, "codex");
+        return;
+    }
     if let Some(support) = window_support(&quota) {
         core.scheduler.codex_window_support = support;
     }
@@ -1273,6 +1289,7 @@ fn codex_after_quota(core: &mut Core, epoch: u64, key: String, keys: Vec<String>
     if !manual && (crate::automations::system_wake::waiting_for_scheduled_resume(core)
         || crate::automations::system_wake::settling_deadline(core, now_ms()).is_some())
     {
+        if supplemental { accounts::log_list_check(core, &key, "系统唤醒等待中", Value::Null); }
         if let Err(error) = release_codex_reservation(core, &key, &previous) {
             quota_error_record(core, "codex", epoch, &key, &keys, error);
             return;
@@ -1293,6 +1310,7 @@ fn codex_after_quota(core: &mut Core, epoch: u64, key: String, keys: Vec<String>
     core.scheduler.state["codex"]["checking"] = json!(false);
     core.scheduler.state["codex"]["running"] = json!(true);
     publish(core);
+    if supplemental { accounts::log_list_check(core, &key, "开始补预热", Value::Null); }
     // warmup phase
     let handle = core.handle.clone();
     let proxy = core.proxy_url();
@@ -1309,6 +1327,9 @@ fn codex_after_quota(core: &mut Core, epoch: u64, key: String, keys: Vec<String>
                     if result.get("accountKey").and_then(Value::as_str) != Some(key.as_str()) {
                         quota_error_record(core, "codex", epoch, &key, &keys, action_error("SESSION_CHANGED"));
                         return;
+                    }
+                    if supplemental {
+                        accounts::log_list_check(core, &key, "补预热请求完成", json!({"completedAt":result["warmupAt"]}));
                     }
                     result["lastSuccessfulWarmupAt"] = json!(now_ms());
                     result["recoveryAt"] = json!(0);

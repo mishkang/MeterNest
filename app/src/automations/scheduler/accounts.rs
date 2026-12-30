@@ -309,6 +309,14 @@ pub(crate) fn list_pending(core: &Core) -> bool {
 pub(crate) fn refresh_saved(core: &mut Core, catalog: &Value) {
     let rows = &catalog["accounts"];
     let order = stored_order(core);
+    for row in rows.as_array().into_iter().flatten() {
+        let Some(id) = row["id"].as_str() else { continue };
+        if enabled(row, "needsLogin") {
+            log_list_check(core, id, "账号需重新登录", Value::Null);
+        } else if core.scheduler.background.running.as_deref() == Some(id) {
+            log_list_check(core, id, "账号任务进行中", Value::Null);
+        }
+    }
     let bg = &mut core.scheduler.background;
     bg.manual_order = refresh_order(rows, &order, bg.running.as_deref());
     let detected = catalog["detected"].as_array().into_iter().flatten();
@@ -324,6 +332,87 @@ pub(crate) fn refresh_saved(core: &mut Core, catalog: &Value) {
     arm(core);
 }
 
+// Older caches discarded confirmed windows whenever usage rounded to zero.
+// Never fall back past a more recent, unconfirmed warm-up.
+fn confirmed_window(history: &Value, now: i64) -> Option<(i64, i64)> {
+    let entry = history["warmupLog"].as_array()?.last()?;
+    let completed = entry["completedAt"].as_i64()?;
+    if entry["confirmed"] != true || completed <= 0 || completed >= now {
+        return None;
+    }
+    let end = entry["verification"]["end"].as_i64().or_else(|| entry["after"]["end"].as_i64())?;
+    if end <= now || end > completed.saturating_add(FIVE_HOURS_MS + RESET_DELAY) {
+        return None;
+    }
+    Some((end, completed))
+}
+
+fn early_reset_key(quota: &Value, prior: Option<(i64, i64)>, history: &Value, now: i64) -> Result<String, &'static str> {
+    let window = window_of(quota).ok_or("缺少5小时窗口")?;
+    if weekly_window_of(quota).is_some_and(|w| w["used"].as_f64().is_some_and(|u| u >= 100.0)) {
+        return Err("周额度已用尽");
+    }
+    if window["used"] != 0.0 { return Err("当前窗口已有用量"); }
+    let started = window["sample"]["startedAt"].as_i64().ok_or("缺少查询时间")?;
+    let fresh_end = window["end"].as_i64().ok_or("缺少恢复时间")?;
+    if !is_idle_window(Some(&window), now) { return Err("当前窗口未空闲"); }
+    if fresh_end > started + FIVE_HOURS_MS + RESET_DELAY { return Err("新恢复时间超出窗口范围"); }
+    let (end, observed) = prior.ok_or("缺少已确认的旧窗口")?;
+    if end <= now { return Err("旧窗口已自然到期"); }
+    if observed >= started { return Err("缺少刷新前的有效记录"); }
+    if fresh_end <= end + RESET_DELAY { return Err("恢复时间未明显后移"); }
+    let trigger = format!("early-reset:{end}");
+    if history["keys"].as_array().is_some_and(|keys| keys.iter().any(|k| k == &trigger)) {
+        return Err("该窗口已安排补预热");
+    }
+    if history["lastSuccessfulWarmupAt"].as_i64().is_some_and(|at| at > observed) {
+        return Err("已有更新的预热请求");
+    }
+    Ok(trigger)
+}
+
+pub(super) fn log_list_check(core: &mut Core, id: &str, reason: &str, details: Value) {
+    save_list_check(&mut core.store, id, reason, details);
+}
+
+fn save_list_check(store: &mut crate::store::Store, id: &str, reason: &str, details: Value) {
+    const LOG: &str = "codexListResetChecks";
+    let mut entries = store.get(LOG).as_array().cloned().unwrap_or_default();
+    entries.push(json!({"at":now_ms(),"accountId":id,"reason":reason,"details":details}));
+    if entries.len() > 100 { entries.drain(..entries.len() - 100); }
+    if let Err(error) = store.set(LOG, Value::Array(entries)) {
+        eprintln!("MeterNest: could not save list refresh diagnostic: {error}");
+    }
+}
+
+fn list_reset(core: &mut Core, id: &str, quota: &Value) -> Option<String> {
+    let now = now_ms();
+    let history = record(core, "codex", id);
+    let cached = codex_accounts::quota::prior_used_window(&core.store, id);
+    let confirmed = confirmed_window(&history, now);
+    let prior = cached.into_iter().chain(confirmed).max_by_key(|&(_, at)| at);
+    let decision = if !scheduler_enabled(core, "codex") {
+        Err("Codex 自动任务暂停")
+    } else if !enabled(&preferences(core, id), "onReset") {
+        Err("窗口到期预热已关闭")
+    } else if quota["status"] != "ready" {
+        Err("额度不可用")
+    } else if native_id(core) == Some(id) && core.scheduler.busy.get("codex") == Some(&true) {
+        Err("当前账号任务进行中")
+    } else {
+        early_reset_key(quota, prior, &history, now)
+    };
+    let window = window_of(quota).unwrap_or_default();
+    let reason = decision.as_ref().err().copied().unwrap_or("检测到提前重置，进入补预热检查");
+    log_list_check(core, id, reason, json!({
+        "priorEnd":prior.map(|p| p.0), "observedAt":prior.map(|p| p.1),
+        "fromWarmupLog":prior.is_some() && prior == confirmed,
+        "startedAt":window["sample"]["startedAt"], "newEnd":window["end"],
+        "used":window["used"], "weeklyUsed":weekly_window_of(quota).unwrap_or_default()["used"]
+    }));
+    decision.ok()
+}
+
 pub(super) fn tick_background(core: &mut Core, now: i64) {
     if let Some((at, id, list_request)) = candidates(core, now, false).into_iter().find(|(at, _, _)| *at <= now) {
         core.scheduler.background.requested_accounts.remove(&id);
@@ -333,12 +422,21 @@ pub(super) fn tick_background(core: &mut Core, now: i64) {
             core.scheduler.background.last_poll.insert(id.clone(), now);
             if native_id(core) == Some(&id) || core.scheduler.background.manual_native.as_ref() == Some(&id) {
                 core.scheduler.background.running = Some(id.clone());
-                crate::monitor::codex_quota::check(core, id, now, |core, _| {
+                crate::monitor::codex_quota::check(core, id.clone(), now, move |core, result| {
                     core.scheduler.background.running = None;
+                    if native_id(core) != Some(&id) || !configured(core).contains_key(&id) {
+                        log_list_check(core, &id, "当前账号已变更或未配置", Value::Null);
+                    } else if let Ok(quota) = result {
+                        if let Some(trigger) = list_reset(core, &id, &quota) {
+                            perform(core, "codex", id, vec![trigger], false);
+                        }
+                    } else {
+                        log_list_check(core, &id, "当前账号额度读取失败", Value::Null);
+                    }
                     arm(core);
                 });
             } else {
-                start_background(core, id, ReadKind::ListRefresh);
+                start_background(core, id, ReadKind::ExplicitRefresh);
             }
             return;
         }
@@ -420,15 +518,16 @@ pub fn run_for(core: &mut Core, id: String) -> Result<(), AppError> {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum ReadKind { Task, ManualTask, Poll, ListRefresh }
+enum ReadKind { Task, ManualTask, Poll, ListRefresh, ExplicitRefresh }
 
 fn start_background(core: &mut Core, id: String, kind: ReadKind) {
     let manual = kind == ReadKind::ManualTask;
-    let poll_only = matches!(kind, ReadKind::Poll | ReadKind::ListRefresh);
+    let list = matches!(kind, ReadKind::ListRefresh | ReadKind::ExplicitRefresh);
+    let poll_only = list || kind == ReadKind::Poll;
     core.scheduler.background.running = Some(id.clone());
     core.scheduler.background.sending = false;
     let now = now_ms();
-    if kind != ReadKind::ListRefresh {
+    if !list {
         core.scheduler.background.last_poll.insert(id.clone(), now);
     }
     if !poll_only {
@@ -445,20 +544,33 @@ fn start_background(core: &mut Core, id: String, kind: ReadKind) {
             Ok((profile, quota))
         }.await;
         handle.post_job(Box::new(move |core| {
-            if kind != ReadKind::ListRefresh && !result.as_ref().is_ok_and(|(_, quota)| quota["status"] == "ready")
+            if !list && !result.as_ref().is_ok_and(|(_, quota)| quota["status"] == "ready")
                 && !core.scheduler.disposed && core.proxy_url() == proxy
             {
                 codex_accounts::subscription::refresh(core, Some(&id), "", false);
             }
             if poll_only {
-                if !core.scheduler.disposed && scheduler_enabled(core, "codex")
+                let valid = !core.scheduler.disposed && scheduler_enabled(core, "codex")
                     && native_id(core) != Some(&id) && core.proxy_url() == proxy
-                    && core.scheduler.background.last_poll.contains_key(&id)
-                {
-                    if let Ok((_, quota)) = result {
+                    && core.scheduler.background.last_poll.contains_key(&id);
+                if kind == ReadKind::ExplicitRefresh {
+                    if !valid {
+                        log_list_check(core, &id, "账号或网络配置已变化", Value::Null);
+                    } else if !result.as_ref().is_ok_and(|(_, quota)| quota["status"] == "ready") {
+                        log_list_check(core, &id, "额度读取失败或不可用", Value::Null);
+                    }
+                }
+                if valid {
+                    if let Ok((profile, quota)) = result {
                         if quota["status"] == "ready" {
-                            if kind == ReadKind::ListRefresh {
+                            if list {
                                 codex_accounts::quota::publish_full(core, &id, &quota, now_ms());
+                                if kind == ReadKind::ExplicitRefresh {
+                                    if let Some(trigger) = list_reset(core, &id, &quota) {
+                                        after_quota(core, id, false, profile, quota, proxy, Some(trigger));
+                                        return;
+                                    }
+                                }
                             } else {
                                 codex_accounts::quota::remember_and_publish(core, &id, &quota, now_ms());
                             }
@@ -470,7 +582,7 @@ fn start_background(core: &mut Core, id: String, kind: ReadKind) {
                 return;
             }
             match result {
-                Ok((profile, quota)) => after_quota(core, id, manual, profile, quota, proxy),
+                Ok((profile, quota)) => after_quota(core, id, manual, profile, quota, proxy, None),
                 Err(error) => {
                     let diagnostic = error.quota_diagnostic.clone()
                         .unwrap_or_else(|| codex_accounts::quota::failure_result(&error));
@@ -522,7 +634,7 @@ fn quota_failed(core: &mut Core, id: &str, manual: bool, error: AppError, diagno
     finish(core, id, manual, result, Some(error), now_ms());
 }
 
-fn after_quota(core: &mut Core, id: String, manual: bool, profile: AutomationProfile, quota: Value, proxy: String) {
+fn after_quota(core: &mut Core, id: String, manual: bool, profile: AutomationProfile, quota: Value, proxy: String, early_reset: Option<String>) {
     let now = now_ms();
     if core.scheduler.disposed || !scheduler_enabled(core, "codex") || native_id(core) == Some(&id) {
         finish(core, &id, manual, None, None, now);
@@ -530,6 +642,7 @@ fn after_quota(core: &mut Core, id: String, manual: bool, profile: AutomationPro
     }
     if !manual && (super::super::system_wake::waiting_for_scheduled_resume(core)
         || super::super::system_wake::settling_deadline(core, now).is_some()) {
+        if early_reset.is_some() { log_list_check(core, &id, "系统唤醒等待中", Value::Null); }
         core.scheduler.background.next_check.remove(&id);
         finish(core, &id, manual, None, None, now);
         return;
@@ -545,11 +658,16 @@ fn after_quota(core: &mut Core, id: String, manual: bool, profile: AutomationPro
         quota_failed(core, &id, manual, action_error(code), codex_accounts::quota::unavailable_result(&quota), now);
         return;
     }
-    codex_accounts::quota::remember_and_publish(core, &id, &quota, now);
+    if early_reset.is_none() {
+        codex_accounts::quota::remember_and_publish(core, &id, &quota, now);
+    }
     let mut history = record(core, "codex", &id);
     let previous_keys = history["keys"].clone();
     apply_observed_windows(&mut history, window.as_ref(), weekly.as_ref(), now, false);
-    let keys = if manual {
+    let supplemental = early_reset.is_some();
+    let keys = if let Some(trigger) = early_reset {
+        vec![trigger]
+    } else if manual {
         manual_codex_keys(&history, window.as_ref(), weekly.as_ref(), now)
     } else {
         due_codex_keys_for(&config, window.is_some() || weekly.is_some(), &history, now)
@@ -582,6 +700,13 @@ fn after_quota(core: &mut Core, id: String, manual: bool, profile: AutomationPro
     });
     let already_done = completed_warmup_history(history.clone(), window.as_ref(), weekly.as_ref(), &keys, now).is_some();
     if keys.is_empty() || already_done || exhausted || !matches!(codex_warmup_decision(&quota, window.as_ref(), &keys, manual, now), Ok(CodexWarmupDecision::Send)) {
+        if supplemental {
+            let reason = if keys.is_empty() { "已达到重试上限" }
+                else if already_done { "当前窗口已完成预热" }
+                else if exhausted { "额度已用尽" }
+                else { "发送条件未满足" };
+            log_list_check(core, &id, reason, Value::Null);
+        }
         // Keep an unready trigger available for the next fresh quota read.
         let history_pending = history["pendingWindow"] == true;
         if already_done { reserve_codex_keys(&mut history, &keys); }
@@ -598,9 +723,11 @@ fn after_quota(core: &mut Core, id: String, manual: bool, profile: AutomationPro
     }
     reserve_codex_keys(&mut history, &keys);
     if let Err(error) = save(core, "codex", &id, history) {
+        if supplemental { log_list_check(core, &id, "保存补预热计划失败", Value::Null); }
         finish(core, &id, manual, Some(("error", safe_message(&error.code))), Some(error), now);
         return;
     }
+    if supplemental { log_list_check(core, &id, "开始补预热", Value::Null); }
     core.scheduler.background.sending = true;
     publish(core);
     let handle = core.handle.clone();
@@ -611,6 +738,10 @@ fn after_quota(core: &mut Core, id: String, manual: bool, profile: AutomationPro
         let after = if sent.is_ok() { profile.quota(&proxy).await.ok() } else { None };
         drop(profile);
         handle.post_job(Box::new(move |core| {
+            if supplemental {
+                let reason = if sent.is_ok() { "补预热请求完成" } else { "补预热请求失败或结果未确认" };
+                log_list_check(core, &id, reason, json!({"completedAt":completed}));
+            }
             match sent {
                 Ok(outcome) => {
                     let sample = after.as_ref().and_then(window_of);
@@ -687,6 +818,86 @@ fn finish(core: &mut Core, id: &str, manual: bool, result: Option<(&str, String)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn list_diagnostics_keep_only_the_latest_hundred_events() {
+        let mut store = crate::store::Store::in_memory();
+        for n in 0..102 {
+            save_list_check(&mut store, "test", "当前窗口已有用量", json!({"sample":n}));
+        }
+        let entries = store.get("codexListResetChecks");
+        assert_eq!(entries.as_array().unwrap().len(), 100);
+        assert_eq!(entries[0]["details"]["sample"], 2);
+        assert_eq!(entries[99]["accountId"], "test");
+        assert_eq!(entries[99]["reason"], "当前窗口已有用量");
+    }
+
+    #[test]
+    fn confirmed_zero_usage_history_recovers_a_missing_cache() {
+        let now = 20_000_000;
+        let completed = 15_000_000;
+        let end = completed + FIVE_HOURS_MS;
+        let mut history = json!({"lastSuccessfulWarmupAt":completed,"warmupLog":[{
+            "confirmed":true,"completedAt":completed,"after":{"end":end+1000},
+            "verification":{"used":0.0,"end":end}
+        }]});
+        let quota = json!({"status":"ready","quotaSample":{"startedAt":now-3000},
+            "buckets":[{"primary":{"windowDurationMins":300,"remainingPercent":100,"resetsAt":38000}}]});
+        let prior = confirmed_window(&history, now);
+        assert_eq!(prior, Some((end, completed)));
+        let key = early_reset_key(&quota, prior, &history, now).unwrap();
+        reserve_codex_keys(&mut history, &[key]);
+        assert_eq!(early_reset_key(&quota, prior, &history, now), Err("该窗口已安排补预热"));
+        assert_eq!(confirmed_window(&history, end), None);
+        history["warmupLog"][0]["verification"] = Value::Null;
+        assert_eq!(confirmed_window(&history, now), Some((end+1000, completed)));
+        history["warmupLog"][0]["confirmed"] = json!(false);
+        assert_eq!(confirmed_window(&history, now), None);
+    }
+
+    #[test]
+    fn replay_full_windows_before_manual_retry() {
+        // Milliseconds since midnight. Replay the two observed pending reads.
+        for (completed, end, started, fresh_end) in [
+            (30_584_655_i64, 48_584_000_i64, 35_868_844_i64, 53_871_i64),
+            (30_598_166, 48_598_000, 35_825_262, 53_827),
+        ] {
+            let history = json!({"lastSuccessfulWarmupAt":completed,"warmupLog":[{
+                "completedAt":completed,"confirmed":true,"verification":{"end":end,"used":0.0}
+            }]});
+            let quota = json!({"status":"ready","quotaSample":{"startedAt":started},
+                "buckets":[{"primary":{"windowDurationMins":300,"remainingPercent":100,"resetsAt":fresh_end}}]});
+            let now = started + 3500;
+            let prior = confirmed_window(&history, now);
+            assert_eq!(early_reset_key(&quota, prior, &history, now), Ok(format!("early-reset:{end}")));
+        }
+    }
+
+    #[test]
+    fn early_reset_requires_a_used_unexpired_window_and_new_idle_quota() {
+        let now = 20_000_000;
+        let old = Some((now + 3600000, now - 60000));
+        let mut quota = json!({"status":"ready","quotaSample":{"startedAt":now},"buckets":[{
+            "primary":{"windowDurationMins":300,"remainingPercent":100,"resetsAt":38000},
+            "secondary":{"windowDurationMins":10080,"remainingPercent":60,"resetsAt":80000}
+        }]});
+        let sent = json!({"lastSuccessfulWarmupAt":now-1000});
+        assert!(early_reset_key(&quota, old, &sent, now).is_err());
+        let mut history = json!({});
+        let key = early_reset_key(&quota, old, &history, now).unwrap();
+        reserve_codex_keys(&mut history, &[key]);
+        assert!(early_reset_key(&quota, old, &history, now).is_err());
+        assert!(early_reset_key(&quota, None, &Value::Null, now).is_err());
+        assert!(early_reset_key(&quota, Some((now, now-60000)), &Value::Null, now).is_err());
+        quota["buckets"][0]["secondary"]["remainingPercent"] = json!(0);
+        assert!(early_reset_key(&quota, old, &Value::Null, now).is_err());
+        quota["buckets"][0]["secondary"]["remainingPercent"] = json!(60);
+        quota["buckets"][0]["primary"]["remainingPercent"] = json!(99);
+        assert!(early_reset_key(&quota, old, &Value::Null, now).is_err());
+        quota["buckets"][0]["primary"]["remainingPercent"] = json!(100);
+        quota["buckets"][0]["primary"]["resetsAt"] = json!(23600);
+        assert!(early_reset_key(&quota, old, &Value::Null, now).is_err());
+    }
 
     #[test]
     fn new_account_keeps_inactive_daily_times() {

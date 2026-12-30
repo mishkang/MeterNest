@@ -1,5 +1,7 @@
 #[cfg(target_os = "macos")]
 mod dmg;
+#[cfg(target_os = "macos")]
+mod keychain;
 
 use std::error::Error;
 use std::fs;
@@ -153,7 +155,7 @@ impl MacArch {
 
     fn name(self) -> &'static str {
         match self {
-            Self::Apple => "aarch64",
+            Self::Apple => "arm64",
             Self::Intel => "x86_64",
         }
     }
@@ -173,6 +175,7 @@ impl MacArch {
 
 #[cfg(target_os = "macos")]
 fn build_mac(targets: &[MacArch], bump_version: bool) -> Result<()> {
+    let identity = dmg::signing_identity()?;
     if bump_version {
         bump()?;
     }
@@ -180,7 +183,12 @@ fn build_mac(targets: &[MacArch], bump_version: bool) -> Result<()> {
     build_ui()?;
     let output = release()?;
     for &arch in targets {
+        let helper = keychain::prepare(arch, &identity)?;
         let mut build = cargo();
+        build.env_remove("METERNEST_VAULT_HELPER_SHA256");
+        if let Some(helper) = &helper {
+            build.env("METERNEST_VAULT_HELPER_SHA256", &helper.hash);
+        }
         build.env("MACOSX_DEPLOYMENT_TARGET", "13.0").args([
             "build", "--locked", "--release", "-p", "meternest", "-p", "meternest-wake-helper",
         ]);
@@ -190,7 +198,7 @@ fn build_mac(targets: &[MacArch], bump_version: bool) -> Result<()> {
             directory.push(target);
         }
         execute(&mut build)?;
-        dmg::build(&directory.join("release"), &output, &version, arch)?;
+        dmg::build(&directory.join("release"), &output, &version, arch, &identity, helper.as_ref())?;
     }
     Ok(())
 }
@@ -240,7 +248,7 @@ mod tests {
         assert_eq!(MacArch::targets("mac"), &[Apple]);
         assert_eq!(MacArch::targets("mac-intel"), &[Intel]);
         assert_eq!(MacArch::targets("mac-all"), &[Apple, Intel]);
-        assert_eq!(Apple.dmg_name("1.0.1"), "MeterNest_1.0.1_aarch64.dmg");
+        assert_eq!(Apple.dmg_name("1.0.1"), "MeterNest_1.0.1_arm64.dmg");
         assert_eq!(Intel.dmg_name("1.0.1"), "MeterNest_1.0.1_x86_64.dmg");
     }
 

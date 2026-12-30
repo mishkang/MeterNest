@@ -80,11 +80,48 @@ pub fn startup_view(store: &Store, account_key: &str) -> Option<(Value, i64)> {
     }), sampled_at))
 }
 
-fn save_summary(store: &mut Store, id: &str, quota: Value) -> Value {
+// Keep evidence of an active window across intervening overview and polling reads.
+fn used_window_end(previous: &Value, current: &Value, at: i64) -> Option<i64> {
+    for sample in [current, previous] {
+        let Some(window) = sample["windows"].as_array()?.iter()
+            .find(|w| w["windowDurationMins"].as_f64() == Some(300.0)) else { return None };
+        let end = (window["resetsAt"].as_f64()? * 1000.0) as i64;
+        let remaining = window["remainingPercent"].as_f64()?;
+        // Tiny warm-ups can establish a fixed window while usage still rounds to zero.
+        if (0.0..100.0).contains(&remaining) || (remaining == 100.0 && sample["pendingWindow"] == false) {
+            return (end > at).then_some(end);
+        }
+        if remaining != 100.0 || sample["pendingWindow"] != true {
+            return None;
+        }
+    }
+    previous["usedWindowEnd"].as_i64().filter(|end| *end > at)
+}
+
+pub(crate) fn prior_used_window(store: &Store, id: &str) -> Option<(i64, i64)> {
+    let quotas = store.get(QUOTAS);
+    let row = &quotas[id];
+    Some((row["usedWindowEnd"].as_i64()?, row["usedWindowSample"].as_i64()?))
+}
+
+fn save_summary(store: &mut Store, id: &str, mut quota: Value) -> Value {
     let mut quotas = store.get(QUOTAS).as_object().cloned().unwrap_or_default();
     if !quotas.contains_key(id) && quotas.len() >= MAX_ACCOUNTS {
         prune(&mut quotas);
     }
+    let previous = quotas.get(id).unwrap_or(&Value::Null);
+    let at = quota["sampledAt"].as_i64().unwrap_or(0);
+    let end = used_window_end(previous, &quota, at);
+    quota["usedWindowEnd"] = json!(end);
+    quota["usedWindowSample"] = if end.is_none() {
+        Value::Null
+    } else if quota["pendingWindow"] != true {
+        json!(at)
+    } else if previous["pendingWindow"] == true {
+        previous["usedWindowSample"].clone()
+    } else {
+        previous["sampledAt"].clone()
+    };
     quotas.insert(id.to_owned(), quota.clone());
     if let Err(error) = store.set(QUOTAS, Value::Object(quotas)) {
         eprintln!("MeterNest: could not save Codex quota history: {error}");
@@ -176,6 +213,22 @@ pub fn forget(store: &mut Store, id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn used_window_survives_intermediate_pending_samples_only_until_expiry() {
+        let used = json!({"windows":[{"windowDurationMins":300,"remainingPercent":53,"resetsAt":900}]});
+        let mut full = json!({"windows":[{"windowDurationMins":300,"remainingPercent":100,"resetsAt":18500}],"pendingWindow":true});
+        assert_eq!(used_window_end(&used, &full, 500000), Some(900000));
+        full["usedWindowEnd"] = json!(900000);
+        assert_eq!(used_window_end(&full, &full, 600000), Some(900000));
+        assert_eq!(used_window_end(&full, &full, 900000), None);
+        full["pendingWindow"] = json!(false);
+        assert_eq!(used_window_end(&used, &full, 500000), Some(18500000));
+        let pending = json!({"windows":[{"windowDurationMins":300,"remainingPercent":100,"resetsAt":21000}],"pendingWindow":true});
+        assert_eq!(used_window_end(&full, &pending, 3000000), Some(18500000));
+        assert_eq!(used_window_end(&Value::Null, &pending, 3000000), None);
+    }
+
 
     #[test]
     fn panel_refresh_only_replaces_usage_and_sample_time() {

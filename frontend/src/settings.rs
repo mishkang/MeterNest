@@ -290,6 +290,7 @@ fn sources() -> Value {
 }
 
 fn sync_sources() {
+    workbuddy_accounts::sync_sources();
     let radios = all("input[name=tray-source]");
     for radio in &radios {
         disabled(radio, !source(&value(radio)));
@@ -1141,7 +1142,7 @@ pub fn start() {
     workbuddy_accounts::start();
     click(&id("back-to-codex-accounts"), || {
         select_tab("codex-accounts");
-        focus(&id("accounts-codex"));
+        focus(&id(if source("workbuddy") { "accounts-codex" } else { "tab-accounts" }));
     });
     listen("meternest-account-automation-updated", |value| {
         SETTINGS.with_borrow_mut(|settings| {

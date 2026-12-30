@@ -570,8 +570,16 @@ body { -webkit-font-smoothing:antialiased }
         box-shadow:0 0 0 5px var(--input)
     }
     #codex-accounts-settings > :is(#accounts-codex-panel,#accounts-workbuddy-panel) > .group-heading {
-        position:sticky; top:37px; z-index:2; margin:0; padding:10px 0 5px; background:var(--input);
+        position:sticky; top:37px; z-index:2; margin:0; padding:10px 0; background:var(--input);
         display:grid; grid-template-columns:minmax(0,1fr) auto; gap:7px 4px
+    }
+    /* Keep both gaps inside the sticky title so scrolling cannot change them. */
+    .settings-main:has(#codex-accounts-settings:not([hidden]) > .account-source[hidden]),
+    .settings-main .settings-sections:has(#codex-accounts-settings:not([hidden]) > .account-source[hidden]) {
+        padding-top:0
+    }
+    #codex-accounts-settings > .account-source[hidden] ~ :is(#accounts-codex-panel,#accounts-workbuddy-panel) > .group-heading {
+        top:0
     }
     #codex-accounts-settings .login-card {
         grid-column:1/-1; min-width:0; margin:0; padding:10px 12px;
@@ -592,8 +600,9 @@ body { -webkit-font-smoothing:antialiased }
     }
     .settings-main:has(#codex-accounts-settings:not([hidden]) #accounts-codex-panel:not([hidden])) footer:has(#codex-account-status:not(:empty)) > span,
     .settings-main:has(#codex-accounts-settings:not([hidden]) #accounts-workbuddy-panel:not([hidden])) footer:has(#workbuddy-account-message:not(:empty)) > span { visibility:hidden }
+    #codex-accounts-settings > .account-source:not([hidden]) ~ div > section:has([data-sort-account]) { padding-top:2px }
     :is(#saved-codex-accounts,#saved-workbuddy-accounts):has([data-sort-account]) {
-        background:none; border:0; overflow:visible; box-shadow:none; padding-top:3px
+        background:none; border:0; overflow:visible; box-shadow:none; padding-top:0
     }
     .settings-main section > .codex-account-row[data-sort-account] {
         background:var(--card); border:1px solid var(--line); border-radius:12px; box-shadow:none;
@@ -685,6 +694,8 @@ body { -webkit-font-smoothing:antialiased }
     .settings-main .warmup-history { grid-template-columns:1fr; gap:5px }
     .warmup-history div { display:flex; justify-content:space-between; gap:6px }
     .settings-main:has(#codex-accounts-settings[hidden]) #page-description { overflow-wrap:anywhere }
+    .settings-main:has(#codex-automation-settings:not([hidden])) header { margin-bottom:12px }
+    .settings-main:has(#codex-automation-settings:not([hidden])) #page-description { margin-top:3px }
     .settings-main:has(:is(#codex-automation-settings,#automation-settings,#workbuddy-task-settings):not([hidden])) h1 {
         display:block; font-size:15px; margin:0
     }

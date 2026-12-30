@@ -184,7 +184,9 @@ fn run(app: &AppHandle) {
           const list=field('saved-'+provider+'-accounts');
           const top=list.firstElementChild.getBoundingClientRect().top;
           const toolbar=list.parentElement.querySelector('.group-heading').getBoundingClientRect();
-          if(top<toolbar.bottom+1) throw Error('First card covered '+provider+' '+[top,toolbar.bottom]);
+          const title=list.parentElement.querySelector('.account-group-title').getBoundingClientRect();
+          if(top<toolbar.bottom || Math.abs(top-title.bottom-10)>0.5)
+            throw Error('First card spacing '+provider+' '+[top,toolbar.bottom,title.bottom]);
           const borders=[...list.querySelectorAll('[data-sort-account]')].map(row=>{
             const style=inner.defaultView.getComputedStyle(row);
             if(style.borderTopWidth!=='1px' || style.borderTopStyle!=='solid') throw Error('Card border '+provider);

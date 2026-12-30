@@ -59,10 +59,43 @@ await wait(() => q('#inline-settings')?.contentDocument?.body?.dataset.ready);
 const accountDoc = q('#inline-settings').contentDocument;
 const accountEl = id => accountDoc.getElementById(id);
 check('account header', accountEl('account-header').offsetHeight, 96);
-check('default Codex list', accountEl('accounts-codex-panel').hidden, false);
-check('default Codex tab', accountEl('accounts-codex').getAttribute('aria-pressed'), 'true');
-check('initial WorkBuddy list hidden', accountEl('accounts-workbuddy-panel').hidden, true);
-if (provider === 'workbuddy') accountEl('accounts-workbuddy').click();
+const onlyWorkBuddy = single && provider === 'workbuddy';
+check('source selector height', accountDoc.querySelector('.account-source').offsetHeight, single ? 0 : 35);
+check('default Codex list hidden', accountEl('accounts-codex-panel').hidden, onlyWorkBuddy);
+check('default Codex tab', accountEl('accounts-codex').getAttribute('aria-pressed'), String(!onlyWorkBuddy));
+check('initial WorkBuddy list hidden', accountEl('accounts-workbuddy-panel').hidden, !onlyWorkBuddy);
+if (single) accountEl('accounts-'+(onlyWorkBuddy?'codex':'workbuddy')).click();
+else if (provider === 'workbuddy') accountEl('accounts-workbuddy').click();
+const heading = accountEl('accounts-'+provider+'-panel').querySelector('.group-heading');
+check('sticky heading offset', accountDoc.defaultView.getComputedStyle(heading).top, single ? '0px' : '37px');
+const scrollArea = accountDoc.querySelector('.settings-sections');
+const sample = accountDoc.createElement('div');
+for (let i=0; i<8; i++) {
+    const card = accountDoc.createElement('div');
+    card.style.height = '150px';
+    card.textContent = 'Test account '+i;
+    sample.append(card);
+}
+heading.after(sample);
+const titleY = rect(heading.querySelector('h2')).top;
+const checkTitleSpacing = () => {
+    const boundary = single ? accountEl('account-header') : accountDoc.querySelector('.account-source');
+    const title = rect(heading.querySelector('.account-group-title'));
+    check('account title top gap', title.top - rect(boundary).bottom, 10);
+    check('account title bottom gap', rect(heading).bottom - title.bottom, 10);
+};
+checkTitleSpacing();
+for (const offset of [75, 155, scrollArea.scrollHeight]) {
+    scrollArea.scrollTop = offset;
+    check('account list scrolled', scrollArea.scrollTop > 0, true);
+    checkTitleSpacing();
+    check('fixed account title', rect(heading.querySelector('h2')).top, titleY);
+    const edge = single ? rect(scrollArea).top : rect(accountDoc.querySelector('.account-source')).bottom;
+    check('account header covers list', rect(heading).top, edge);
+    check('no card behind top edge', sample.contains(accountDoc.elementFromPoint(rect(heading).left+12, edge+1)), false);
+}
+scrollArea.scrollTop = 0;
+sample.remove();
 check('selected account list', accountEl('accounts-'+provider+'-panel').hidden, false);
 check('account tab active',accountEl('tab-accounts').getAttribute('aria-selected'),'true');
 check('account tab alignment',rect(accountEl('tab-accounts')).left,rect(accounts).left - rect(document.body).left);
@@ -89,7 +122,7 @@ check('return selection',q('#tab-'+provider).getAttribute('aria-selected'),'true
 accounts.click();
 await wait(() => q('#inline-settings')?.contentDocument?.body?.dataset.ready);
 const second = q('#inline-settings').contentDocument;
-check('Codex on re-entry', second.getElementById('accounts-codex-panel').hidden, false);
+check('default list on re-entry', second.getElementById('accounts-codex-panel').hidden, onlyWorkBuddy);
 second.querySelector('#open-settings').click();
 await wait(() => !second.querySelector('#general-settings').hidden);
 check('gear hides accounts', second.querySelector('#account-header').offsetHeight, 0);

@@ -68,6 +68,13 @@ fn patch_field(patch: &Value) -> Option<&str> {
     patch.as_object()?.keys().next().map(String::as_str)
 }
 
+pub(super) fn sync_sources() {
+    let codex = source("codex");
+    let workbuddy = source("workbuddy");
+    hidden(&query(".account-source"), !(codex && workbuddy));
+    set_provider(workbuddy && (!codex || SELECTED.get()));
+}
+
 pub(super) fn refresh_selected() {
     if SELECTED.get() {
         command("list", "", Value::Null);
@@ -452,6 +459,9 @@ pub(super) fn start() {
     append(&body(), &[menu]);
     for (tab, workbuddy) in [("accounts-codex", false), ("accounts-workbuddy", true)] {
         click(&id(tab), move || {
+            if !source(if workbuddy { "workbuddy" } else { "codex" }) {
+                return;
+            }
             set_provider(workbuddy);
             refresh_selected();
         });
