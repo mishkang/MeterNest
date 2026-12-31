@@ -15,7 +15,6 @@ use crate::monitor::data::{decode_feed_cache, encode_feed_cache, feed_error, mer
 use crate::monitor::hover::{hover_update, HoverState};
 use crate::monitor::local_client::read_codex_with_account;
 use crate::monitor::reset_notifications::{FeedNotification, FeedStage, ResetNotifications};
-use crate::monitor::tray_title::hover_summary;
 use crate::monitor::tray_title::tray_value_title;
 use crate::util::{now_ms, to_iso};
 use crate::workbuddy::standalone::StandaloneClient;
@@ -207,7 +206,7 @@ pub fn publish(core: &mut Core) {
         }
     }
     crate::automations::scheduler::on_quota_update(core, core.monitor.state.clone());
-    hover_update(core, hover_summary(&state, crate::i18n::resolve(&core.prefs())));
+    hover_update(core, &state);
     update_tray_title(core);
 }
 
@@ -217,6 +216,9 @@ pub fn update_tray_title(core: &mut Core) {
     }
     let prefs = core.prefs();
     let state = display_state(core);
+    if !tray_title::shows_values(&prefs) && (core.monitor.hover.active || core.monitor.hover.visible) {
+        hover::hide(core);
+    }
     let title = tray_value_title(&state, &prefs);
 
     let _ = core.app.run_on_main_thread(move || {
@@ -277,7 +279,7 @@ pub fn update_refresh_settings(core: &mut Core) {
     let prefs = core.prefs();
     let next = crate::prefs::normalize_refresh_minutes(prefs.get("refreshMinutes").cloned().unwrap_or(Value::Null));
     let mut changed = false;
-    for provider in ["codex", "workbuddy", "feed", "models"] {
+    for (provider, _) in crate::prefs::DEFAULT_REFRESH_MINUTES {
         let value = next.get(provider).and_then(Value::as_i64).unwrap_or(10);
         if core.monitor.refresh_minutes.get(provider).and_then(Value::as_i64) != Some(value) {
             changed = true;

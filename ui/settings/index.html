@@ -114,7 +114,7 @@
             <button type="button" id="accounts-workbuddy" aria-pressed="false">WorkBuddy</button>
           </div>
           <div id="accounts-codex-panel">
-          <div class="group-heading"><div class="account-group-title"><h2 id="saved-accounts-label">已添加账号</h2><span id="codex-accounts-read" class="account-read-time" hidden></span></div><div class="codex-list-actions"><button type="button" class="account-action" id="refresh-codex-accounts"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10a9 9 0 0 0-15-5L3 8m0-5v5h5M3 14a9 9 0 0 0 15 5l3-3m0 5v-5h-5"/></svg><span id="refresh-codex-label" aria-live="polite">刷新</span></button><button type="button" id="add-codex-account"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.4"><path d="M5 12h14M12 5v14"/></svg><span>添加</span></button></div>
+          <div class="group-heading"><div class="account-group-title"><h2 id="saved-accounts-label"><span>已添加账号</span><span id="codex-accounts-count"></span></h2><span class="account-summary" id="codex-accounts-summary"></span><span id="codex-accounts-read" class="account-read-time" hidden></span></div><div class="codex-list-actions"><button type="button" class="account-action" id="refresh-codex-accounts"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10a9 9 0 0 0-15-5L3 8m0-5v5h5M3 14a9 9 0 0 0 15 5l3-3m0 5v-5h-5"/></svg><span id="refresh-codex-label" aria-live="polite">刷新</span></button><button type="button" id="add-codex-account"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.4"><path d="M5 12h14M12 5v14"/></svg><span>添加</span></button></div>
             <section id="codex-login" class="network-card login-card" hidden>
               <h2>请在浏览器中完成 Codex 登录</h2>
               <p>请在 15 分钟内完成浏览器授权。</p>
@@ -130,7 +130,7 @@
 
           </div>
           <div id="accounts-workbuddy-panel" hidden>
-            <div class="group-heading"><div class="account-group-title"><h2>已添加账号</h2><span id="workbuddy-accounts-read" class="account-read-time" hidden></span></div><button type="button" id="add-workbuddy-account"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.4"><path d="M5 12h14M12 5v14"/></svg><span>添加</span></button>
+            <div class="group-heading"><div class="account-group-title"><h2><span>已添加账号</span><span id="workbuddy-accounts-count"></span></h2><span class="account-summary" id="workbuddy-accounts-summary"></span><span id="workbuddy-accounts-read" class="account-read-time" hidden></span></div><button type="button" id="add-workbuddy-account"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.4"><path d="M5 12h14M12 5v14"/></svg><span>添加</span></button>
             <section id="workbuddy-login" class="network-card login-card" hidden>
               <h2>请在浏览器中完成 WorkBuddy 登录</h2>
               <p>正在等待浏览器授权…</p>
@@ -148,12 +148,32 @@
         <div id="network-settings" role="tabpanel" aria-labelledby="tab-network" hidden>
           <div class="group-heading"><h2 id="refresh-label">自动刷新间隔</h2><span class="group-note">最少 1 分钟</span></div>
           <section class="refresh-inputs" role="group" aria-labelledby="refresh-label">
-            <label class="setting-row" for="refresh-codex"><span>Codex 额度</span><span class="interval"><input id="refresh-codex" type="number" min="1" step="1" inputmode="numeric" required value="1"><span>分钟</span></span></label>
-            <label class="setting-row" for="refresh-workbuddy"><span class="row-copy"><strong id="refresh-workbuddy-title">WorkBuddy 积分</strong><small id="refresh-workbuddy-hint">刷新积分余额和已开启的积分明细</small></span><span class="interval"><input id="refresh-workbuddy" type="number" min="1" step="1" inputmode="numeric" required value="5" aria-describedby="refresh-workbuddy-hint"><span>分钟</span></span></label>
-            <label class="setting-row" for="refresh-feed"><span class="row-copy"><strong>Codex 公开额度动态</strong><small id="refresh-feed-hint">刷新 Codex Reset FM 的公开重置消息</small></span><span class="interval"><input id="refresh-feed" type="number" min="1" step="1" inputmode="numeric" required value="10" aria-describedby="refresh-feed-hint"><span>分钟</span></span></label>
-            <label class="setting-row" for="refresh-models"><span class="row-copy"><strong>WorkBuddy 模型倍率与优惠</strong><small id="refresh-models-hint">更新「模型」页的模型列表、积分倍率和限时优惠</small></span><span class="interval"><input id="refresh-models" type="number" min="1" step="1" inputmode="numeric" required value="10" aria-describedby="refresh-models-hint"><span>分钟</span></span></label>
+            <label class="setting-row" for="refresh-codex">
+              <span class="row-copy"><strong id="refresh-codex-title">Codex 额度</strong><small id="refresh-codex-hint">当前登录账号的剩余额度与恢复时间</small></span>
+              <span class="interval"><input id="refresh-codex" type="number" min="1" step="1" inputmode="numeric" required value="1" aria-describedby="refresh-codex-hint"><span>分钟</span></span>
+            </label>
+            <label class="setting-row" for="refresh-workbuddy">
+              <span class="row-copy"><strong id="refresh-workbuddy-title">WorkBuddy 积分</strong><small id="refresh-workbuddy-hint">当前登录账号的积分余额与明细</small></span>
+              <span class="interval"><input id="refresh-workbuddy" type="number" min="1" step="1" inputmode="numeric" required value="3" aria-describedby="refresh-workbuddy-hint"><span>分钟</span></span>
+            </label>
+            <label class="setting-row" for="refresh-codexList">
+              <span class="row-copy"><strong id="refresh-codexList-title">Codex 账号列表</strong><small id="refresh-codexList-hint">所有账号的额度、重置次数与套餐信息</small></span>
+              <span class="interval"><input id="refresh-codexList" type="number" min="1" step="1" inputmode="numeric" required value="5" aria-describedby="refresh-codexList-hint"><span>分钟</span></span>
+            </label>
+            <label class="setting-row" for="refresh-workbuddyList">
+              <span class="row-copy"><strong id="refresh-workbuddyList-title">WorkBuddy 账号列表</strong><small id="refresh-workbuddyList-hint">所有已授权账号的积分余额</small></span>
+              <span class="interval"><input id="refresh-workbuddyList" type="number" min="1" step="1" inputmode="numeric" required value="5" aria-describedby="refresh-workbuddyList-hint"><span>分钟</span></span>
+            </label>
+            <label class="setting-row" for="refresh-feed">
+              <span class="row-copy"><strong id="refresh-feed-title">Codex 公开额度动态</strong><small id="refresh-feed-hint">最新额度重置公告与到账动态</small></span>
+              <span class="interval"><input id="refresh-feed" type="number" min="1" step="1" inputmode="numeric" required value="10" aria-describedby="refresh-feed-hint"><span>分钟</span></span>
+            </label>
+            <label class="setting-row" for="refresh-models">
+              <span class="row-copy"><strong id="refresh-models-title">WorkBuddy 模型倍率与优惠</strong><small id="refresh-models-hint">模型列表、积分倍率与限时优惠</small></span>
+              <span class="interval"><input id="refresh-models" type="number" min="1" step="1" inputmode="numeric" required value="10" aria-describedby="refresh-models-hint"><span>分钟</span></span>
+            </label>
           </section>
-          <p class="section-note">隐藏的来源或动态会暂停更新，原有间隔保留。</p>
+          <p class="section-note">隐藏对应来源后暂停自动刷新，已设置的间隔将保留。</p>
           <h2 class="group-heading">网络连接</h2>
           <section class="network-card">
             <label id="mode-label" for="mode">Codex 与公开动态</label>
@@ -226,7 +246,7 @@
             <h3 id="about-refresh-title">Codex 刷新规则</h3>
             <dl>
               <dt>额度速览</dt><dd>按「Codex 额度」间隔只查当前账号。公开动态单独定时更新，点击「刷新」可同时更新两者。</dd>
-              <dt>自动检查</dt><dd>启动时检查所有可用账号。之后每个账号在 5 小时或 7 天额度恢复、套餐到期时刷新，至少每 30 分钟检查一次。</dd>
+              <dt>自动检查</dt><dd>启动时检查可用账号，之后按设置的间隔刷新。5 小时或周额度恢复、套餐到期时提前检查。</dd>
               <dt>刷新</dt><dd>在「账号管理」中点击「刷新」，更新所有可用账号的额度、重置次数、套餐和有效期。</dd>
             </dl>
           </section>

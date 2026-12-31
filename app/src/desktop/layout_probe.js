@@ -77,10 +77,17 @@ for (let i=0; i<8; i++) {
     sample.append(card);
 }
 heading.after(sample);
+const readTime = heading.querySelector('.account-read-time');
+if (readTime.hidden) {
+    readTime.hidden = false;
+    readTime.textContent = '上次读取：12/31 10:57';
+}
 const titleY = rect(heading.querySelector('h2')).top;
 const checkTitleSpacing = () => {
     const boundary = single ? accountEl('account-header') : accountDoc.querySelector('.account-source');
     const title = rect(heading.querySelector('.account-group-title'));
+    check('account title left inset', rect(heading.querySelector('h2')).left - rect(heading).left, 6);
+    check('account timestamp right inset', rect(heading).right - rect(readTime).right, 12);
     check('account title top gap', title.top - rect(boundary).bottom, 10);
     check('account title bottom gap', rect(heading).bottom - title.bottom, 10);
 };
@@ -137,10 +144,20 @@ check('embedded height', frame.offsetHeight, height);
 check('embedded theme', settings.documentElement.dataset.theme, 'fjord');
 check('settings loaded', !!settings.querySelector('dialog[open]'), false);
 check('settings navigation', settings.querySelectorAll('.settings-tabs button').length, 3);
+const intervals = page => Array.from(page.querySelectorAll('.refresh-inputs input'), el => el.value).join();
+check('legacy intervals on open', intervals(settings), '1,3,5,5,10,30');
 const area = settings.querySelector('.settings-sections');
 area.scrollTop = area.scrollHeight;
 check('settings scroll', area.scrollTop > 0, true);
 check('language reachable', rect(settings.querySelector('#language')).bottom <= rect(area).bottom, true);
+settings.querySelector('#tab-network').click();
+const listField = settings.querySelector(codex ? '#refresh-codexList' : '#refresh-workbuddyList');
+listField.focus();
+listField.value = '12';
+listField.dispatchEvent(new frame.contentWindow.Event('input', {bubbles:true}));
+listField.blur();
+check('valid list interval', listField.getAttribute('aria-invalid'), 'false');
+const expectedIntervals = codex ? '1,3,12,5,10,30' : '1,3,5,12,10,30';
 settings.querySelector('#inline-back').click();
 await wait(() => !q('#inline-settings'));
 check('return height', document.body.offsetHeight, height);
@@ -151,6 +168,7 @@ async function toggleSource() {
     gear.click();
     await wait(() => q('#inline-settings')?.contentDocument?.body?.dataset.ready);
     const page = q('#inline-settings').contentDocument;
+    check('intervals after reopening settings', intervals(page), expectedIntervals);
     const other = page.querySelector(codex ? '#source-workbuddy' : '#source-codex');
     const wasEnabled = other.checked;
     other.click();
@@ -165,10 +183,11 @@ if (!codex) {
     await toggleSource();
     return true;
 }
-const recordDivider = getComputedStyle(rows[1]);
+const currentRows = group.querySelectorAll('.record');
+const recordDivider = getComputedStyle(currentRows[1]);
 check('record divider keeps rail clear', recordDivider.boxShadow, 'none');
 check('record divider starts after rail', recordDivider.backgroundImage.includes('linear-gradient'), true);
-rows[0].click();
+currentRows[0].click();
 const list = q('#record-messages');
 const messages = list.querySelectorAll('.record-message');
 check('messages', messages.length, 2);

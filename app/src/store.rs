@@ -17,6 +17,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn refresh_intervals_survive_upgrade_and_individual_edits_on_disk() {
+        use crate::prefs::{patch_settings, read_preferences};
+        let mut store = Store::in_memory();
+        let path = store.path.clone();
+        let legacy = json!({"refreshMinutes":{"codex":1,"workbuddy":3,"feed":10,"models":30}});
+        store.set("preferences", legacy.clone()).unwrap();
+        let mut expected = json!({"codex":1,"workbuddy":3,"codexList":5,"workbuddyList":5,"feed":10,"models":30});
+        let loaded = read_preferences(&store.get("preferences"));
+        assert_eq!(loaded["refreshMinutes"], expected);
+        assert_eq!(store.get("preferences"), legacy);
+        for (key, minutes) in [("codex",2),("workbuddy",4),("codexList",7),
+                               ("workbuddyList",9),("feed",12),("models",40)] {
+            let prefs = read_preferences(&store.get("preferences"));
+            let next = patch_settings(&prefs, &json!({"refreshMinutes":{key:minutes}})).unwrap();
+            store.set("preferences", next).unwrap();
+            store = Store::open_at(path.clone()).unwrap();
+            expected[key] = json!(minutes);
+            assert_eq!(read_preferences(&store.get("preferences"))["refreshMinutes"], expected);
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn failed_write_does_not_change_memory_or_next_save() {
         let dir = std::env::temp_dir().join(format!("meternest-store-test-{:016x}", rand::random::<u64>()));
         std::fs::create_dir(&dir).unwrap();

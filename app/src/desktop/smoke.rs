@@ -152,9 +152,11 @@ fn run(app: &AppHandle) {
         inner = embedded();
         const port = inner.defaultView.__METER_NEST__;
         const invoke = port.invoke;
-        const accounts = Array.from({length:5},(_,i)=>({
-          id:'probe-'+i,email:'long-account-name-'+i+'@example.com',plan:'Plus',active:i===0,
-          subscriptionUntil:Date.now()+86400000,quota:{resetCredits:1,windows:[{windowDurationMins:300,remainingPercent:53,resetsAt:Date.now()/1000+5000},{windowDurationMins:10080,remainingPercent:9,resetsAt:Date.now()/1000+8000}]}
+        const accounts = [[100,77],[57,63],[0,64],[100,0],[86,0],[null,80],[null,null]].map(([short,week],i)=>({
+          id:'probe-'+i,email:'long-account-name-'+i+'@example.com',plan:i===5?'Pro':'Plus',active:i===0,
+          subscriptionUntil:Date.now()+86400000,quota:{sampledAt:Date.now(),resetCredits:1,windows:
+            [short,week].map((remainingPercent,j)=>({windowDurationMins:j?10080:300,remainingPercent,
+              resetsAt:Date.now()/1000+5000})).filter(w=>w.remainingPercent!==null)}
         }));
         port.invoke = (command,args) => {
           const ready = value => inner.defaultView.Promise.resolve(value);
@@ -176,6 +178,17 @@ fn run(app: &AppHandle) {
         if(field('refresh-codex-label').textContent.trim()!=='刷新' ||
           ['add-codex-account','add-workbuddy-account'].some(k=>field(k).textContent.trim()!=='添加'))
           throw Error('Account button labels');
+        const readPosition = provider => {
+          const r = field(provider+'-accounts-read').getBoundingClientRect();
+          const summary = field(provider+'-accounts-summary');
+          if (!r.width || summary.scrollWidth>summary.clientWidth+1) throw Error('Account summary layout '+provider);
+          const label = summary.querySelector("span").getBoundingClientRect();
+          if (inner.defaultView.getComputedStyle(summary.parentElement.querySelector("h2")).fontSize !== "13px" ||
+              Math.abs(label.left-summary.getBoundingClientRect().left)>0.5) throw Error("Account heading alignment "+provider);
+          return [r.right,r.top,label.left,label.top].join();
+        };
+        const codexReadPosition = readPosition('codex');
+        if (field('saved-accounts-label').textContent !== '已添加账号 - 7' || field('codex-accounts-summary').textContent !== '总额度 237%') throw Error('Quota pool');
         const heading=field('saved-accounts-label').getBoundingClientRect();
         const actions=field('add-codex-account').getBoundingClientRect();
         if(!actions.height || actions.bottom>heading.top || actions.right>inner.body.clientWidth)
@@ -323,7 +336,7 @@ fn run(app: &AppHandle) {
         await verifyProgress('codex-account-status','add-codex-account');
         const position = section.scrollTop;
         const rows = inner.querySelectorAll('#saved-codex-accounts .account-more');
-        if(rows.length!==5 || !position || section.scrollWidth>section.clientWidth+1) throw Error('Embedded Codex list '+[rows.length,position,section.clientWidth,section.scrollWidth,field('codex-account-status').textContent]);
+        if(rows.length!==accounts.length || !position || section.scrollWidth>section.clientWidth+1) throw Error('Embedded Codex list '+[rows.length,position,section.clientWidth,section.scrollWidth,field('codex-account-status').textContent]);
         rows[4].click();
         inner.querySelector('[data-account-action=automation]').click();
         await pause(100);
@@ -338,6 +351,12 @@ fn run(app: &AppHandle) {
         await pause(200);
         const wbFixture=await invoke('meternest_workbuddy_accounts',{action:'list'});
         window.__METER_NEST__.emit('meternest-workbuddy-accounts',{accounts:[{id:'wb-test',name:'Example',desktopSaved:true}]});
+        window.__METER_NEST__.emit('meternest-workbuddy-accounts',{accounts:[
+          {id:'wb-test',name:'Example',desktopSaved:true,at:Date.now(),balance:1000.25},
+          {id:'wb-other',name:'Other',balance:20.5},{id:'wb-missing',name:'Missing'}]});
+        await pause(60);
+        if (field('workbuddy-accounts-count').textContent.trim() !== '- 3' || field('workbuddy-accounts-summary').textContent !== '总积分 1,020.75' ||
+            readPosition('workbuddy') !== codexReadPosition) throw Error('WorkBuddy total or timestamp position');
         await checkSwitchDialog(field('saved-workbuddy-accounts').firstElementChild,'Example');
         const sendWork = payload => window.__METER_NEST__.emit('meternest-workbuddy-accounts',
           {accounts:[{id:'wb-test',name:'Example',active:true}], ...payload});
@@ -604,6 +623,8 @@ fn run(app: &AppHandle) {
         }
         {
         document.querySelector('#tab-network').click();
+        const defaults = [...document.querySelectorAll('.refresh-inputs input')].map(el => el.value);
+        if (defaults.join() !== '1,3,5,5,10,10') throw Error('Refresh defaults '+defaults);
         const interval = document.querySelector('#refresh-codex');
         interval.focus();
         interval.value = '2';
@@ -612,6 +633,22 @@ fn run(app: &AppHandle) {
         await new Promise(resolve => setTimeout(resolve, 100));
         const prefs = await window.__METER_NEST__.invoke('meternest_settings_read', {});
         if (prefs.refreshMinutes.codex !== 2) throw Error('Interval did not save on blur');
+        const inputs = [...document.querySelectorAll('.refresh-inputs input')];
+        if (inputs.length !== 6 || inputs.some(el => !document.getElementById(el.getAttribute('aria-describedby'))?.textContent.trim()
+            || el.offsetWidth !== interval.offsetWidth)) throw Error('Interval layout or descriptions');
+        for (const [key, minutes] of [['codexList',7], ['workbuddyList',17]]) {
+            const input = document.getElementById('refresh-'+key);
+            if (input.disabled || input.value !== '5') throw Error('List interval default '+key);
+            input.focus();
+            input.value = String(minutes);
+            input.dispatchEvent(new Event('input', {bubbles:true}));
+            input.blur();
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        const updated = (await window.__METER_NEST__.invoke('meternest_settings_read', {})).refreshMinutes;
+        if (updated.codexList !== 7 || updated.workbuddyList !== 17 ||
+            ['codex','workbuddy','models','feed'].some(key => updated[key] !== prefs.refreshMinutes[key]))
+            throw Error('Independent account intervals');
         }
         {
         const interval = document.querySelector('#refresh-codex');
@@ -628,7 +665,7 @@ fn run(app: &AppHandle) {
         globalThis.savedSettingsDocument=document;
         wp('open').click();
         return shown && dialog.open && before === [innerWidth,innerHeight].join()
-          && document.querySelectorAll('#network-settings input[type=number]').length === 4
+          && document.querySelectorAll('#network-settings input[type=number]').length === 6
           && typeof state.version === 'string' && network.getAttribute('aria-selected') === 'true';
     "#));
     let result = result.and_then(|_| {
@@ -847,7 +884,8 @@ pub fn layout_probe(app: &AppHandle) -> super::Result<()> {
     let mut store = crate::store::Store::in_memory();
     store.set("preferences", json!({
         "enabledProviders": {"codex": codex, "workbuddy": workbuddy},
-        "showResetFeed": feed, "showWorkBuddyHistory": history, "theme": "fjord"
+        "showResetFeed": feed, "showWorkBuddyHistory": history, "theme": "fjord",
+        "refreshMinutes": {"codex":1, "workbuddy":3, "feed":10, "models":30}
     }))?;
     let (mut core, receiver) = crate::build_core(app.clone(), false, store);
     let handle = core.handle.clone();

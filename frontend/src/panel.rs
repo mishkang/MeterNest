@@ -1073,7 +1073,7 @@ impl Panel {
         } else {
             "积分余额"
         };
-        let mut work_parts = vec![tr!("{0}每 {1} 分钟", tr!(label), minutes("workbuddy", 5))];
+        let mut work_parts = vec![tr!("{0}每 {1} 分钟", tr!(label), minutes("workbuddy", 3))];
         if history {
             work_parts.push(tr!("模型倍率与优惠每 {0} 分钟", minutes("models", 10)));
         }

@@ -31,8 +31,9 @@ pub fn enabled_tray_source(source: &str, enabled: &Value) -> String {
 }
 
 // refresh-intervals.js
-pub const DEFAULT_REFRESH_MINUTES: [(&str, i64); 4] =
-    [("codex", 1), ("workbuddy", 5), ("feed", 10), ("models", 10)];
+pub const DEFAULT_REFRESH_MINUTES: [(&str, i64); 6] =
+    [("codex", 1), ("workbuddy", 3), ("feed", 10), ("models", 10),
+     ("codexList", 5), ("workbuddyList", 5)];
 
 fn is_minutes(value: &Value) -> bool {
     match value {
@@ -61,7 +62,7 @@ pub fn validate_refresh_minutes(value: Value) -> Result<Value, String> {
         return Err("刷新间隔必须是不小于 1 的正整数（分钟）".to_string());
     }
     for (key, _) in DEFAULT_REFRESH_MINUTES {
-        if key == "models" && value.get(key).is_none() {
+        if matches!(key, "models" | "codexList" | "workbuddyList") && value.get(key).is_none() {
             continue;
         }
         let item = value.get(key).cloned().unwrap_or(Value::Null);
@@ -392,6 +393,20 @@ pub fn read_preferences(saved: &Value) -> Value {
 #[cfg(test)]
 mod patch_tests {
     use super::*;
+
+    #[test]
+    fn account_intervals_upgrade_and_save_independently() {
+        let old = read_preferences(&json!({"refreshMinutes":{"codex":2,"workbuddy":3,"feed":10,"models":30}}));
+        for key in ["codexList", "workbuddyList"] {
+            assert_eq!(old["refreshMinutes"][key], 5);
+            assert!(patch_settings(&old, &json!({"refreshMinutes":{key:0}})).is_err());
+        }
+        let next = patch_settings(&old, &json!({"refreshMinutes":{"codexList":7}})).unwrap();
+        let saved = patch_settings(&next, &json!({"refreshMinutes":{"workbuddyList":17}})).unwrap();
+        assert_eq!(read_preferences(&saved)["refreshMinutes"], json!({
+            "codex":2,"workbuddy":3,"feed":10,"models":30,"codexList":7,"workbuddyList":17
+        }));
+    }
 
     #[test]
     fn locked_display_defaults_off_and_preserves_automation() {

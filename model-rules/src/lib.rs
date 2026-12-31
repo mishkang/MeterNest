@@ -1,3 +1,4 @@
+pub mod totals;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

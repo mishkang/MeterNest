@@ -30,6 +30,7 @@ pub fn enter(core: &mut Core) {
 
 fn can_show(core: &Core) -> bool {
     !core.monitor.disposed && core.app.tray().is_some() && !core.monitor.panel_visible
+        && super::tray_title::shows_values(&core.prefs())
 }
 
 pub fn hide(core: &mut Core) {
@@ -66,8 +67,24 @@ pub fn request_update(core: &mut Core) {
     if !core.monitor.hover.created || !core.monitor.hover.loaded {
         return;
     }
-    let summary = super::tray_title::hover_summary(&super::display_state(core), crate::i18n::resolve(&core.prefs()));
+    let summary = summary_for(core, &super::display_state(core));
     send_summary(core, summary);
+}
+
+fn summary_for(core: &Core, state: &Value) -> Value {
+    let prefs = core.prefs();
+    super::tray_title::hover_summary(state, &prefs, crate::i18n::resolve(&prefs), |provider| {
+        if provider == "codex" {
+            let rows = crate::codex_accounts::saved_accounts(core.store.codex_accounts_path()).ok()?;
+            let mut catalog = serde_json::json!({"accounts": rows});
+            crate::codex_accounts::quota::attach(&core.store, &mut catalog);
+            Some(meternest_model_rules::totals::pool_percent(catalog["accounts"].as_array()?))
+        } else {
+            let catalog = crate::workbuddy::accounts::snapshot(core);
+            meternest_model_rules::totals::points(catalog["accounts"].as_array()?)
+                .map(|n| crate::util::locale_number(n, 2, 2))
+        }
+    })
 }
 
 fn send_summary(core: &Core, summary: Value) {
@@ -77,9 +94,9 @@ fn send_summary(core: &Core, summary: Value) {
 }
 
 /// Called on every publish while the tooltip is visible.
-pub fn hover_update(core: &mut Core, summary: Value) {
+pub fn hover_update(core: &Core, state: &Value) {
     if core.monitor.hover.visible && core.monitor.hover.created && core.monitor.hover.loaded {
-        send_summary(core, summary);
+        send_summary(core, summary_for(core, state));
     }
 }
 

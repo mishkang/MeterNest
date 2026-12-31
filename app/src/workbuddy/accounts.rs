@@ -16,7 +16,8 @@ pub(crate) struct State {
     pub(crate) switching: bool,
     archived_desktop_stamp: Option<String>,
     login: Option<Login>,
-    next: BTreeMap<String, i64>,
+    last_query: BTreeMap<String, i64>,
+    list_deadline: Option<i64>,
 }
 
 struct Login {
@@ -183,10 +184,8 @@ fn can_query(row: &Account) -> bool {
 
 pub(crate) fn refresh_authorized(core: &mut Core, active: Option<&str>, force: bool) -> bool {
     let rows = catalog(core);
-    let now = now_ms();
     for (id, row) in &rows {
-        if can_query(row) && (force || (Some(id.as_str()) == active
-            && core.workbuddy_accounts.next.get(id).copied().unwrap_or(0) <= now)) {
+        if can_query(row) && (force || Some(id.as_str()) == active) {
             let _ = start_query(core, id.clone(), false, false);
         }
     }
@@ -524,7 +523,7 @@ pub(crate) fn command(core: &mut Core, args: &Value) -> Result<Value, AppError> 
                             CATALOG,
                             serde_json::to_value(rows).map_err(serialization_error)?,
                         )?;
-                        core.workbuddy_accounts.next.remove(&id);
+                        core.workbuddy_accounts.last_query.remove(&id);
                         Ok(())
                     });
                     emit_status(core, result.as_ref().err().map_or("账号已移除", |err| &err.message), result.is_err());
@@ -678,19 +677,14 @@ fn start_query(core: &mut Core, id: String, claim: bool, manual: bool) -> Result
         )?;
     }
     core.workbuddy_accounts.busy.insert(id.clone());
-    let minutes = core.prefs()["refreshMinutes"]["workbuddy"]
-        .as_i64()
-        .unwrap_or(5);
-    core.workbuddy_accounts.next.insert(
-        id.clone(),
-        now_ms().saturating_add(minutes.saturating_mul(60_000)),
-    );
+    core.workbuddy_accounts.last_query.insert(id.clone(), now_ms());
     let handle = core.handle.clone();
     let details = core.monitor.show_workbuddy_history;
     core.handle.spawn_task(async move {
         let result = browser::query(id.clone(), name, claim, details).await;
         handle.post_job(Box::new(move |core| {
             core.workbuddy_accounts.busy.remove(&id);
+            crate::automations::scheduler::arm(core);
             let mut rows = catalog(core);
             let Some(row) = rows.get_mut(&id) else { return };
             let report = claim && row.notify && core.packaged;
@@ -751,29 +745,64 @@ fn checkin_message(value: &Value) -> &str {
     }
 }
 
+pub(crate) fn list_deadline(core: &Core) -> Option<i64> {
+    let state = &core.workbuddy_accounts;
+    state.list_deadline.filter(|_| state.busy.is_empty())
+}
+
+fn list_due_at(last: Option<i64>, interval: i64, now: i64) -> i64 {
+    last.map_or(now, |at| at.saturating_add(interval))
+}
+
 pub(crate) fn tick(core: &mut Core, now: i64) {
-    if core.prefs()["enabledProviders"]["workbuddy"] != true
-        || !core.workbuddy_accounts.busy.is_empty()
-    {
+    core.workbuddy_accounts.list_deadline = None;
+    if core.prefs()["enabledProviders"]["workbuddy"] != true {
+        return;
+    }
+    if !core.workbuddy_accounts.busy.is_empty() {
+        core.workbuddy_accounts.list_deadline = Some(now);
         return;
     }
     let day = beijing_day(now);
+    let mut active = None;
+    let interval = crate::monitor::interval_of(core, "workbuddyList");
     for (id, row) in catalog(core) {
         if !can_query(&row) {
             continue;
         }
         let claim = row.daily && row.day != day;
-        let due = core.workbuddy_accounts.next.get(&id).copied().unwrap_or(0) <= now;
-        if claim || due {
-            let _ = start_query(core, id, claim, false);
-            break;
+        if !claim {
+            if !core.monitor.network || core.workbuddy_accounts.switching {
+                continue;
+            }
+            let at = list_due_at(core.workbuddy_accounts.last_query.get(&id).copied(), interval, now);
+            if at > now {
+                let deadline = &mut core.workbuddy_accounts.list_deadline;
+                *deadline = Some(deadline.unwrap_or(at).min(at));
+                continue;
+            }
+            if active.get_or_insert_with(desktop_id).as_ref() == Some(&id) {
+                continue;
+            }
         }
+        if start_query(core, id, claim, false).is_ok() {
+            // Continue the serial scan when this query finishes.
+            core.workbuddy_accounts.list_deadline = Some(now);
+        }
+        break;
     }
 }
 
 #[cfg(test)]
 mod independent_tests {
     use super::*;
+
+    #[test]
+    fn list_interval_changes_apply_to_the_last_query() {
+        assert_eq!(list_due_at(None, 600_000, 300), 300);
+        assert_eq!(list_due_at(Some(100), 600_000, 300), 600_100);
+        assert_eq!(list_due_at(Some(100), 60_000, 300), 60_100);
+    }
 
     #[test]
     fn existing_personal_account_can_adopt_a_new_nickname() {

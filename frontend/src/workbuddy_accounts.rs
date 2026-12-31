@@ -152,6 +152,9 @@ fn render(value: Value) {
     flag(&refresh, "aria-busy", busy);
     let latest = accounts.iter().filter_map(|row| row["at"].as_i64()).filter(|at| *at > 0).max().map(|at| at as f64);
     crate::accounts::render_last_read("workbuddy-accounts-read", latest);
+    let total = meternest_model_rules::totals::points(accounts);
+    let amount = total.map(|n| i18n::credits(&json!(n), true)).unwrap_or_else(|| "--".into());
+    crate::accounts::render_summary("workbuddy", accounts.len(), &tr!("总积分"), &amount);
     let detected = &value["detected"];
     let detected_list = id("detected-workbuddy-accounts");
     clear(&detected_list);

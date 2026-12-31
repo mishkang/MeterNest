@@ -16,9 +16,11 @@ use web_sys::{FocusEvent, HtmlDialogElement, HtmlInputElement, Node};
 
 const SOURCES: [&str; 2] = ["codex", "workbuddy"];
 const AUTOMATION_SOURCES: [&str; 2] = ["codex", "workbuddy"];
-const INTERVALS: [(&str, &str); 4] = [
+const INTERVALS: [(&str, &str); 6] = [
     ("codex", "codex"),
     ("workbuddy", "workbuddy"),
+    ("codexList", "codex"),
+    ("workbuddyList", "workbuddy"),
     ("feed", "codex"),
     ("models", "workbuddy"),
 ];
@@ -1243,6 +1245,8 @@ pub fn start() {
     for (field, provider) in [
         ("refresh-codex", "codex"),
         ("refresh-workbuddy", "workbuddy"),
+        ("refresh-codexList", "codexList"),
+        ("refresh-workbuddyList", "workbuddyList"),
         ("refresh-feed", "feed"),
         ("refresh-models", "models"),
     ] {

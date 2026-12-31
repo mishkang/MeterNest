@@ -1,7 +1,6 @@
 use super::*;
 use crate::codex_accounts::{self, AutomationProfile};
 
-const LIST_FALLBACK_MS: i64 = 30 * 60_000;
 const CONFIGS: &str = "codexAccountAutomation";
 const ACCOUNT_ORDER: &str = "codexAccountOrder";
 
@@ -14,7 +13,7 @@ pub(super) struct Background {
     manual_native: Option<String>,
     requested_accounts: std::collections::HashSet<String>,
     last_poll: HashMap<String, i64>,
-    next_check: HashMap<String, i64>,
+    last_task_check: HashMap<String, i64>,
     support: HashMap<String, Value>,
     messages: HashMap<String, String>,
 }
@@ -102,7 +101,7 @@ fn persist(core: &mut Core, id: &str, new: Value) -> Result<(), AppError> {
     let mut entries = configured(core);
     entries.insert(id.into(), new);
     core.store.set(CONFIGS, json!(entries))?;
-    core.scheduler.background.next_check.remove(id);
+    core.scheduler.background.last_task_check.remove(id);
     if native_id(core) == Some(id) {
         core.scheduler.codex_ready_scan = true;
         if !core.scheduler.busy_manual.get("codex").copied().unwrap_or(false) {
@@ -119,7 +118,7 @@ pub fn forget(core: &mut Core, id: &str) {
     if entries.remove(id).is_some() {
         let _ = core.store.set(CONFIGS, json!(entries));
     }
-    core.scheduler.background.next_check.remove(id);
+    core.scheduler.background.last_task_check.remove(id);
     core.scheduler.background.last_poll.remove(id);
     core.scheduler.background.requested_accounts.remove(id);
     core.scheduler.background.manual_order.retain(|key| key != id);
@@ -185,7 +184,7 @@ fn next_task(config: &Value, history: &Value, now: i64) -> Option<i64> {
 // The list uses the last attempt in this process, never a persisted sample
 // timestamp. This both forces a startup check and consumes stale deadlines
 // even when the server returns the previous window or the request fails.
-fn list_deadline(row: &Value, last: Option<i64>, now: i64) -> i64 {
+fn list_deadline(row: &Value, last: Option<i64>, now: i64, interval: i64) -> i64 {
     let Some(last) = last else { return now };
     let resets = row["quota"]["windows"].as_array().into_iter().flatten()
         .filter(|w| matches!(w["windowDurationMins"].as_f64(), Some(300.0 | 10080.0)))
@@ -193,7 +192,7 @@ fn list_deadline(row: &Value, last: Option<i64>, now: i64) -> i64 {
         .map(|seconds| (seconds * 1000.0) as i64);
     resets.chain(row["subscriptionUntil"].as_i64())
         .filter(|&at| at > last)
-        .fold(last.saturating_add(LIST_FALLBACK_MS), i64::min)
+        .fold(last.saturating_add(interval), i64::min)
 }
 
 fn next_background_check(task: Option<i64>, poll: i64,
@@ -203,7 +202,9 @@ fn next_background_check(task: Option<i64>, poll: i64,
 }
 
 pub(crate) fn record_native_sample(core: &mut Core, id: &str, account: Option<&Value>, at: i64) {
-    if native_id(core) != Some(id) || !core.scheduler.background.last_poll.contains_key(id) {
+    let interval = crate::monitor::interval_of(core, "codexList");
+    if native_id(core) != Some(id) || core.scheduler.background.last_poll.get(id)
+        .is_none_or(|last| at >= last.saturating_add(interval)) {
         core.scheduler.background.last_poll.insert(id.to_owned(), at);
         let plan = account.and_then(|value| value["plan"].as_str()).unwrap_or("");
         codex_accounts::subscription::refresh(core, Some(id), plan, false);
@@ -243,12 +244,15 @@ fn candidates(core: &Core, now: i64, wake_only: bool) -> Vec<(i64, String, bool)
     let mut rows: Vec<_> = catalog["accounts"].as_array().into_iter().flatten().filter_map(|row| {
         let id = row["id"].as_str()?;
         let last = core.scheduler.background.last_poll.get(id).copied();
-        let poll = list_deadline(row, last, now);
+        let interval = crate::monitor::interval_of(core, "codexList");
         if native_id(core) == Some(id) {
+            // The panel owns regular native quota reads. Keep early deadlines.
+            let poll = list_deadline(row, last, now, i64::MAX);
             // Startup and explicit refresh already request the local quota.
             return (last.is_some() && !wake_only && core.monitor.network)
                 .then(|| (poll.max(settle), id.to_owned(), false));
         }
+        let poll = list_deadline(row, last, now, interval);
         if enabled(row, "needsLogin") { return None; }
         let task = configs.get(id).filter(|config| active(config)).and_then(|config| {
             if wake_only && !enabled(config, "wake") { return None; }
@@ -270,7 +274,9 @@ pub(super) fn background_deadline(core: &Core, now: i64, wake_only: bool) -> Opt
 }
 
 fn check_at(core: &Core, id: &str, config: &Value, history: &Value, now: i64, future: Option<i64>) -> i64 {
-    let scheduled = core.scheduler.background.next_check.get(id).copied().unwrap_or(now);
+    let scheduled = core.scheduler.background.last_task_check.get(id)
+        .map(|last| last.saturating_add(crate::monitor::interval_of(core, "codexList")))
+        .unwrap_or(now);
     let due = due_codex_keys_for(config, true, history, now);
     if due.is_empty() && !enabled(config, "onReset") {
         return future.unwrap_or(i64::MAX);
@@ -531,7 +537,7 @@ fn start_background(core: &mut Core, id: String, kind: ReadKind) {
         core.scheduler.background.last_poll.insert(id.clone(), now);
     }
     if !poll_only {
-        core.scheduler.background.next_check.insert(id.clone(), now.saturating_add(LIST_FALLBACK_MS));
+        core.scheduler.background.last_task_check.insert(id.clone(), now);
     }
     let path = core.store.codex_accounts_path();
     let proxy = core.proxy_url();
@@ -643,7 +649,7 @@ fn after_quota(core: &mut Core, id: String, manual: bool, profile: AutomationPro
     if !manual && (super::super::system_wake::waiting_for_scheduled_resume(core)
         || super::super::system_wake::settling_deadline(core, now).is_some()) {
         if early_reset.is_some() { log_list_check(core, &id, "系统唤醒等待中", Value::Null); }
-        core.scheduler.background.next_check.remove(&id);
+        core.scheduler.background.last_task_check.remove(&id);
         finish(core, &id, manual, None, None, now);
         return;
     }
@@ -676,7 +682,7 @@ fn after_quota(core: &mut Core, id: String, manual: bool, profile: AutomationPro
         quota["quotaSample"]["startedAt"].as_i64().is_none_or(|sample| sample < deadline)
     }) {
         // The polling read crossed the deadline. Verify the new window with a fresh read.
-        core.scheduler.background.next_check.remove(&id);
+        core.scheduler.background.last_task_check.remove(&id);
         finish(core, &id, manual, None, None, now);
         return;
     }
@@ -917,12 +923,14 @@ mod tests {
             {"windowDurationMins":300,"resetsAt":300.0},
             {"windowDurationMins":60,"resetsAt":200}
         ]}});
-        assert_eq!(list_deadline(&row, None, 100), 100);
-        assert_eq!(list_deadline(&row, Some(100), 200), 300_000);
-        assert_eq!(list_deadline(&row, Some(300_000), 710_000), 700_000);
-        assert_eq!(list_deadline(&row, Some(710_000), 710_000), 800_000);
-        assert_eq!(list_deadline(&row, Some(800_000), 810_000), 2_600_000);
-        assert_eq!(list_deadline(&json!({"subscriptionUntil":9000000}), Some(10), 20), 1_800_010);
+        assert_eq!(list_deadline(&row, None, 100, 30 * 60_000), 100);
+        assert_eq!(list_deadline(&row, Some(100), 200, 60_000), 60_100);
+        assert_eq!(list_deadline(&row, Some(100), 200, 600_000), 300_000);
+        assert_eq!(list_deadline(&row, Some(100), 200, 30 * 60_000), 300_000);
+        assert_eq!(list_deadline(&row, Some(300_000), 710_000, 30 * 60_000), 700_000);
+        assert_eq!(list_deadline(&row, Some(710_000), 710_000, 30 * 60_000), 800_000);
+        assert_eq!(list_deadline(&row, Some(800_000), 810_000, 30 * 60_000), 2_600_000);
+        assert_eq!(list_deadline(&json!({"subscriptionUntil":9000000}), Some(10), 20, 30 * 60_000), 1_800_010);
     }
 
     #[test]
@@ -931,16 +939,16 @@ mod tests {
             {"windowDurationMins":300,"resetsAt":300},
             {"windowDurationMins":10080,"resetsAt":300}
         ]}});
-        let poll = list_deadline(&row, Some(1), 299999);
+        let poll = list_deadline(&row, Some(1), 299999, 30 * 60_000);
         assert_eq!(poll, 300000);
         assert_eq!(next_background_check(None, poll, 0, true, true), None);
         assert_eq!(next_background_check(None, poll, 310000, true, false), Some(310000));
-        assert_eq!(list_deadline(&row, Some(310000), 310001), 2110000);
+        assert_eq!(list_deadline(&row, Some(310000), 310001, 30 * 60_000), 2110000);
     }
 
     #[test]
     fn ordinary_refresh_is_independent_of_automation_and_never_wakes() {
-        let next = |task, last, online, wake| next_background_check(task, list_deadline(&Value::Null, last, 1000), 0, online, wake);
+        let next = |task, last, online, wake| next_background_check(task, list_deadline(&Value::Null, last, 1000, 30 * 60_000), 0, online, wake);
         assert_eq!(next(None, None, true, false), Some(1000));
         assert_eq!(next(None, Some(500), true, false), Some(1_800_500));
         assert_eq!(next(None, None, true, true), None);

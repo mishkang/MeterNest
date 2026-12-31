@@ -2032,6 +2032,7 @@ pub fn arm(core: &mut Core) {
         }
     }
     deadlines.extend(accounts::background_deadline(core, time, false));
+    deadlines.extend(crate::workbuddy::accounts::list_deadline(core));
     if let Some((at, _)) = codex_scan_plan(core, time) {
         deadlines.push(at);
     }

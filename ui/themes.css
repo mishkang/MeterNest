@@ -743,7 +743,22 @@ body .provider-tabs button:active { opacity:.8 }
 body[data-view=settings]:has(:is(#codex-automation-settings,#workbuddy-task-settings,#automation-settings):not([hidden])) .sidebar { flex-basis:46px }
 body:has(:is(#codex-automation-settings,#workbuddy-task-settings,#automation-settings):not([hidden])) .settings-tabs { display:none }
 body .sidebar .settings-tabs button { flex:1; justify-content:center }
-#codex-accounts-settings .group-heading .account-group-title { flex-direction:row; align-items:center; justify-content:space-between; gap:6px }
+#codex-accounts-settings .group-heading .account-group-title {
+    display:grid; grid-template-columns:minmax(96px,max-content) minmax(0,1fr) auto; align-items:center;
+    gap:6px; grid-column:1/-1; padding-inline:6px 12px; font-variant-numeric:tabular-nums
+}
+#codex-accounts-settings .account-summary {
+    color:var(--muted); font-size:11px; font-weight:400; text-align:left;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap
+}
+#codex-accounts-settings .account-group-title h2 {
+    font-size:13px; font-weight:500; line-height:17px; white-space:nowrap
+}
+#codex-accounts-settings .account-summary strong { font-size:13px; font-weight:600; color:var(--accent) }
+#codex-accounts-settings .account-group-title .account-read-time {
+    grid-column:3; justify-self:end; white-space:nowrap; text-align:right
+}
+#codex-accounts-settings .codex-list-actions:empty { display:none }
 body.compact-view main { flex:1; background:var(--input) }
 body.compact-view .provider-content>.account-card { background:var(--hero) }
 

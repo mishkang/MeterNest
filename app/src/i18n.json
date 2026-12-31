@@ -1,4 +1,18 @@
 {
+  "当前额度": ["Current quota", "Quota du compte actif", "現在のアカウントの枠", "현재 계정 한도", "目前額度"],
+  "当前积分": ["Current credits", "Crédits du compte actif", "現在のアカウントのポイント", "현재 계정 포인트", "目前積分"],
+  "总额度": ["Total quota", "Quota total", "合計枠", "총 한도", "總額度"],
+  "总积分": ["Total", "Total", "合計", "총 포인트", "總積分"],
+  "Codex 账号列表": ["Codex accounts", "Comptes Codex", "Codex アカウント一覧", "Codex 계정 목록", "Codex 帳號列表"],
+  "WorkBuddy 账号列表": ["WorkBuddy accounts", "Comptes WorkBuddy", "WorkBuddy アカウント一覧", "WorkBuddy 계정 목록", "WorkBuddy 帳號列表"],
+  "当前登录账号的剩余额度与恢复时间": ["Current account’s remaining quota and reset times", "Quota restant et réinitialisations du compte actif", "現在のアカウントの残量とリセット時刻", "현재 계정의 남은 한도 및 초기화 시간", "目前登入帳號的剩餘額度與恢復時間"],
+  "当前登录账号的积分余额与明细": ["Current account’s credit balance and details", "Solde et détail des crédits du compte actif", "現在のアカウントのポイント残高と明細", "현재 계정의 포인트 잔액 및 내역", "目前登入帳號的積分餘額與明細"],
+  "所有账号的额度、重置次数与套餐信息": ["Quotas, resets left and plans for all accounts", "Quotas, réinitialisations restantes et forfaits de tous les comptes", "全アカウントの残量、リセット残回数、プラン", "모든 계정의 한도, 남은 초기화 횟수 및 요금제", "所有帳號的額度、重置次數與方案資訊"],
+  "所有已授权账号的积分余额": ["Credit balances for all authorized accounts", "Solde de tous les comptes autorisés", "認証済みアカウントのポイント残高", "인증된 모든 계정의 포인트 잔액", "所有已授權帳號的積分餘額"],
+  "最新额度重置公告与到账动态": ["Latest quota reset announcements and confirmations", "Annonces et confirmations de réinitialisation", "最新のリセット予告と反映状況", "최신 한도 초기화 공지 및 반영 현황", "最新額度重置公告與到帳動態"],
+  "模型列表、积分倍率与限时优惠": ["Models, credit multipliers and limited-time offers", "Modèles, multiplicateurs et offres temporaires", "モデル一覧、ポイント倍率、期間限定特典", "모델 목록, 포인트 배율 및 기간 한정 혜택", "模型列表、積分倍率與限時優惠"],
+  "隐藏对应来源后暂停自动刷新，已设置的间隔将保留。": ["Hiding a source pauses refreshes and keeps its interval.", "Masquer une source suspend les mises à jour et conserve son intervalle.", "非表示のデータ元は更新を停止し、間隔を保持します。", "소스를 숨기면 설정한 간격을 유지하고 갱신을 중지합니다.", "隱藏對應來源後暫停自動更新，保留已設定的間隔。"],
+  "启动时检查可用账号，之后按设置的间隔刷新。5 小时或周额度恢复、套餐到期时提前检查。": ["Checks accounts at startup, at the configured interval, and when 5-hour or weekly quotas reset or plans expire.", "Vérification au démarrage, à l’intervalle choisi et au renouvellement des quotas ou à expiration du forfait.", "起動時と設定した間隔で確認します。5 時間枠・週枠のリセット時とプラン満了時にも確認します。", "시작 시 및 설정한 간격으로 확인합니다. 5시간 또는 주간 한도 초기화와 요금제 만료 시에도 확인합니다.", "啟動時檢查可用帳號，之後按設定的間隔更新。5 小時或週額度恢復、方案到期時提前檢查。"],
   "预计到账": ["Expected", "Prévision", "反映予定", "예정 시간", "預計到帳"],
   "到账时间": ["Credited", "Crédité", "反映日時", "반영 시간", "到帳時間"],
   "待公布": ["TBA", "À préciser", "未発表", "미정", "待公布"],
@@ -20,7 +34,6 @@
   "Codex 刷新规则": ["Codex refresh rules", "Actualisation de Codex", "Codex の更新", "Codex 새로고침 규칙", "Codex 重新整理規則"],
   "按「Codex 额度」间隔只查当前账号。公开动态单独定时更新，点击「刷新」可同时更新两者。": ["The Codex quota interval applies only to the current account. Public updates have a separate schedule. Refresh updates both.", "La fréquence du quota Codex concerne le compte actif. Les actualités ont leur propre fréquence. « Actualiser » met à jour les deux.", "設定した間隔で現在のアカウントの利用枠のみ確認します。公開情報は別の間隔で更新され、「更新」で両方を確認できます。", "설정한 간격으로 현재 계정의 한도만 확인합니다. 공개 소식은 별도로 갱신되며 새로고침하면 둘 다 업데이트됩니다.", "依「Codex 額度」間隔只查目前帳號。公開動態另行定時更新，按「重新整理」可同時更新兩者。"],
   "自动检查": ["Automatic checks", "Vérification automatique", "自動確認", "자동 확인", "自動檢查"],
-  "启动时检查所有可用账号。之后每个账号在 5 小时或 7 天额度恢复、套餐到期时刷新，至少每 30 分钟检查一次。": ["All available accounts are checked at startup. Each is checked when its 5-hour or 7-day quota resets or its plan expires, and at least every 30 minutes.", "Chaque compte disponible est vérifié au démarrage, au renouvellement des quotas de 5 h et 7 jours, à expiration du forfait et au moins toutes les 30 minutes.", "起動時に利用可能な全アカウントを確認します。各アカウントの 5 時間枠・7 日間枠のリセット時とプラン満了時に加え、少なくとも 30 分ごとに確認します。", "시작 시 사용 가능한 모든 계정을 확인합니다. 이후 계정별로 5시간 또는 7일 한도 초기화 시점과 요금제 만료 시점에 확인하며 최소 30분마다 확인합니다.", "啟動時檢查所有可用帳號。之後每個帳號在 5 小時或 7 天額度恢復、方案到期時更新，至少每 30 分鐘檢查一次。"],
   "在「账号管理」中点击「刷新」，更新所有可用账号的额度、重置次数、套餐和有效期。": ["In Accounts, click Refresh to update quotas, remaining resets, plans and expiration dates for all available accounts.", "Dans Comptes, cliquez sur « Actualiser » pour actualiser les quotas, réinitialisations restantes, forfaits et dates d’expiration de tous les comptes disponibles.", "アカウント管理で「更新」を押すと、利用可能な全アカウントの利用枠、リセット残数、プランと有効期限を更新します。", "계정 관리에서 새로 고침을 클릭하면 사용 가능한 모든 계정의 한도, 남은 초기화 횟수, 요금제 및 만료일이 업데이트됩니다.", "在「帳號管理」中按「重新整理」，更新所有可用帳號的額度、重設次數、方案和有效期。"],
   "需要授权": ["Authorization required", "Autorisation requise", "認証が必要です", "인증 필요", "需要授權"],
   "请在账号管理 → WorkBuddy 中点击「⋯ → 重新登录」完成授权。": ["Go to Accounts → WorkBuddy and choose ⋯ → Sign in again.", "Dans Comptes → WorkBuddy, choisissez ⋯ → Se reconnecter.", "アカウント管理 → WorkBuddy で「⋯ → 再ログイン」を選択してください。", "계정 관리 → WorkBuddy에서 ⋯ → 다시 로그인을 선택하세요.", "請在帳號管理 → WorkBuddy 中點擊「⋯ → 重新登入」完成授權。"],
@@ -284,13 +297,6 @@
     "시",
     "小時"
   ],
-  "刷新积分余额和已开启的积分明细": [
-    "Refresh the balance and enabled credit details",
-    "Actualiser le solde et les détails activés",
-    "残高と有効な明細を更新",
-    "잔액 및 활성화된 크레딧 내역 갱신",
-    "重新整理積分餘額和已開啓的積分明細"
-  ],
   "Codex 公开额度动态": [
     "Codex public quota updates",
     "Actualités publiques des quotas Codex",
@@ -298,33 +304,12 @@
     "Codex 공개 한도 소식",
     "Codex 公開額度動態"
   ],
-  "刷新 Codex Reset FM 的公开重置消息": [
-    "Refresh public reset posts from Codex Reset FM",
-    "Actualiser les annonces publiques de Codex Reset FM",
-    "Codex Reset FM の公開リセット情報を更新",
-    "Codex Reset FM의 공개 초기화 소식 갱신",
-    "重新整理 Codex Reset FM 的公開重置消息"
-  ],
   "WorkBuddy 模型倍率与优惠": [
     "WorkBuddy model rates & offers",
     "Tarifs et offres des modèles WorkBuddy",
     "WorkBuddy のモデル倍率と特典",
     "WorkBuddy 모델 배율 및 혜택",
     "WorkBuddy 模型倍率與優惠"
-  ],
-  "更新「模型」页的模型列表、积分倍率和限时优惠": [
-    "Refresh the model list, credit rates and limited-time offers",
-    "Actualiser les modèles, les tarifs en crédits et les offres temporaires",
-    "モデル一覧、クレジット倍率、期間限定特典を更新",
-    "모델 목록, 크레딧 배율 및 기간 한정 혜택 갱신",
-    "更新「模型」頁的模型列表、積分倍率和限時優惠"
-  ],
-  "隐藏的来源或动态会暂停更新，原有间隔保留。": [
-    "Hidden sources pause updates and keep their intervals.",
-    "Les sources masquées gardent leur intervalle et ne sont plus actualisées.",
-    "非表示の情報は更新を停止し、更新間隔は保持します。",
-    "숨긴 소스는 업데이트가 일시 중지되며 기존 간격은 유지됩니다.",
-    "隱藏的來源或動態會暫停更新，原有間隔保留。"
   ],
   "网络连接": [
     "Network connection",

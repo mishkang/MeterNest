@@ -248,19 +248,25 @@ pub(crate) fn render_last_read(target: &str, sampled_at: Option<f64>) {
     }
 }
 
+use meternest_model_rules::totals::{pool_percent, quota_sample};
+
+pub(crate) fn render_summary(provider: &str, count: usize, label: &str, amount: &str) {
+    text(&format!("{provider}-accounts-count"), format!(" - {count}"));
+    let summary = id(&format!("{provider}-accounts-summary"));
+    clear(&summary);
+    append(&summary, &[el("span", "", format!("{label} ")), el("strong", "", amount)]);
+    attr(&summary, "title", &format!("{label} {amount}"));
+}
+
 fn render_quota(container: &El, quota: &Value) {
     clear(container);
-    let windows = seq(&quota["windows"]);
     let windows_row = el("div", "codex-account-quota-windows", "");
     let mut timed = Vec::new();
     for minutes in [300.0, 10080.0] {
         let line = el("div", "codex-account-quota-line", "");
         let track = el("span", "codex-account-quota-track", "");
         attr(&track, "aria-hidden", "true");
-        let sample = windows.iter()
-            .find(|w| w["windowDurationMins"].as_f64() == Some(minutes))
-            .and_then(|w| Some((w, w["remainingPercent"].as_f64()?)))
-            .filter(|(_, percent)| (0.0..=100.0).contains(percent));
+        let sample = quota_sample(quota, minutes);
         let label = if let Some((window, percent)) = sample {
             timed.push(window);
             let fill = el("span", "codex-account-quota-fill", "");
@@ -413,6 +419,7 @@ fn render(state: &Value) {
                 (!seq(&quota["windows"]).is_empty() || quota["resetCredits"].is_number()).then_some(sampled)
             }).reduce(f64::max);
             render_last_read("codex-accounts-read", latest);
+            render_summary("codex", accounts.len(), &tr!("总额度"), &pool_percent(accounts));
         }
         for account in crate::account_order::sorted(&section, accounts) {
             let item = row(account, pending);
