@@ -18,7 +18,13 @@ MeterNest 用来查看本机 Codex 账号的剩余额度，以及 WorkBuddy 的�
 也可以使用 Homebrew 安装。它会自动选择与本机架构匹配的安装包。
 
 ```sh
-brew install --cask mishkang/tap/meternest
+brew install --cask mishkang/cask/meternest
+```
+
+通过 [Homebrew Cask](https://github.com/mishkang/homebrew-cask) 安装后，可使用以下命令升级。
+
+```sh
+brew upgrade --cask mishkang/cask/meternest
 ```
 
 手动安装步骤如下。
